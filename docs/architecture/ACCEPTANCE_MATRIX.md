@@ -91,3 +91,26 @@ To prevent circular "two buggy engines agreeing with each other", verification u
 | **WP-08** | **Studio PySide6-Essentials Desktop UI (9 Views) & Localization** | `editions/studio/src/reconcilia_studio/ui/`, `i18n/tr.json`, `i18n/en.json` | WP-06, WP-07 | All 9 real views, 4-step workflow, worker progress & cooperative cancellation verified without mock controls. |
 | **WP-09** | **Three-Way Parity & Scale Benchmark Suite** | `verification/parity/`, `verification/benchmarks/` | WP-04, WP-05, WP-08 | `Oracle == Studio == Excel` parity green; full `10k`–`1M` row benchmark table populated. |
 | **WP-10** | **Offline Packaging, Signed Release Pipeline & Final Audit** | `packaging/`, `editions/excel/tools/release.py` | WP-09 | Offline wheelhouse manifest, Authenticode readiness, clean CI, final GO review. |
+
+---
+
+## 5. Baseline Red Team Reconciliation (38 Findings)
+
+Prior to Master Prompt II execution, an independent baseline Red Team pass against foundation commit `1baf32a` cataloged **38 findings** (`35` historical `RT-01`–`RT-35` plus `3` newly observed items `NEW-01`–`NEW-03`). A minor summary discrepancy between the two premature baseline reports is reconciled here as the authoritative baseline tally:
+
+- **Reconciled Breakdown (`38` total):**
+  - **OPEN `P0` (`10`):** `RT-01`, `RT-02`, `RT-04`, `RT-07`, `RT-10`, `RT-11`, `RT-19`, `RT-30`, `NEW-01`, `NEW-03`. *(Note: the baseline `RELEASE_GATE.json` prematurely reported `9` by omitting `NEW-01` from its summary integer.)*
+  - **OPEN `P1` (`16`):** `RT-03`, `RT-05`, `RT-08`, `RT-09`, `RT-12`, `RT-13`, `RT-14`, `RT-15`, `RT-16`, `RT-17`, `RT-18`, `RT-22`, `RT-24`, `RT-25`, `RT-29`, `RT-31`.
+  - **PARTIALLY CLOSED `P1` (`4`):** `RT-06`, `RT-27`, `RT-28`, `RT-33`. *(Note: the baseline `RELEASE_GATE.json` combined partially closed `P1` items inconsistently as `18` open `P1`s.)*
+  - **OPEN `P2` (`4`):** `RT-20`, `RT-23`, `RT-26`, `NEW-02`.
+  - **CLOSED (`3`):** `RT-32`, `RT-34`, `RT-35`.
+  - **ACCEPTED LIMITATION (`1`):** `RT-21` (VBA 64KB per-procedure ceiling).
+
+### Mapping of Newly Identified Baseline Findings into Work Packages
+
+| Finding ID | Severity | Description | Assigned Work Package | Verification Requirement |
+|---|---|---|---|---|
+| `NEW-01` | `P0` | Master Prompt II packages (`WP-01`–`WP-10`) unimplemented on `1baf32a` (`0` Studio/Oracle `.py` files; legacy VBA unmodified) | `WP-01`–`WP-10` | All gates `G1`–`G8` executed with retained evidence |
+| `NEW-02` | `P2` | `.github/workflows/ci.yml` uses floating `@v4`/`@v5` action tags | `WP-10` | Pin workflow action versions and document SHA-pinning policy in `.github/workflows/ci.yml` |
+| `NEW-03` | `P0` | Built `.xlsm` crashes during `10k` `Aktar` (`COM -2146788248`) due to persisted `UserInterfaceOnly` sheet protection | `WP-03`, `WP-04` | `SayfaAc`/`SayfaKilitle` wrappers on programmatic writes + full `perf.py` and `test_e2e.py` passing |
+
