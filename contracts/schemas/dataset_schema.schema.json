@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reconcilia.local/contracts/schemas/dataset_schema.schema.json",
+  "title": "DatasetSchema",
+  "x-contract-version": "2.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "schema_version",
+    "workbook_identity",
+    "row_count_estimate",
+    "column_count",
+    "sample_strategy",
+    "columns"
+  ],
+  "properties": {
+    "contract_version": { "type": "string", "const": "2.0.0" },
+    "schema_version": { "type": "string", "minLength": 1 },
+    "workbook_identity": { "$ref": "./workbook_identity.schema.json" },
+    "row_count_estimate": { "type": "integer", "minimum": 0 },
+    "column_count": { "type": "integer", "minimum": 0 },
+    "sample_strategy": {
+      "type": "string",
+      "enum": ["full_scan", "stratified_deterministic"]
+    },
+    "columns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "col_index",
+          "col_letter",
+          "raw_header",
+          "normalized_header",
+          "duplicate_ordinal",
+          "inferred_type",
+          "declared_type",
+          "is_mandatory",
+          "mandatory_source",
+          "currency_code",
+          "decimal_scale",
+          "null_count",
+          "error_count",
+          "formula_count",
+          "max_text_length"
+        ],
+        "properties": {
+          "col_index": { "type": "integer", "minimum": 1 },
+          "col_letter": { "type": "string", "pattern": "^[A-Z]{1,3}$" },
+          "raw_header": { "type": "string" },
+          "normalized_header": { "type": "string" },
+          "duplicate_ordinal": { "type": "integer", "minimum": 1 },
+          "inferred_type": {
+            "type": "string",
+            "enum": ["EMPTY", "TEXT", "INTEGER", "DECIMAL", "DATE", "DATETIME", "BOOLEAN", "MIXED", "ERROR"]
+          },
+          "declared_type": {
+            "type": ["string", "null"],
+            "enum": ["TEXT", "INTEGER", "DECIMAL", "DATE", "DATETIME", "BOOLEAN", null]
+          },
+          "is_mandatory": { "type": "boolean" },
+          "mandatory_source": {
+            "type": "string",
+            "enum": ["policy_metadata", "legacy_green_fill", "none"]
+          },
+          "currency_code": {
+            "type": ["string", "null"],
+            "pattern": "^[A-Z]{3}$"
+          },
+          "decimal_scale": { "type": ["integer", "null"], "minimum": 0, "maximum": 8 },
+          "null_count": { "type": "integer", "minimum": 0 },
+          "error_count": { "type": "integer", "minimum": 0 },
+          "formula_count": { "type": "integer", "minimum": 0 },
+          "max_text_length": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

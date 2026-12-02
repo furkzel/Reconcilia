@@ -1,0 +1,39 @@
+# Local campaign artifacts, immutable baseline copy, and isolated virtualenvs
+.local/
+.venv/
+.venv-*/
+
+# Python caches and test artifacts
+**/__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Build outputs, wheelhouses, and release archives
+dist/
+build/
+wheelhouse/
+*.whl
+
+# Generated Excel workbooks, archives, and lock/journal sidecars
+*.xlsm
+*.xlsx
+*.xlsb
+*.xls
+*.zip
+*.aplock
+*.reconcilia.lock
+*.staging.tmp
+*.bak.xlsx
+*.db
+*.db-wal
+*.db-shm
+
+# OS / IDE clutter
+Thumbs.db
+Desktop.ini
+.DS_Store
+.vscode/
+.idea/

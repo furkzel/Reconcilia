@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reconcilia.local/contracts/schemas/currency_policy.schema.json",
+  "title": "CurrencyPolicy",
+  "x-contract-version": "2.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "default_currency",
+    "minor_unit_scale",
+    "mixed_currency_policy",
+    "allow_implicit_fx"
+  ],
+  "properties": {
+    "contract_version": { "type": "string", "const": "2.0.0" },
+    "default_currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+    "minor_unit_scale": {
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 0, "maximum": 4 }
+    },
+    "mixed_currency_policy": {
+      "type": "string",
+      "enum": ["block", "group_by_currency"]
+    },
+    "allow_implicit_fx": { "type": "boolean", "const": false }
+  }
+}

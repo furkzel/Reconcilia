@@ -1,0 +1,30 @@
+name: Reconcilia Portable CI
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: VBA source gates & linter
+        run: python -B editions/excel/tools/build.py --check
+      - name: Excel tooling & legacy CRC-32 unit tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}/editions/excel/tools
+        run: |
+          python -B -m unittest test_source_checks test_vba_lint test_karma_model -v
+          python -B -m unittest verification/legacy_regression/test_karma_model.py -v
+      - name: Shared domain contracts & SHA-256 vector tests
+        run: python -B -m unittest verification/contracts/test_contracts_valid.py -v
+      - name: Repository hygiene & OPSEC check
+        run: python -B scripts/check_repo_hygiene.py
+      - name: Python syntax parse check
+        run: python -B -c "import ast, pathlib; [ast.parse(p.read_text('utf-8'), filename=str(p)) for d in ('editions/excel/tools', 'verification', 'scripts') for p in pathlib.Path(d).rglob('*.py')]"
+  # Note: Authoritative Reconcilia Excel VBA compilation and E2E verification
+  # require a Windows self-hosted runner with Microsoft Excel + pywin32 (lo_compile.py
+  # is intentionally excluded due to confirmed false-green compile reporting).

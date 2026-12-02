@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reconcilia.local/contracts/schemas/workbook_identity.schema.json",
+  "title": "WorkbookIdentity",
+  "x-contract-version": "2.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "workbook_guid",
+    "canonical_path",
+    "display_name",
+    "storage_class",
+    "file_size_bytes",
+    "mtime_utc",
+    "file_sha256",
+    "is_saved",
+    "is_read_only",
+    "sheet_name",
+    "sheet_index",
+    "header_row_index",
+    "header_canonical_hash"
+  ],
+  "properties": {
+    "contract_version": { "type": "string", "const": "2.0.0" },
+    "workbook_guid": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "canonical_path": { "type": ["string", "null"] },
+    "display_name": { "type": "string", "minLength": 1 },
+    "storage_class": {
+      "type": "string",
+      "enum": ["local_ntfs", "smb_unc", "cloud_synced_local", "cloud_url", "unsaved"]
+    },
+    "file_size_bytes": { "type": ["integer", "null"], "minimum": 0 },
+    "mtime_utc": { "type": ["string", "null"], "format": "date-time" },
+    "file_sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+    "is_saved": { "type": "boolean" },
+    "is_read_only": { "type": "boolean" },
+    "sheet_name": { "type": "string", "minLength": 1 },
+    "sheet_index": { "type": "integer", "minimum": 1 },
+    "header_row_index": { "type": "integer", "minimum": 1 },
+    "header_canonical_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

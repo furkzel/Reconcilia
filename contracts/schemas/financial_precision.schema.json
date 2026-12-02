@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reconcilia.local/contracts/schemas/financial_precision.schema.json",
+  "title": "FinancialPrecisionPolicy",
+  "x-contract-version": "2.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "arithmetic_mode",
+    "min_significant_digits",
+    "canonical_scale",
+    "rounding_mode",
+    "reconciliation_tolerance",
+    "max_excel_safe_digits",
+    "reject_date_as_number",
+    "reject_boolean_as_number",
+    "reject_excel_error_in_amount"
+  ],
+  "properties": {
+    "contract_version": { "type": "string", "const": "2.0.0" },
+    "arithmetic_mode": { "type": "string", "const": "exact_decimal" },
+    "min_significant_digits": { "type": "integer", "minimum": 28 },
+    "canonical_scale": { "type": "integer", "minimum": 0, "maximum": 8 },
+    "rounding_mode": {
+      "type": "string",
+      "enum": ["HALF_UP", "HALF_EVEN", "EXACT_NO_ROUNDING"]
+    },
+    "reconciliation_tolerance": {
+      "type": "string",
+      "pattern": "^0(\\.\\d{1,4})?$"
+    },
+    "max_excel_safe_digits": { "type": "integer", "const": 15 },
+    "reject_date_as_number": { "type": "boolean", "const": true },
+    "reject_boolean_as_number": { "type": "boolean", "const": true },
+    "reject_excel_error_in_amount": { "type": "boolean", "const": true }
+  }
+}

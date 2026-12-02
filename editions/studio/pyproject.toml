@@ -1,0 +1,22 @@
+[project]
+name = "reconcilia-studio"
+version = "2.0.0a0"
+description = "Reconcilia Studio — Offline Actuarial Data Operations Desktop Edition"
+readme = "README.md"
+requires-python = ">=3.12,<3.16"
+dependencies = [
+    "polars==2.2.0",
+    "fastexcel==0.21.0",
+    "XlsxWriter==3.3.5",
+    "openpyxl==3.1.5",
+    "PySide6-Essentials==6.12.1",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.2.0",
+    "jsonschema>=4.23,<5",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

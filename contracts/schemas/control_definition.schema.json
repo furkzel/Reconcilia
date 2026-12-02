@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reconcilia.local/contracts/schemas/control_definition.schema.json",
+  "title": "ControlDefinition",
+  "x-contract-version": "2.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "control_id",
+    "version",
+    "name_en",
+    "name_tr",
+    "category",
+    "legacy_origin",
+    "execution_phases",
+    "applicable_datasets",
+    "required_inputs",
+    "default_severity",
+    "override_eligible",
+    "threshold_keys",
+    "edition_support",
+    "definition",
+    "evidence_fields"
+  ],
+  "properties": {
+    "contract_version": { "type": "string", "const": "2.0.0" },
+    "control_id": { "type": "string", "pattern": "^K(0[1-9]|[12][0-9]|30)$" },
+    "version": { "type": "string", "pattern": "^\\d+\\.\\d+$" },
+    "name_en": { "type": "string", "minLength": 1 },
+    "name_tr": { "type": "string", "minLength": 1 },
+    "category": {
+      "type": "string",
+      "enum": [
+        "structural",
+        "duplication",
+        "completeness",
+        "precision",
+        "reconciliation",
+        "chronology",
+        "plausibility",
+        "schema",
+        "integrity",
+        "security",
+        "transaction"
+      ]
+    },
+    "legacy_origin": { "type": ["string", "null"] },
+    "execution_phases": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "enum": ["inspect", "preflight", "pre_commit", "post_commit", "rollback"]
+      }
+    },
+    "applicable_datasets": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "enum": [
+          "all",
+          "paid_incremental",
+          "paid_cumulative",
+          "case_reserve_snapshot",
+          "incurred_cumulative",
+          "premium_written",
+          "exposure_snapshot"
+        ]
+      }
+    },
+    "required_inputs": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "default_severity": { "type": "string", "enum": ["BLOCK", "WARN"] },
+    "override_eligible": { "type": "boolean" },
+    "threshold_keys": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "edition_support": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["excel", "studio"],
+      "properties": {
+        "excel": { "type": "string", "enum": ["full", "bounded", "not_applicable"] },
+        "studio": { "type": "string", "enum": ["full", "bounded", "not_applicable"] }
+      }
+    },
+    "definition": { "type": "string", "minLength": 10 },
+    "evidence_fields": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    }
+  }
+}

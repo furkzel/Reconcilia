@@ -1,0 +1,150 @@
+{
+  "spec_version": "2.0.0",
+  "cell_encoding_spec": "R2-CELL-v1",
+  "json_encoding_spec": "CJSON-R2",
+  "cell_vectors": [
+    {
+      "id": "empty_null",
+      "kind": "EMPTY",
+      "input": null,
+      "canonical_encoding": "E:",
+      "sha256": "ea2a06b54e7efc2009d8dcc625cd5eaea83176a283c3b7a2aa4c2cc1529843de"
+    },
+    {
+      "id": "bool_true",
+      "kind": "BOOLEAN",
+      "input": true,
+      "canonical_encoding": "B:1",
+      "sha256": "f8f02c2fa52c8b617f08b2231b57e47bf1f7145b069105e6c1bea081a5c1fced"
+    },
+    {
+      "id": "bool_false",
+      "kind": "BOOLEAN",
+      "input": false,
+      "canonical_encoding": "B:0",
+      "sha256": "2ec2665a3183f538633ff2a07ce143507b0d53f6085f7012801aacb10d15dd01"
+    },
+    {
+      "id": "error_na",
+      "kind": "ERROR",
+      "input": "#N/A",
+      "canonical_encoding": "X:#N/A",
+      "sha256": "40547070333427f516e09dd4558db487ce8440f1692d6d0969276f65ebce8270"
+    },
+    {
+      "id": "error_div0",
+      "kind": "ERROR",
+      "input": "#DIV/0!",
+      "canonical_encoding": "X:#DIV/0!",
+      "sha256": "20a0fd2937541ac8ad1fc68c5fd0a74595612d49113b69dd755d8ae974718631"
+    },
+    {
+      "id": "date_iso",
+      "kind": "DATE",
+      "input": "2026-09-17",
+      "canonical_encoding": "D:2026-09-17",
+      "sha256": "9067ff39230f5199a4c6bec1c1a3b67e0609dcc8c66eb0430934b3d0ddda45a1"
+    },
+    {
+      "id": "datetime_iso",
+      "kind": "DATE",
+      "input": "2026-09-17T14:30:05",
+      "canonical_encoding": "D:2026-09-17T14:30:05",
+      "sha256": "535c0af0ade4817578c7b7a4c44556b778444b397711f66a9da175b898a61878"
+    },
+    {
+      "id": "number_serial_same_as_date",
+      "kind": "NUMBER",
+      "input": "46282",
+      "canonical_encoding": "N:46282",
+      "sha256": "99376e9f2fd9fe1c763806442fada6cf501995177476e1323c86269541df0cc1"
+    },
+    {
+      "id": "negative_zero",
+      "kind": "NUMBER",
+      "input": "-0.00",
+      "canonical_encoding": "N:0",
+      "sha256": "2ba52eb84171996f369f05ca2b02bb07494438bc0916fe1eae0e28b0c8982ff3"
+    },
+    {
+      "id": "decimal_trailing_zeros",
+      "kind": "NUMBER",
+      "input": "448750.5000",
+      "canonical_encoding": "N:448750.5",
+      "sha256": "2909eb09247dbaa60f1361311a2d0de94fb8d53dfe0747018ff97a6eddc1a5f6"
+    },
+    {
+      "id": "high_precision_decimal",
+      "kind": "NUMBER",
+      "input": "123456789012345.6789",
+      "canonical_encoding": "N:123456789012345.6789",
+      "sha256": "787f13c8efe7e54b574624898347f78c3ebf215d83d79b33d03ba951973d9adf"
+    },
+    {
+      "id": "leading_zero_id",
+      "kind": "TEXT",
+      "input": "00123",
+      "canonical_encoding": "T:5:00123",
+      "sha256": "333630655a96ffdc5e0a89b20c720c940c228c9899eb279d20c75d2e860d02d0"
+    },
+    {
+      "id": "integer_123",
+      "kind": "NUMBER",
+      "input": "123",
+      "canonical_encoding": "N:123",
+      "sha256": "dccc60f92ebf191e697f1bd7e709a4258dee9684942e8ac325b83205e6e3b8c8"
+    },
+    {
+      "id": "long_18_digit_id",
+      "kind": "TEXT",
+      "input": "123456789012345678",
+      "canonical_encoding": "T:18:123456789012345678",
+      "sha256": "5657f0da3a37fa4629afc380eaa6af45e44acac5f3857b1b4dbc615c29f08e19"
+    },
+    {
+      "id": "turkish_utf8_text",
+      "kind": "TEXT",
+      "input": "İıŞşĞğÜüÖöÇç",
+      "canonical_encoding": "T:24:İıŞşĞğÜüÖöÇç",
+      "sha256": "f2f2429dc934e24ba1bf964526e02c94b62a8d04154a184ba915da1044a5481b"
+    },
+    {
+      "id": "formula_r1c1",
+      "kind": "FORMULA",
+      "input": "=R[-1]C+1",
+      "canonical_encoding": "F:9:=R[-1]C+1",
+      "sha256": "e8cf4b11538eb0801b8e1902d3e6f0068a54cac99dc6512d69eae8810dce4d77"
+    }
+  ],
+  "cjson_vectors": [
+    {
+      "id": "cjson_plan_sample",
+      "input": {
+        "write_mode": "append_sheet_bottom",
+        "row_alignment_policy": "strict_lockstep",
+        "currency": "TRY",
+        "tolerance": "0.005",
+        "turkish_label": "Ödenen Hasar — Eylül 2026",
+        "mapped_columns": [
+          1,
+          2,
+          4
+        ]
+      },
+      "canonical_json": "{\"currency\":\"TRY\",\"mapped_columns\":[1,2,4],\"row_alignment_policy\":\"strict_lockstep\",\"tolerance\":\"0.005\",\"turkish_label\":\"Ödenen Hasar — Eylül 2026\",\"write_mode\":\"append_sheet_bottom\"}",
+      "sha256": "8b170de8eef1e0e1b27ba35992fad8dec34a55e843acea80600e2acbb4968ad8"
+    },
+    {
+      "id": "cjson_reconciliation_sample",
+      "input": {
+        "control_id": "K07",
+        "source_sum": "123456789012345.6789",
+        "target_delta": "123456789012345.6789",
+        "diff": "0",
+        "status": "PASS"
+      },
+      "canonical_json": "{\"control_id\":\"K07\",\"diff\":\"0\",\"source_sum\":\"123456789012345.6789\",\"status\":\"PASS\",\"target_delta\":\"123456789012345.6789\"}",
+      "sha256": "804abf74eee92abe49e2e50a24355f8bd9616bc80ba02a57fff178d17d92f25b"
+    }
+  ]
+}

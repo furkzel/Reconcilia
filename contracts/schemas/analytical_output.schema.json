@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reconcilia.local/contracts/schemas/analytical_output.schema.json",
+  "title": "AnalyticalOutput",
+  "x-contract-version": "2.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "template_id",
+    "template_version",
+    "granularity",
+    "valuation_date",
+    "observation_horizon_end",
+    "missing_cell_policy",
+    "coverage_warnings",
+    "columns",
+    "rows",
+    "summary_metrics",
+    "provenance_hash"
+  ],
+  "properties": {
+    "contract_version": { "type": "string", "const": "2.0.0" },
+    "template_id": {
+      "type": "string",
+      "enum": ["A1", "A2", "A3", "A4", "A5", "A6", "A7", "A8", "A9", "CUSTOM"]
+    },
+    "template_version": { "type": "string", "pattern": "^\\d+\\.\\d+$" },
+    "granularity": {
+      "type": "string",
+      "enum": ["row", "claim", "policy_exposure"]
+    },
+    "valuation_date": { "type": ["string", "null"], "format": "date" },
+    "observation_horizon_end": { "type": ["string", "null"], "format": "date" },
+    "missing_cell_policy": { "type": "string", "const": "explicit_null_not_zero" },
+    "coverage_warnings": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "columns": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "data_type"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "data_type": { "type": "string", "enum": ["TEXT", "INTEGER", "DECIMAL", "DATE", "PERCENT"] }
+        }
+      }
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "items": { "type": ["string", "integer", "null"] }
+      }
+    },
+    "summary_metrics": { "type": "object" },
+    "provenance_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

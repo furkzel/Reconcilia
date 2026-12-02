@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reconcilia.local/contracts/schemas/transaction_state.schema.json",
+  "title": "TransactionState",
+  "x-contract-version": "2.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "transaction_id",
+    "state",
+    "previous_state",
+    "entered_at_utc",
+    "reason"
+  ],
+  "properties": {
+    "contract_version": { "type": "string", "const": "2.0.0" },
+    "transaction_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "DRAFT",
+        "PREFLIGHT_RUNNING",
+        "PREFLIGHT_PASSED",
+        "PREFLIGHT_WARN",
+        "PREFLIGHT_BLOCKED",
+        "APPROVED",
+        "LOCK_ACQUIRED",
+        "BACKUP_VERIFIED",
+        "STAGING_WRITTEN",
+        "COMMITTING",
+        "POST_WRITE_VERIFYING",
+        "COMMITTED_VERIFIED",
+        "ROLLBACK_IN_PROGRESS",
+        "ROLLED_BACK_VERIFIED",
+        "UNCERTAIN_REQUIRES_RECOVERY",
+        "FAILED_SAFE"
+      ]
+    },
+    "previous_state": {
+      "type": ["string", "null"],
+      "enum": [
+        "DRAFT",
+        "PREFLIGHT_RUNNING",
+        "PREFLIGHT_PASSED",
+        "PREFLIGHT_WARN",
+        "PREFLIGHT_BLOCKED",
+        "APPROVED",
+        "LOCK_ACQUIRED",
+        "BACKUP_VERIFIED",
+        "STAGING_WRITTEN",
+        "COMMITTING",
+        "POST_WRITE_VERIFYING",
+        "COMMITTED_VERIFIED",
+        "ROLLBACK_IN_PROGRESS",
+        "ROLLED_BACK_VERIFIED",
+        "UNCERTAIN_REQUIRES_RECOVERY",
+        "FAILED_SAFE",
+        null
+      ]
+    },
+    "entered_at_utc": { "type": "string", "format": "date-time" },
+    "reason": { "type": "string" }
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reconcilia.local/contracts/schemas/approval_manifest.schema.json",
+  "title": "ApprovalManifest",
+  "x-contract-version": "2.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "manifest_id",
+    "plan_hash",
+    "source_content_hash",
+    "source_row_count",
+    "target_pre_state_hash",
+    "policy_snapshot_hash",
+    "preflight_result_hash",
+    "overridden_warnings",
+    "approver_identity",
+    "approved_at_utc",
+    "expires_at_utc",
+    "manifest_hash"
+  ],
+  "properties": {
+    "contract_version": { "type": "string", "const": "2.0.0" },
+    "manifest_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "plan_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "source_content_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "source_row_count": { "type": "integer", "minimum": 0 },
+    "target_pre_state_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "policy_snapshot_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "preflight_result_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "overridden_warnings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["control_id", "justification", "approved_by"],
+        "properties": {
+          "control_id": { "type": "string", "pattern": "^K(0[1-9]|[12][0-9]|30)$" },
+          "justification": { "type": "string", "minLength": 3 },
+          "approved_by": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "approver_identity": { "type": "string", "minLength": 1 },
+    "approved_at_utc": { "type": "string", "format": "date-time" },
+    "expires_at_utc": { "type": "string", "format": "date-time" },
+    "manifest_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

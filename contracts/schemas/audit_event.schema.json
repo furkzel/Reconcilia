@@ -1,0 +1,63 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reconcilia.local/contracts/schemas/audit_event.schema.json",
+  "title": "AuditEvent",
+  "x-contract-version": "2.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "event_id",
+    "seq_no",
+    "prev_event_hash",
+    "event_hash",
+    "timestamp_utc",
+    "edition",
+    "edition_version",
+    "actor_os_user",
+    "actor_hostname",
+    "transaction_id",
+    "event_type",
+    "manifest_hash",
+    "outcome",
+    "payload"
+  ],
+  "properties": {
+    "contract_version": { "type": "string", "const": "2.0.0" },
+    "event_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "seq_no": { "type": "integer", "minimum": 1 },
+    "prev_event_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "event_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "timestamp_utc": { "type": "string", "format": "date-time" },
+    "edition": { "type": "string", "enum": ["excel", "studio"] },
+    "edition_version": { "type": "string", "minLength": 1 },
+    "actor_os_user": { "type": "string", "minLength": 1 },
+    "actor_hostname": { "type": "string", "minLength": 1 },
+    "transaction_id": {
+      "type": ["string", "null"],
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "event_type": {
+      "type": "string",
+      "enum": [
+        "INSPECT",
+        "PREFLIGHT",
+        "APPROVAL",
+        "POLICY_CHANGE",
+        "LOCK_ACQUIRED",
+        "BACKUP_CREATED",
+        "COMMIT_VERIFIED",
+        "COMMIT_FAILED",
+        "ROLLBACK_VERIFIED",
+        "RECOVERY_EXECUTED",
+        "PROFILE_CHANGED"
+      ]
+    },
+    "manifest_hash": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+    "outcome": { "type": "string", "enum": ["SUCCESS", "WARN", "BLOCKED", "FAILED", "UNCERTAIN"] },
+    "payload": { "type": "object" }
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reconcilia.local/contracts/schemas/company_profile.schema.json",
+  "title": "CompanyProfile",
+  "x-contract-version": "2.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "profile_id",
+    "profile_name",
+    "profile_version",
+    "locale",
+    "default_currency",
+    "mandatory_columns",
+    "column_aliases",
+    "default_control_roles",
+    "updated_at_utc",
+    "profile_hash"
+  ],
+  "properties": {
+    "contract_version": { "type": "string", "const": "2.0.0" },
+    "profile_id": { "type": "string", "minLength": 1 },
+    "profile_name": { "type": "string", "minLength": 1 },
+    "profile_version": { "type": "integer", "minimum": 1 },
+    "locale": { "type": "string", "enum": ["tr-TR", "en-US"] },
+    "default_currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+    "mandatory_columns": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sheet_name", "normalized_header", "col_index_hint", "allow_blank"],
+        "properties": {
+          "sheet_name": { "type": "string", "minLength": 1 },
+          "normalized_header": { "type": "string", "minLength": 1 },
+          "col_index_hint": { "type": ["integer", "null"], "minimum": 1 },
+          "allow_blank": { "type": "boolean", "const": false }
+        }
+      }
+    },
+    "column_aliases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source_alias", "target_header", "target_duplicate_ordinal", "transfer_mode", "filter_expr"],
+        "properties": {
+          "source_alias": { "type": "string", "minLength": 1 },
+          "target_header": { "type": "string", "minLength": 1 },
+          "target_duplicate_ordinal": { "type": "integer", "minimum": 1 },
+          "transfer_mode": { "type": "string", "enum": ["value_only", "formula_restricted"] },
+          "filter_expr": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "default_control_roles": {
+      "type": "object",
+      "additionalProperties": {
+        "type": ["array", "string", "null"]
+      }
+    },
+    "updated_at_utc": { "type": "string", "format": "date-time" },
+    "profile_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}

@@ -1,0 +1,126 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reconcilia.local/contracts/schemas/mapping_plan.schema.json",
+  "title": "MappingPlan",
+  "x-contract-version": "2.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_version",
+    "plan_id",
+    "plan_version",
+    "source_identity",
+    "target_identity",
+    "write_mode",
+    "row_alignment_policy",
+    "period_semantics",
+    "currency_policy",
+    "financial_precision",
+    "column_mappings",
+    "constant_assignments",
+    "filters",
+    "control_roles",
+    "plan_hash"
+  ],
+  "properties": {
+    "contract_version": { "type": "string", "const": "2.0.0" },
+    "plan_id": { "type": "string", "minLength": 1 },
+    "plan_version": { "type": "integer", "minimum": 1 },
+    "source_identity": { "$ref": "./workbook_identity.schema.json" },
+    "target_identity": { "$ref": "./workbook_identity.schema.json" },
+    "write_mode": {
+      "type": "string",
+      "enum": ["append_sheet_bottom", "patch_existing_range", "insert_before_tail"]
+    },
+    "row_alignment_policy": { "type": "string", "const": "strict_lockstep" },
+    "period_semantics": { "$ref": "./period_semantics.schema.json" },
+    "currency_policy": { "$ref": "./currency_policy.schema.json" },
+    "financial_precision": { "$ref": "./financial_precision.schema.json" },
+    "column_mappings": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "source_col_index",
+          "source_header",
+          "target_col_index",
+          "target_header",
+          "transfer_mode",
+          "preserve_text_code"
+        ],
+        "properties": {
+          "source_col_index": { "type": "integer", "minimum": 1 },
+          "source_header": { "type": "string", "minLength": 1 },
+          "target_col_index": { "type": "integer", "minimum": 1 },
+          "target_header": { "type": "string", "minLength": 1 },
+          "transfer_mode": { "type": "string", "enum": ["value_only", "formula_restricted"] },
+          "preserve_text_code": { "type": "boolean" }
+        }
+      }
+    },
+    "constant_assignments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["target_col_index", "target_header", "value_type", "canonical_value"],
+        "properties": {
+          "target_col_index": { "type": "integer", "minimum": 1 },
+          "target_header": { "type": "string", "minLength": 1 },
+          "value_type": { "type": "string", "enum": ["TEXT", "DECIMAL", "DATE", "BOOLEAN"] },
+          "canonical_value": { "type": "string" }
+        }
+      }
+    },
+    "filters": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source_col_index", "expression", "operator", "operands"],
+        "properties": {
+          "source_col_index": { "type": "integer", "minimum": 1 },
+          "expression": { "type": "string", "minLength": 1 },
+          "operator": {
+            "type": "string",
+            "enum": ["EQ", "NE", "GT", "GTE", "LT", "LTE", "WILDCARD", "IN_LIST", "IS_EMPTY", "IS_NOT_EMPTY"]
+          },
+          "operands": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "control_roles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key_cols",
+        "amount_cols",
+        "currency_col",
+        "loss_date_col",
+        "report_date_col",
+        "settlement_date_col",
+        "valuation_date_col",
+        "policy_start_col",
+        "policy_end_col",
+        "breakdown_cols",
+        "exposure_col"
+      ],
+      "properties": {
+        "key_cols": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+        "amount_cols": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+        "currency_col": { "type": ["integer", "null"], "minimum": 1 },
+        "loss_date_col": { "type": ["integer", "null"], "minimum": 1 },
+        "report_date_col": { "type": ["integer", "null"], "minimum": 1 },
+        "settlement_date_col": { "type": ["integer", "null"], "minimum": 1 },
+        "valuation_date_col": { "type": ["integer", "null"], "minimum": 1 },
+        "policy_start_col": { "type": ["integer", "null"], "minimum": 1 },
+        "policy_end_col": { "type": ["integer", "null"], "minimum": 1 },
+        "breakdown_cols": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+        "exposure_col": { "type": ["integer", "null"], "minimum": 1 }
+      }
+    },
+    "plan_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  }
+}
