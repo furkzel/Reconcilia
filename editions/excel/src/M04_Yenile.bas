@@ -41,6 +41,7 @@ Public Sub YenileCalistir(ByVal sessiz As Boolean)
     bas = Timer
 
     EkranKilitle
+    SayfaAc pnl
     On Error GoTo Hata
 
     g_SonAcmaHatasi = ""
@@ -55,6 +56,7 @@ Public Sub YenileCalistir(ByVal sessiz As Boolean)
     Next k
 
     DurumCubugu ""
+    SayfaKilitle pnl
     EkranAc
     g_SonAktifBlok = 0
     AktifPanelGoster pnl, AktifBlok()
@@ -76,6 +78,7 @@ Public Sub YenileCalistir(ByVal sessiz As Boolean)
 
 Hata:
     DurumCubugu ""
+    SayfaKilitle pnl
     EkranAc
     Bildir BS_ENGEL, "Hata", "YENILE SIRASINDA HATA" & vbNewLine & vbNewLine & _
            "Adim  : " & adim & vbNewLine & _
@@ -534,10 +537,14 @@ End Sub
 ' yerine Listeler'de tutulmaz; hucre dar oldugu icin kisa tutulur.
 Public Sub TipAnalizDizi(ByVal v As Variant, ByRef kisa As String, ByRef uzun As String)
 
-    Dim tarihSay As Long, sayiSay As Long, metinSay As Long, toplam As Long, baskin As Long
+    Dim tarihSay As Long, sayiSay As Long, metinSay As Long, toplam As Long, baskin As Long, ornekLim As Long
     Dim ornek As String
 
-    VeriTipiSay v, tarihSay, sayiSay, metinSay, ornek, TIP_ORNEK
+    ornekLim = TIP_ORNEK
+    If IsArray(v) Then
+        If UBound(v, 1) > ornekLim And UBound(v, 1) <= 4 * TABAKA_PARCA Then ornekLim = UBound(v, 1)
+    End If
+    VeriTipiSay v, tarihSay, sayiSay, metinSay, ornek, ornekLim
     kisa = TipKarari(tarihSay, sayiSay, metinSay)
     toplam = tarihSay + sayiSay + metinSay
 
@@ -570,9 +577,11 @@ Public Sub MenuleriTazele()
     Set pnl = PanelSayfasi()
     If Not PanelHazirMi(pnl) Then Exit Sub
     EkranKilitle
+    SayfaAc pnl
     On Error GoTo Cikis
     BlokMenuleriTazele pnl, AktifBlok()
 Cikis:
+    SayfaKilitle pnl
     EkranAc
 
 End Sub
@@ -700,7 +709,7 @@ Public Function DurumYaz(ByVal pnl As Worksheet, ByVal k As Long) As String
         End If
         If yesilToplam > 0 Then
             metin = metin & "  |  YESIL: " & yesilToplam & " sutun, " & yesilBos & " tanesi BOSTA"
-            If yesilBos > 0 Then renk = Palet(prDurumUyari)
+            If yesilBos > 0 Then renk = Palet(prDurumHata)
         End If
         If tipUyusmaz > 0 Then
             metin = metin & "  |  VERI TIPI UYUSMAZ: " & tipUyusmaz & " sutun"
@@ -834,6 +843,7 @@ Public Sub HedefDegisti(ByVal Target As Range)
     If Target.Row > SON_SATIR Then Exit Sub
 
     EkranKilitle
+    SayfaAc pnl
     On Error GoTo Cikis
 
     Set bloklar = New Sozluk
@@ -943,6 +953,7 @@ Public Sub HedefDegisti(ByVal Target As Range)
     End If
 
 Cikis:
+    SayfaKilitle pnl
     EkranAc
 
 End Sub
@@ -971,9 +982,11 @@ Public Sub IsaretleriTemizle()
     k = AktifBlok()
 
     EkranKilitle
+    SayfaAc pnl
     On Error GoTo Cikis
     adet = SecIsaretleriniKaldir(pnl, k)
 Cikis:
+    SayfaKilitle pnl
     EkranAc
 
     Bildir BS_BILGI, "Aktarim Paneli", "PANEL " & k & ": " & adet & " SEC isareti kaldirildi." & vbNewLine & _
@@ -1066,7 +1079,11 @@ Public Sub SabitAlaniniDuzenle(ByVal pnl As Worksheet, ByVal k As Long, ByVal ls
     For t = 1 To n
         r = SABIT_ILK + t - 1
         pnl.Cells(r, c + OFS_SABIT_SUTUN).Value = HucreMetni(sut(t))
-        pnl.Cells(r, c + OFS_SABIT_DEGER).Value = deg(t)
+        If VarType(deg(t)) = vbString Then
+            pnl.Cells(r, c + OFS_SABIT_DEGER).Value = HucreMetni(CStr(deg(t)))
+        Else
+            pnl.Cells(r, c + OFS_SABIT_DEGER).Value = deg(t)
+        End If
         SabitSatirBoya pnl, k, r
     Next t
 
@@ -1236,7 +1253,7 @@ Public Sub SabitDegerMenusu(ByVal pnl As Worksheet, ByVal k As Long, ByVal lst A
     If hNo = 0 Then Exit Sub
 
     If g_SabitOnbellek Is Nothing Then Set g_SabitOnbellek = New Sozluk
-    onbellekAnahtari = BH(hedefWs.Parent.Name & "|" & hedefWs.Name & "|" & hNo)
+    onbellekAnahtari = BH(hedefWs.Parent.FullName & "|" & hedefWs.Name & "|" & hNo)
 
     If g_SabitOnbellek.Exists(onbellekAnahtari) Then
         degerler = g_SabitOnbellek.Item(onbellekAnahtari)
@@ -1512,6 +1529,17 @@ Public Sub HaritayiYaz(ByVal pnl As Worksheet, ByVal k As Long, ByVal hedefWs As
         End If
     Next i
     TabloCercevesi pnl, k, ILK_SATIR, SON_SATIR
+    For i = 1 To sonSut
+        If i <= SON_SATIR - ILK_SATIR + 1 Then
+            If renkVar(i) Then
+                If YesilMi(renkler(i)) Then
+                    Set hucre = pnl.Cells(ILK_SATIR - 1 + i, c + OFS_HARITA)
+                    hucre.Borders(xlEdgeLeft).LineStyle = xlContinuous
+                    hucre.Borders(xlEdgeLeft).Color = Palet(prMarka)
+                End If
+            End If
+        End If
+    Next i
 
     lst.Cells(LST_DURUM_YESIL_TOPLAM, LST_DURUM).Value = yesilToplam
     lst.Cells(LST_DURUM_YESIL_BOS, LST_DURUM).Value = yesilBos
@@ -1519,20 +1547,31 @@ Public Sub HaritayiYaz(ByVal pnl As Worksheet, ByVal k As Long, ByVal hedefWs As
 End Sub
 
 
-' Ana dosyada YESIL olup bu aktarimda dolmayacak sutunlar
+' Ana dosyada zorunlu (meta tablo veya YESIL) olup bu aktarimda dolmayacak sutunlar
 Public Function YesilBosSutunlar(ByVal hedefWs As Worksheet, ByVal dolacak As Sozluk) As String
 
     Dim renkler() As Long, renkVar() As Boolean
+    Dim meta As Sozluk
     Dim sonSut As Long, i As Long
     Dim metin As String, baslik As String
+    Dim zorunlu As Boolean
 
-    sonSut = BaslikRenkleri(hedefWs, renkler, renkVar)
+    Set meta = ZorunluMeta(hedefWs)
+    If meta Is Nothing Then
+        sonSut = BaslikRenkleri(hedefWs, renkler, renkVar)
+    Else
+        sonSut = SonSutun(hedefWs, EN_FAZLA_SUTUN)
+    End If
     For i = 1 To sonSut
-        If renkVar(i) Then
-            If YesilMi(renkler(i)) And Not dolacak.Exists(i) Then
-                baslik = GuvenliMetin(hedefWs.Cells(1, i).Value)
-                If Trim$(baslik) <> KONTROL_BASLIK Then metin = metin & SutunHarfi(i) & " " & baslik & ", "
+        baslik = GuvenliMetin(hedefWs.Cells(1, i).Value)
+        If Trim$(baslik) <> KONTROL_BASLIK And Not dolacak.Exists(i) Then
+            zorunlu = False
+            If Not meta Is Nothing Then
+                zorunlu = meta.Exists(Normalize(baslik))
+            ElseIf renkVar(i) Then
+                zorunlu = YesilMi(renkler(i))
             End If
+            If zorunlu Then metin = metin & SutunHarfi(i) & " " & baslik & ", "
         End If
     Next i
 
@@ -1657,6 +1696,8 @@ Public Sub PanelCiftTik(ByVal Target As Range, ByRef Cancel As Boolean)
     If Target.Row = SATIR_DAHIL And ofs = OFS_AYAR Then
         Cancel = True
         EkranKilitle
+        SayfaAc pnl
+        On Error GoTo KilitCikis
         If DahilMi(pnl, k) Then
             Target.Value = HayirMetni()
         Else
@@ -1664,6 +1705,7 @@ Public Sub PanelCiftTik(ByVal Target As Range, ByRef Cancel As Boolean)
         End If
         DahilBoya pnl, k
         DurumYaz pnl, k
+        SayfaKilitle pnl
         EkranAc
         Exit Sub
     End If
@@ -1694,19 +1736,29 @@ Public Sub PanelCiftTik(ByVal Target As Range, ByRef Cancel As Boolean)
         Cancel = True
         v = Target.Value
         EkranKilitle
+        SayfaAc pnl
+        On Error GoTo KilitCikis
         Target.Value = IslemMetni(Not IslemSecili(v), IslemFormul(v))
+        SayfaKilitle pnl
         EkranAc
     End If
+    Exit Sub
+
+KilitCikis:
+    SayfaKilitle pnl
+    EkranAc
 
 End Sub
 
 
 Private Sub OneriTekOnay(ByVal pnl As Worksheet, ByVal k As Long, ByVal h As Range)
     EkranKilitle
+    SayfaAc pnl
     On Error GoTo Cikis
     OneriKaldir h
     BlokMenuleriTazele pnl, k
 Cikis:
+    SayfaKilitle pnl
     EkranAc
 End Sub
 
@@ -1752,6 +1804,7 @@ Public Sub HaritadanSabite(ByVal pnl As Worksheet, ByVal k As Long, ByVal hucre 
     End If
 
     EkranKilitle
+    SayfaAc pnl
     On Error GoTo Cikis
     pnl.Cells(r, c + OFS_SABIT_SUTUN).Value = HucreMetni(bulunan)
     SabitAlaniniDuzenle pnl, k, lst, BlokHedefSayfasi(pnl, k)
@@ -1760,6 +1813,7 @@ Public Sub HaritadanSabite(ByVal pnl As Worksheet, ByVal k As Long, ByVal hucre 
         If GuvenliMetin(pnl.Cells(hedefSatir, c + OFS_SABIT_SUTUN).Value) = bulunan Then Exit For
     Next hedefSatir
 Cikis:
+    SayfaKilitle pnl
     EkranAc
     If hedefSatir >= SABIT_ILK And hedefSatir <= SABIT_SON Then
         On Error Resume Next

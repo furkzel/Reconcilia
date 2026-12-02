@@ -2,11 +2,9 @@ Attribute VB_Name = "M09_Kilavuz"
 Option Explicit
 
 ' ============================================================
-' AKTARIM PANELI  v1.0  -  M09_Kilavuz  (KILAVUZ ve GELISTIRICI)
+' RECONCILIA v2.0  -  M09_Kilavuz  (KULLANIM KILAVUZU)
 '
 '   Kilavuz     : bolum bolum acilip kapanan kullanim kilavuzu
-'   Gelistirici : araci devralacak kisi / yapay zeka icin baglam +
-'                 projedeki butun kod
 '
 ' TURKCE KARAKTER: metinler ASCII yazilir, "#" kisaltmalari TR()
 ' ile Turkce harfe cevrilir (bkz. M02_Yardimci.TR):
@@ -19,8 +17,8 @@ Option Explicit
 '   soldaki +/- ile acilir). Basliklar tiklanabilir sekillerdir
 '   (OnAction = KilavuzTikla).
 '
-' METNI DEGISTIRMEK: K.. (kilavuz) ve GP.. (gelistirici) prosedurlerini
-' duzenleyin. Satir turleri: P paragraf, A alt baslik, M madde, N adim,
+' METNI DEGISTIRMEK: K.. (kilavuz) prosedurlerini duzenleyin.
+' Satir turleri: P paragraf, A alt baslik, M madde, N adim,
 ' D dikkat kutusu, I ipucu kutusu, T "terim | aciklama", K kod.
 ' ============================================================
 
@@ -33,9 +31,6 @@ Private g_KWs As Worksheet
 Private g_KSatir As Long
 Private g_KBolum As Long
 Private g_KBolumSay As Long         ' bolumler gosterim sirasiyla numaralanir
-
-Private g_GSatirlar() As String
-Private g_GSay As Long
 
 
 ' ============================================================
@@ -894,243 +889,4 @@ Private Sub K16()
 End Sub
 
 
-' ============================================================
-'  GELISTIRICI SAYFASI
-'
-'  A sutununa once baglam (prompt), sonra projedeki butun kod yazilir.
-'  Kodu okuyabilmek icin "VBA proje nesne modeline erisime guven" acik
-'  olmalidir; kapaliysa elle ekleme adimlari yazilir.
-' ============================================================
-Public Sub GelistiriciGuncelle()
 
-    Dim ws As Worksheet
-    Dim eskiSayfa As Object
-    Dim proje As Object, bilesen As Object
-    Dim i As Long, adet As Long
-    Dim erisim As Boolean
-    Dim dizi() As Variant
-
-    On Error GoTo Hata
-    Set eskiSayfa = ActiveSheet
-
-    Set ws = SayfaOlustur(SAYFA_GELISTIRICI)
-
-    g_GSay = 0
-    ReDim g_GSatirlar(1 To 4000)
-
-    GEkle "Bu sayfa " & Format$(Now, "dd.mm.yyyy hh:nn") & " tarihinde GelistiriciGuncelle ile uretildi (" & SURUM & ")."
-    GEkle ""
-    GPromptYaz
-
-    erisim = False
-    On Error Resume Next
-    Set proje = ThisWorkbook.VBProject
-    adet = proje.VBComponents.Count
-    erisim = (Err.Number = 0 And adet > 0)
-    Err.Clear
-    On Error GoTo Hata
-
-    If erisim Then
-        For Each bilesen In proje.VBComponents
-            If bilesen.CodeModule.CountOfLines > 3 Then
-                GEkle ""
-                GEkle "===== KOD: " & BilesenAdi(bilesen) & " ====="
-                For i = 1 To bilesen.CodeModule.CountOfLines
-                    GEkle bilesen.CodeModule.Lines(i, 1)
-                Next i
-                GEkle "===== " & bilesen.Name & " SONU ====="
-            End If
-        Next bilesen
-    Else
-        GEkle ""
-        GElleKodYaz
-    End If
-
-    ws.UsedRange.Clear
-    ws.Columns(1).ColumnWidth = 150
-    ws.Columns(1).NumberFormat = "@"
-    ws.Columns(1).Font.Name = "Consolas"
-    ws.Columns(1).Font.Size = YZ_GOVDE
-
-    ReDim dizi(1 To g_GSay, 1 To 1)
-    For i = 1 To g_GSay
-        dizi(i, 1) = " " & g_GSatirlar(i)
-    Next i
-    ws.Range("A1").Resize(g_GSay, 1).Value = dizi
-
-    On Error Resume Next
-    ws.Tab.Color = Palet(prIkincilMetin)
-    If Not eskiSayfa Is Nothing Then eskiSayfa.Activate
-    On Error GoTo 0
-    Exit Sub
-
-Hata:
-    Bildir BS_DIKKAT, "Gelistirici", "GELISTIRICI SAYFASI GUNCELLENEMEDI" & vbNewLine & vbNewLine & _
-           "Hata : " & Err.Number & " - " & Err.Description
-
-End Sub
-
-
-Private Function BilesenAdi(ByVal bilesen As Object) As String
-
-    Dim ws As Worksheet
-
-    BilesenAdi = bilesen.Name
-    Select Case bilesen.Type
-        Case 100
-            For Each ws In ThisWorkbook.Worksheets
-                If ws.CodeName = bilesen.Name Then
-                    BilesenAdi = bilesen.Name & "  (""" & ws.Name & """ sayfasinin kod sayfasi = src\Panel.cls)"
-                    Exit Function
-                End If
-            Next ws
-            BilesenAdi = bilesen.Name & "  (belge modulu)"
-        Case 2
-            BilesenAdi = bilesen.Name & "  (sinif modulu, src\" & bilesen.Name & ".cls)"
-        Case Else
-            BilesenAdi = bilesen.Name & "  (standart modul, src\" & bilesen.Name & ".bas)"
-    End Select
-
-End Function
-
-
-Private Sub GEkle(ByVal s As String)
-    g_GSay = g_GSay + 1
-    If g_GSay > UBound(g_GSatirlar) Then ReDim Preserve g_GSatirlar(1 To UBound(g_GSatirlar) * 2)
-    g_GSatirlar(g_GSay) = s
-End Sub
-
-
-Private Sub GMetin(ByVal s As String)
-    GEkle TR(s)
-End Sub
-
-
-Private Sub GPromptYaz()
-    GP01
-    GP02
-    GP03
-End Sub
-
-
-Private Sub GP01()
-    GMetin "================================================================"
-    GMetin "AKTARIM PANEL#I (Excel VBA) " & SURUM & " #- GEL#I#ST#IRME BA#GLAMI"
-    GMetin "v1.0: #On Kontrol'de m#ukerrer uyar#is#i ve kuyruk #onizlemesi, ye#sil s#utunda bo#s"
-    GMetin "     h#ucre, tutar b#ut#unl#u#g#u, sabit de#ger tipi, parti bazl#i mutabakat, sade"
-    GMetin "     #serit, kontrol s#utunlar#in#i otomatik bulma, #cift t#iklama k#isayollar#i."
-    GMetin "================================================================"
-    GMetin "Bu metin, arac#i devralacak ki#sinin (ya da onun kulland#i#g#i yapay zek#a"
-    GMetin "asistan#in#in) arac#i h#izla anlamas#i i#cindir. B#ut#un kod a#sa#g#idad#ir."
-    GMetin ""
-    GMetin "#CALI#SMA B#I#C#IM#I"
-    GMetin "- Kod VS Code'da, src\ klas#or#unde tutulur (tek do#gru kaynak)."
-    GMetin "- tools\build.py: src\'yi #cal#i#sma kitab#ina y#ukler, derleme hatas#in#i"
-    GMetin "  yakalar, istenirse u#ctan uca test eder ve .xlsm #uretir."
-    GMetin "- tools\export.py: Excel'de VBA edit#or#unde yap#ilan de#gi#siklikleri src\'ye"
-    GMetin "  geri yazar (sonra git diff ile g#ozden ge#cirin)."
-    GMetin "- Ger#cek dosyalar gizlidir: yapay zek#aya dosya de#gil, s#utun adlar#i ve"
-    GMetin "  birka#c #ornek sat#ir tarif edilir."
-    GMetin ""
-    GMetin "1. #I#S #IHT#IYACI"
-    GMetin "Akt#uerya departman#inda her ay gelen hasar dosyalar#indaki (#odenen, muallak)"
-    GMetin "veriler birikimli ana dosyalara (870.000+ sat#ir) s#utun e#slemesiyle eklenir."
-    GMetin "Ayl#ik dosyalarla ana dosyan#in s#utun adlar#i/s#iralar#i birebir tutmaz."
-    GMetin "Ama#c: h#izl#i, veri kay#ips#iz, denetlenebilir ""e#slemeli kopyala-yap#i#st#ir""."
-    GMetin ""
-    GMetin "2. ORTAM KISITLARI"
-    GMetin "- Python/PyPI yok; Scripting.Dictionary, RegExp, ActiveX YOK (Citrix/Mac)."
-    GMetin "  Yerine: Sozluk s#in#if#i (Collection tabanl#i), Shape butonlar."
-    GMetin "- Ana dosyalar #cok b#uy#uk: sayfa tek seferde okunmaz, SutunOku ile s#utun"
-    GMetin "  s#utun okunur. Application.Transpose kullan#ilmaz."
-    GMetin "- Kullan#ic#ilar kod yazmaz; men#u ve butonlarla #cal#i#s#ir."
-    GMetin ""
-    GMetin "3. MOD#ULLER"
-    GMetin "M01_Ayarlar     sabitler (yerle#sim, Listeler/Rapor/Gecmis/Profiller/Setler"
-    GMetin "                s#utunlar#i), enum'lar, renk paleti, global durum"
-    GMetin "M02_Yardimci    BH/Normalize/TR, SutunOku (ta#sma korumal#i), DosyaBul,"
-    GMetin "                SayfaBul, veri tipi, BaslikDogrula, MenuKur, AlanTemizle,"
-    GMetin "                EkranKilitle/EkranAc/HesapDurdur/HesapAc"
-    GMetin "M03_Panel       blok geometrisi (BlokSutun, Ayar, AktifBlok), serit,"
-    GMetin "                ButonlariEkranaTasi, PaneleGit, BlokCiz, Panel Ekle/Kald#ir"
-    GMetin "M04_Yenile      Yenile/BlokYenile, KaynakTara (tek ge#ci#s tip+filtre),"
-    GMetin "                BlokMenuleriTazele, DurumYaz, HedefDegisti (olay y#onlendirici),"
-    GMetin "                SABIT kutusu, HaritayiYaz, TipSutunuYaz"
-    GMetin "M05_Eslestirme  OtomatikEslestir, OneriOnayla (ak#ill#i), profiller, setler"
-    GMetin "M06_Aktarim     Aktar/AktarSecili/OnKontrol; AktarimPlani tipiyle a#samal#i"
-    GMetin "                motor; filtre motoru; KorumaGerekir; FormulSatirKaydir"
-    GMetin "M07_Kayit       GeriAl (2 a#sama + parmak izi + yedek), Gecmis, Rapor,"
-    GMetin "                AralikYedekle, AralikImzasi, TutarMutabakatiSon"
-    GMetin "M08_Kurulum     SifirdanKur, PaneliYenidenKur (v33 ve v34 ge#ci#si), PanelKur, Tani"
-    GMetin "M09_Kilavuz     K#ilavuz ve bu sayfa"
-    GMetin "M10_Denetim     K1#-K8 kontrol noktalar#i: adlar, panel karnesi (KarneYaz /"
-    GMetin "                KarneHafif), HAZIRLIK g#ostergesi, Denetim sayfas#i"
-    GMetin "Panel (sayfa)   Worksheet_Change -> HedefDegisti; SelectionChange ->"
-    GMetin "                ButonlariEkranaTasi"
-    GMetin "ThisWorkbook    Workbook_Open -> UygulamaDurumunuOnar"
-End Sub
-
-
-Private Sub GP02()
-    GMetin ""
-    GMetin "4. PANEL YERLE#S#IM#I (M01_Ayarlar)"
-    GMetin "Yan yana en fazla 10 blok, her biri 6 s#utun (BLOK_GENISLIK)."
-    GMetin "Sat#ir 1-5 #serit (dondurulmu#s), 7 blok ba#sl#i#g#i ""PANEL k - dosya / sayfa"","
-    GMetin "8-24 ayarlar (etiket c, de#ger c+2; 22-24 v1.1), 8-24 SAB#IT kutusu (c+3 s#utun, c+4"
-    GMetin "de#ger), 26 DURUM, 28 tablo ba#sl#i#g#i, 29-530 tablo:"
-    GMetin "c KAYNAK | c+1 VER#I T#IP#I | c+2 HEDEF | c+3 F#ILTRE | c+4 #I#SLEM | c+5 HAR#ITA."
-    GMetin "Sat#ir 8-24, c+5: karne (8 rozet, 9-22 K1..K14, 23 kalite, 24 not). Etiketler c..c+1 birle#sik."
-    GMetin "Kontrol noktas#i: M06'da her madde KEkle p, n, engelMi, metin ile ""[Kn] ..."" olarak"
-    GMetin "eklenir ve p.kDurum(n) y#ukselir (- < YOK < OK < D#IKKAT < ENGEL); KTamam/KYok"
-    GMetin "a#samalar bitince i#saretler. Rapor R_KONTROL s#utununa ""Kn SEV#IYE"" yaz#il#ir."
-    GMetin "H#ucre de#gerleri ""F - SUTUN ADI"" bi#cimindedir (SutunNo/SutunAdi)."
-    GMetin "Kald#ir#ilan blok silinmez, gizlenir (numaralar ve setler bozulmas#in)."
-    GMetin "Panel d#uzeni ad#i: AP_DUZEN = ""v1.1"". ""v1.0""/""v35"" ayn#i tablo d#uzeni, ""v34"" (harita ortada) ve ad#i olmayan v33"
-    GMetin "panelleri SifirdanKur / PaneliYenidenKur i#cerik korunarak ta#s#ir (M08.BlokOku)."
-    GMetin ""
-    GMetin "5. AKTARIM MOTORU (M06)"
-    GMetin "PlanHazirla (ENGEL) -> M#ukerrer -> SonSatirBelirle (#co#gunluk + alt"
-    GMetin "b#ol#um ayrac#i) -> VeriOku + SatirSec (filtre) -> HedefAralikBelirle (yaz#im"
-    GMetin "modu / yama / sat#ir s#in#ir#i) -> EkDikkat -> OnayAl -> Yaz -> mutabakat."
-    GMetin "Yaz: gerekiyorsa sat#ir ekler (GecmisSatirlariKaydir), dolu h#ucrenin"
-    GMetin "#uzerine yaz#ilacaksa AralikYedekle, BicimDevral, KorumaGerekir ile"
-    GMetin "metin korumas#i, yazma, AralikImzasi, LogYaz (Gecmis)."
-    GMetin "Mutabakat: kaynak toplam#i, yaz#ilan aral#ik, hedef s#utun #onceki/yeni"
-    GMetin "toplam#i (AGGREGATE(9,6) ile hatal#i h#ucreler yok say#il#ir)."
-    GMetin ""
-    GMetin "6. GER#I AL (M07)"
-    GMetin "1. a#sama: her kay#it denetlenir (dosya a#c#ik, salt okunur de#gil, ba#sl#ik"
-    GMetin "ayn#i, yedek var); parmak izi tutmazsa ayr#ica uyar#ilir. 2. a#sama: ters"
-    GMetin "s#irayla temizle / yedekten geri y#ukle, Gecmis'te GERI ALINDI."
-End Sub
-
-
-Private Sub GP03()
-    GMetin ""
-    GMetin "7. GE#CM#I#STEN DERSLER (DE#G#I#SMEZ KURALLAR)"
-    GMetin "- Kaynak kod %100 ASCII; T#urk#ce harf h#ucreye TR() ile yaz#il#ir. MsgBox ASCII."
-    GMetin "- T#urk#ce Windows'ta UCase(""i"") noktal#i #I verir: kar#s#ila#st#irma BH()/Normalize()."
-    GMetin "- Tek sat#irl#ik aral#ikta Range.Value skaler d#oner: IkiBoyutlu/SutunOku kullan."
-    GMetin "- .Value hata 6 (##########) verirse Value2 ile okunur ve kullan#ic#i uyar#il#ir."
-    GMetin "- Men#ul#u sayfada ws.Cells.Clear XML'i bozabilir: AlanTemizle kullan."
-    GMetin "- Mod#ul d#uzeyi bildirimler ilk prosed#urden #once; IIf iki dal#i da hesaplar;"
-    GMetin "  bir ifadede en fazla 24 sat#ir devam#i; MsgBox ~1024 karakter (Sigdir)."
-    GMetin "- ""On Error"" sat#irlar#i Err'i s#if#irlar: hatay#i EkranAc'tan #once kaydet."
-    GMetin "- = + - @ ile ba#slayan metin form#ul san#il#ir: HucreMetni / KorumaGerekir."
-    GMetin "- Sayfa adlar#i say#i/tarih olabilir: CStr(ws.Name), men#u h#ucreleri metin bi#cimli."
-    GMetin ""
-    GMetin "8. B#IL#INEN SINIRLILIKLAR"
-    GMetin "- Kay#it baz#inda m#ukerrer kontrol#u yok (dosya/sayfa d#uzeyinde)."
-    GMetin "- Ba#sl#iklar 1. sat#irda olmal#i. Kilitleme yok (tek kullan#ic#i)."
-    GMetin "- Ye#sil tespiti renk tonuna dayan#ir."
-    GMetin ""
-    GMetin "9. KOD (a#sa#g#ida; sat#ir ba#s#indaki bir bo#sluk h#ucreye g#uvenli yazmak i#cindir)"
-End Sub
-
-
-Private Sub GElleKodYaz()
-    GMetin "KOD OTOMAT#IK OKUNAMADI"
-    GMetin "Excel'in ""VBA proje nesne modeline eri#sime g#uven"" ayar#i kapal#i oldu#gu i#cin"
-    GMetin "kod bu sayfaya yaz#ilamad#i. Kodun tamam#i src\ klas#or#undedir (README.md)."
-    GMetin "(Ayar: Dosya > Se#cenekler > G#uven Merkezi > Makro Ayarlar#i; BT kontrol#undedir.)"
-End Sub

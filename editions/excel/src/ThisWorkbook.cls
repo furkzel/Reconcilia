@@ -40,6 +40,12 @@ End Sub
 
 ' Analiz istek karti (sayfanin kendi kod modulu yok; olay buradan yonlenir)
 Private Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)
-    On Error Resume Next
+    On Error GoTo Hata
     If Sh.Name = SAYFA_ANALIZ Then AnalizDegisti Target
+    Exit Sub
+Hata:
+    Do While g_KilitDerinlik > 0
+        EkranAc
+    Loop
+    Bildir BS_ENGEL, "Analiz", "Analiz olay hatasi: " & Err.Description
 End Sub

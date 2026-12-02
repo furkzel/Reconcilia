@@ -99,9 +99,7 @@ Public Sub AnalizSayfasiHazirla()
     Dim x As Double
 
     Set ws = SayfaOlustur(SAYFA_ANALIZ)
-    On Error Resume Next
-    ws.Unprotect
-    On Error GoTo 0
+    SayfaAc ws
     ws.Cells.Font.Name = PANEL_YAZI_TIPI
     ws.Cells.Font.Size = YZ_GOVDE
     ws.Columns(1).ColumnWidth = 2
@@ -178,9 +176,7 @@ Public Sub AnalizSayfasiHazirla()
     ActiveWindow.DisplayGridlines = False
     On Error GoTo 0
     AnalizMenuleri
-    On Error Resume Next
-    ws.Protect UserInterfaceOnly:=True
-    On Error GoTo 0
+    SayfaKilitle ws
 
 End Sub
 
@@ -241,6 +237,7 @@ Public Sub AnalizMenuleri()
 
     Set ws = AnalizSayfasi()
     Set pnl = PanelSayfasi()
+    SayfaAc ws
 
     ' --- sablonlar ---
     ReDim liste(0 To 99)
@@ -310,6 +307,7 @@ Public Sub AnalizMenuleri()
     ' --- olculer ---
     ListeYaz ws, AN_LST_SUTUN + LS_OLCU, Array(OLCU_ADET, OLCU_TOPLAM, OLCU_ORT, OLCU_MIN, OLCU_MAKS, OLCU_TEKIL, OLCU_P50, OLCU_P95), True
     MenuKur ws.Cells(AN_SATIR_OLCU, AN_DEGER_SUTUN), ws, AN_LST_SUTUN + LS_OLCU
+    SayfaKilitle ws
 
 End Sub
 
@@ -595,6 +593,7 @@ Public Sub AnalizCalistir()
     kod = SablonKodu(Kart(ws, AN_SATIR_SABLON))
     bas = Timer
     EkranKilitle
+    SayfaAc ws
     On Error GoTo Hata
     DurumCubugu "ANALIZ calisiyor ..."
     CiktiTemizle ws
@@ -614,6 +613,7 @@ Hata:
 Cikis:
     On Error Resume Next
     DurumCubugu ""
+    SayfaKilitle ws
     EkranAc
     ws.Activate
     ActiveWindow.ScrollRow = 1
@@ -1104,14 +1104,14 @@ Private Sub TabloYaz(ByVal ws As Worksheet, ByVal olcu As String, ByVal pivot As
     r = AN_TABLO_ILK
     If pivot Then
         ReDim cikti(1 To IIf(sSay > enFazla, enFazla + 1, sSay) + 1, 1 To cSay + 2)
-        cikti(1, 1) = SutunAdi(satirAd) & "  \  " & SutunAdi(sutunAd)
+        cikti(1, 1) = HucreMetni(SutunAdi(satirAd) & "  \  " & SutunAdi(sutunAd))
         For j = 1 To cSay
-            cikti(1, j + 1) = cAd(cSira(j))
+            cikti(1, j + 1) = HucreMetni(cAd(cSira(j)))
         Next j
         cikti(1, cSay + 2) = TR("Toplam")
         For i = 1 To sSay
             If i <= enFazla Then
-                cikti(i + 1, 1) = sAd(sSira(i))
+                cikti(i + 1, 1) = HucreMetni(sAd(sSira(i)))
             Else
                 cikti(enFazla + 2, 1) = TR("Di#ger (") & (sSay - enFazla) & ")"
             End If
@@ -1122,7 +1122,9 @@ Private Sub TabloYaz(ByVal ws As Worksheet, ByVal olcu As String, ByVal pivot As
             If i > enFazla Then i = enFazla + 1
             x = GrupDegeri(g, olcu)
             If Not IsEmpty(x) And (i <= enFazla Or Toplanabilir(olcu)) Then
-                If j > 0 Then cikti(i + 1, j + 1) = SayiTopla(cikti(i + 1, j + 1), x, olcu)
+                If j > 0 Then
+                    cikti(i + 1, j + 1) = SayiTopla(cikti(i + 1, j + 1), x, olcu)
+                End If
                 If Toplanabilir(olcu) Then cikti(i + 1, cSay + 2) = SayiTopla(cikti(i + 1, cSay + 2), x, olcu)
             End If
         Next g
@@ -1134,9 +1136,9 @@ Private Sub TabloYaz(ByVal ws As Worksheet, ByVal olcu As String, ByVal pivot As
                   IIf(cSay > 5, 6, cSay + 1)), satirAy, r + UBound(cikti, 1) + 2, True
     Else
         ReDim cikti(1 To IIf(sSay > enFazla, enFazla + 1, sSay) + 2, 1 To 4)
-        cikti(1, 1) = SutunAdi(satirAd)
+        cikti(1, 1) = HucreMetni(SutunAdi(satirAd))
         cikti(1, 2) = TR("Sat#ir")
-        cikti(1, 3) = olcu & IIf(olcu <> OLCU_ADET And olcuAd <> "", " " & SutunAdi(olcuAd), "")
+        cikti(1, 3) = HucreMetni(olcu & IIf(olcu <> OLCU_ADET And olcuAd <> "", " " & SutunAdi(olcuAd), ""))
         cikti(1, 4) = TR("Pay")
         For i = 1 To sSay
             toplamN = toplamN + sN(i)
@@ -1144,7 +1146,7 @@ Private Sub TabloYaz(ByVal ws As Worksheet, ByVal olcu As String, ByVal pivot As
         Next i
         For i = 1 To sSay
             If i <= enFazla Then
-                cikti(i + 1, 1) = sAd(sSira(i))
+                cikti(i + 1, 1) = HucreMetni(sAd(sSira(i)))
                 cikti(i + 1, 2) = sN(sSira(i))
                 cikti(i + 1, 3) = sDeger(sSira(i))
                 If Toplanabilir(olcu) And toplamDeger <> 0 Then cikti(i + 1, 4) = sDeger(sSira(i)) / toplamDeger
@@ -1344,7 +1346,7 @@ Private Function A1Profil(ByVal ws As Worksheet) As String
     Dim degerler() As Double, k As Long
     Dim tekil As Collection
     Dim tekilSay As Long, tekilTasti As Boolean
-    Dim aciklama As String, x As Variant, d As Double
+    Dim aciklama As String, x As Variant, d As Double, sutToplam As Double
     Dim zorunluAlti As Long
 
     If Not KaynakCoz(Kart(ws, AN_SATIR_KAYNAK), kws, ilk, son, aciklama) Then
@@ -1420,11 +1422,11 @@ Private Function A1Profil(ByVal ws As Worksheet) As String
             cikti(r, 7) = degerler(YuzdelikSira(k, 0.95))
             cikti(r, 8) = degerler(k)
             If cikti(r, 2) = "SAYI" Then
+                sutToplam = 0
                 For i = 1 To k
-                    d = d + degerler(i)
+                    sutToplam = sutToplam + degerler(i)
                 Next i
-                cikti(r, 9) = d
-                d = 0
+                cikti(r, 9) = sutToplam
             End If
         End If
         If dolu / m < enDusukDolu Then
@@ -1557,8 +1559,10 @@ Private Function A4Ucgen(ByVal ws As Worksheet) As String
     cikti(n + 3, 1) = TR("K#um#ulatif fakt#or (ultimate'a)")
     t = 1
     For gy = n - 1 To 1 Step -1
-        If faktor(gy) <> 0 Then t = t * faktor(gy)
-        cikti(n + 3, gy + 1) = t
+        If faktor(gy) <> 0 Then
+            t = t * faktor(gy)
+            cikti(n + 3, gy + 1) = t
+        End If
     Next gy
     r = AN_TABLO_ILK
     ws.Cells(r, AN_TABLO_SUTUN).Resize(n + 3, n + 1).Value = cikti

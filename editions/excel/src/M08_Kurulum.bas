@@ -43,7 +43,7 @@ Public Sub SifirdanKur()
     Dim eskiler As Collection
     Dim liste As String, sonuc As String, panelSonucu As String, hata As String
     Dim i As Long
-    Dim panelVar As Boolean, kilavuzTamam As Boolean, gelistiriciTamam As Boolean
+    Dim panelVar As Boolean, kilavuzTamam As Boolean
     Dim artik As String
 
     Set eskiler = EskiSayfalar(liste)
@@ -73,7 +73,7 @@ Public Sub SifirdanKur()
               "  - Rapor, Gecmis, Profiller, Setler hazirlanir (KAYITLAR KORUNUR)" & vbNewLine & _
               IIf(panelVar, "  - Panel yeni duzene tasinir (ayarlar ve eslestirmeler KORUNUR)", _
                             "  - Panel sayfasi kurulur") & vbNewLine & _
-              "  - Kilavuz ve Gelistirici sayfalari yeniden yazilir" & vbNewLine & _
+              "  - Kilavuz sayfasi yeniden yazilir (kod harici kaynaklarda saklanir)" & vbNewLine & _
               IIf(eskiler.Count > 0, "  - Artik kullanilmayan su sayfalar SILINIR:" & vbNewLine & liste, "") & vbNewLine & _
               "Oneri: once dosyanin bir yedegini al." & vbNewLine & vbNewLine & _
               "Devam edilsin mi?", vbYesNo + vbQuestion + vbDefaultButton2, "Sifirdan Kur") <> vbYes Then
@@ -105,12 +105,15 @@ Public Sub SifirdanKur()
     panelSonucu = PaneliYenidenKurIc()
     sonuc = sonuc & "Panel: " & panelSonucu & vbNewLine
 
-    ' --- Kilavuz ve Gelistirici ---
+    ' --- Kilavuz (v2.0: Gelistirici sayfasi guvenlik geregi kaldirildi) ---
     On Error Resume Next
     KilavuzKur
     kilavuzTamam = SayfaVarMi(KilavuzAdi())
-    GelistiriciGuncelle
-    gelistiriciTamam = SayfaVarMi(SAYFA_GELISTIRICI)
+    If SayfaVarMi(SAYFA_GELISTIRICI) Then
+        Application.DisplayAlerts = False
+        ThisWorkbook.Worksheets(SAYFA_GELISTIRICI).Delete
+        Application.DisplayAlerts = True
+    End If
     On Error GoTo Hata
 
     DenetimSessiz
@@ -127,14 +130,12 @@ Public Sub SifirdanKur()
     On Error GoTo 0
 
     OlayYaz "KURULUM", 0, 0, 0, "SifirdanKur (" & SURUM & "): " & TekSatir(sonuc) & " Kilavuz: " & _
-            IIf(kilavuzTamam, "kuruldu", "KURULAMADI") & ", Gelistirici: " & _
-            IIf(gelistiriciTamam, "guncellendi", "GUNCELLENEMEDI"), ""
+            IIf(kilavuzTamam, "kuruldu", "KURULAMADI"), ""
 
     Bildir BS_OK, "Sifirdan Kur", "KURULUM TAMAMLANDI  (" & SURUM & ")" & vbNewLine & vbNewLine & _
            sonuc & _
            "Rapor, Gecmis, Profiller, Setler : hazir" & vbNewLine & _
-           "Kilavuz      : " & IIf(kilavuzTamam, "kuruldu", "KURULAMADI") & vbNewLine & _
-           "Gelistirici  : " & IIf(gelistiriciTamam, "guncellendi", "GUNCELLENEMEDI") & vbNewLine & vbNewLine & _
+           "Kilavuz      : " & IIf(kilavuzTamam, "kuruldu", "KURULAMADI") & vbNewLine & vbNewLine & _
            "SIRADAKI ADIM: kaynak ve ana dosyalari ac, YENILE'ye bas," & vbNewLine & _
            "sonra bu dosyayi kaydet."
     Exit Sub
@@ -170,6 +171,7 @@ Public Sub PaneliYenidenKur()
     EkranKilitle
     On Error GoTo Hata
     sonuc = PaneliYenidenKurIc()
+    KorumalariUygula
     EkranAc
     PaneleGit 1
     OlayYaz "KURULUM", 0, 0, 0, "PaneliYenidenKur: " & sonuc, ""
@@ -209,10 +211,12 @@ Public Sub PanelKur()
     SetSayfasiHazirla
 
     Set pnl = PanelHazirla()
+    SayfaAc pnl
     PanelTemizle pnl
     DuzenIsaretle
     BlokCiz pnl, 1
     PanelGorunumu pnl
+    KorumalariUygula
     EkranAc
 
     YenileCalistir True
@@ -291,6 +295,7 @@ Private Function PaneliYenidenKurIc() As String
     End If
 
     ' --- 2. TEMIZLE ---
+    SayfaAc pnl
     PanelTemizle pnl
     DuzenIsaretle
 
@@ -730,9 +735,9 @@ Public Sub SekmeleriDuzenle()
 
     ' SY-03: Panel, Analiz, Denetim | Rapor, Gecmis | Profiller, Setler, Ayarlar | Kilavuz
     sira = Array(SAYFA_PANEL, SAYFA_ANALIZ, SAYFA_DENETIM, SAYFA_RAPOR, SAYFA_GECMIS, SAYFA_PROFIL, SAYFA_SET, _
-                 SAYFA_AYARLAR, KilavuzAdi(), SAYFA_GELISTIRICI)
+                 SAYFA_AYARLAR, KilavuzAdi())
     renk = Array(Palet(prMarka), Palet(prMarka), Palet(prMarka), Palet(prIkincilMetin), Palet(prIkincilMetin), _
-                 Palet(prPasifMetin), Palet(prPasifMetin), Palet(prPasifMetin), Palet(prIkincilMetin), Palet(prIkincilMetin))
+                 Palet(prPasifMetin), Palet(prPasifMetin), Palet(prPasifMetin), Palet(prIkincilMetin))
 
     konum = 0
     For i = 0 To UBound(sira)
@@ -751,8 +756,6 @@ Public Sub SekmeleriDuzenle()
     If SayfaVarMi(SAYFA_YEDEK) Then ThisWorkbook.Worksheets(SAYFA_YEDEK).Visible = xlSheetVeryHidden
     If SayfaVarMi(SAYFA_BELLEK) Then ThisWorkbook.Worksheets(SAYFA_BELLEK).Visible = xlSheetVeryHidden
     If SayfaVarMi(SAYFA_SABLON) Then ThisWorkbook.Worksheets(SAYFA_SABLON).Visible = xlSheetVeryHidden
-
-    If SayfaVarMi(SAYFA_GELISTIRICI) Then ThisWorkbook.Worksheets(SAYFA_GELISTIRICI).Visible = xlSheetVeryHidden
     If Not eskiSayfa Is Nothing Then
         If eskiSayfa.Visible = xlSheetVisible Then eskiSayfa.Activate
     End If

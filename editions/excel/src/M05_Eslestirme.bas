@@ -53,6 +53,7 @@ Public Sub OtomatikEslestir()
     End If
 
     EkranKilitle
+    SayfaAc pnl
     On Error GoTo Hata
     adim = "dosyalar bulunuyor"
 
@@ -200,6 +201,7 @@ Public Sub OtomatikEslestir()
     Next i
 
     BlokMenuleriTazele pnl, k
+    SayfaKilitle pnl
     EkranAc
 
     OlayYaz "ESLESTIRME", k, 0, 0, "Otomatik eslestirme: " & birebir & " ayni ad, " & _
@@ -217,6 +219,7 @@ Public Sub OtomatikEslestir()
     Exit Sub
 
 Hata:
+    SayfaKilitle pnl
     EkranAc
     Bildir BS_ENGEL, "Hata", "OTOMATIK ESLESTIRME SIRASINDA HATA" & vbNewLine & vbNewLine & _
            "Adim : " & adim & vbNewLine & _
@@ -334,16 +337,19 @@ Private Function SatirOnerileriniKaldir(ByVal pnl As Worksheet, ByVal k As Long,
 
     c = BlokSutun(k)
     EkranKilitle
+    SayfaAc pnl
     On Error GoTo Hata
     For Each anahtar In satirlar.Keys
         OneriKaldir pnl.Cells(CLng(anahtar), c + OFS_HEDEF)
     Next anahtar
     BlokMenuleriTazele pnl, k
+    SayfaKilitle pnl
     EkranAc
     SatirOnerileriniKaldir = True
     Exit Function
 
 Hata:
+    SayfaKilitle pnl
     EkranAc
     Bildir BS_DIKKAT, "Aktarim Paneli", "Oneri onaylanirken hata: " & Err.Number & " - " & Err.Description
 
@@ -391,6 +397,7 @@ Public Sub TumOnerileriOnayla()
     End If
 
     EkranKilitle
+    SayfaAc pnl
     On Error GoTo Cikis
     For i = ILK_SATIR To son
         OneriKaldir pnl.Cells(i, c + OFS_HEDEF)
@@ -398,6 +405,7 @@ Public Sub TumOnerileriOnayla()
     BlokMenuleriTazele pnl, k
 Cikis:
     If Err.Number <> 0 Then metin = "HATA"
+    SayfaKilitle pnl
     EkranAc
     If metin = "HATA" Then
         Bildir BS_DIKKAT, "Aktarim Paneli", "Oneriler onaylanirken hata olustu; paneli kontrol et."
@@ -542,6 +550,7 @@ Public Sub ProfilKaydet()
     On Error GoTo Hata
 
     If oneriSay > 0 Then
+        SayfaAc pnl
         For i = ILK_SATIR To son
             OneriKaldir pnl.Cells(i, c + OFS_HEDEF)
         Next i
@@ -550,6 +559,8 @@ Public Sub ProfilKaydet()
     ' --- Eski profil kayitlari ---
     ProfilSayfasiHazirla
     Set prf = ThisWorkbook.Worksheets(SAYFA_PROFIL)
+    SayfaAc prf
+    SayfaAc pnl
     prfSon = prf.Cells(prf.Rows.Count, P_AD).End(xlUp).Row
 
     eskiSay = 0
@@ -679,6 +690,8 @@ Public Sub ProfilKaydet()
     MenuKur Ayar(pnl, k, SATIR_PROFIL), lst, LST_PROFILLER
     BlokMenuleriTazele pnl, k
 
+    SayfaKilitle prf
+    SayfaKilitle pnl
     EkranAc
 
     OlayYaz "PROFIL KAYDET", k, 0, 0, "'" & ad & "' kaydedildi: " & eslesen & " eslesme, " & _
@@ -697,6 +710,8 @@ Public Sub ProfilKaydet()
     Exit Sub
 
 Hata:
+    SayfaKilitle prf
+    SayfaKilitle pnl
     EkranAc
     Bildir BS_ENGEL, "Profil Kaydet", "PROFIL KAYDEDILEMEDI" & vbNewLine & vbNewLine & _
            "Hata : " & Err.Number & " - " & Err.Description
@@ -741,7 +756,7 @@ Private Function SiraDegeri(ByVal x As Variant) As Long
     SiraDegeri = 1
     If IsError(x) Then Exit Function
     If IsNumeric(x) And Trim$(GuvenliMetin(x)) <> "" Then
-        If CLng(x) >= 1 Then SiraDegeri = CLng(x)
+        If CDbl(x) >= 1 And CDbl(x) <= 2000000 Then SiraDegeri = CLng(x)
     End If
 End Function
 
@@ -769,16 +784,24 @@ Public Sub ProfilSil()
               vbYesNo + vbQuestion + vbDefaultButton2, "Profil Sil") <> vbYes Then Exit Sub
 
     EkranKilitle
-    On Error GoTo Cikis
+    On Error GoTo Hata
+    SayfaAc prf
+    SayfaAc pnl
     ProfilSatirlariSil prf, ad
     Ayar(pnl, k, SATIR_PROFIL).ClearContents
     ProfilListesiYaz ListeSayfasi(k)
     MenuKur Ayar(pnl, k, SATIR_PROFIL), ListeSayfasi(k), LST_PROFILLER
-Cikis:
+    SayfaKilitle prf
+    SayfaKilitle pnl
     EkranAc
-
     OlayYaz "PROFIL SIL", k, 0, 0, "'" & ad & "' profili silindi", ""
     Bildir BS_OK, "Aktarim Paneli", "'" & ad & "' profili silindi."
+    Exit Sub
+Hata:
+    SayfaKilitle prf
+    SayfaKilitle pnl
+    EkranAc
+    Bildir BS_ENGEL, "Aktarim Paneli", "'" & ad & "' profili silinemedi: " & Err.Description
 
 End Sub
 
@@ -1191,6 +1214,7 @@ Public Sub ProfilSayfasiHazirla()
     Dim i As Long
 
     Set prf = SayfaOlustur(SAYFA_PROFIL)
+    SayfaAc prf
     basliklar = Array("PROFIL", "KAYNAK SUTUN", "HEDEF SUTUN", "FILTRE", "FORMUL", _
                       "DIGER ADLAR", "SIRA", "SON YER", "VERI TIPI", "HEDEF SIRA", "SON KAYIT")
 
@@ -1209,6 +1233,7 @@ Public Sub ProfilSayfasiHazirla()
         prf.Columns(P_DIGER).ColumnWidth = 34
         prf.Columns(P_KAYIT).ColumnWidth = 24
     End If
+    SayfaKilitle prf
 
 End Sub
 
@@ -1298,6 +1323,7 @@ Public Sub SetKaydet()
     If ad = "" Then Exit Sub
 
     EkranKilitle
+    SayfaAc st
     On Error GoTo Cikis
     SetSatirlariSil st, ad
     yaz = st.Cells(st.Rows.Count, ST_AD).End(xlUp).Row
@@ -1315,15 +1341,20 @@ Public Sub SetKaydet()
             st.Cells(yaz, ST_TUTAR).Value = HucreMetni(AyarMetni(pnl, k, SATIR_TUTAR))
             st.Cells(yaz, ST_HASAR).Value = HucreMetni(AyarMetni(pnl, k, SATIR_HASAR))
             st.Cells(yaz, ST_IHBAR).Value = HucreMetni(AyarMetni(pnl, k, SATIR_IHBAR))
-            st.Cells(yaz, ST_YAZIM).Value = AyarMetni(pnl, k, SATIR_YAZIM)
+            st.Cells(yaz, ST_YAZIM).Value = HucreMetni(AyarMetni(pnl, k, SATIR_YAZIM))
             st.Cells(yaz, ST_SABITLER).Value = HucreMetni(SabitlerMetni(pnl, k))
             st.Cells(yaz, ST_ANAHTAR).Value = HucreMetni(AyarMetni(pnl, k, SATIR_ANAHTAR))
             st.Cells(yaz, ST_KIRILIM).Value = HucreMetni(AyarMetni(pnl, k, SATIR_KIRILIM))
-            st.Cells(yaz, ST_DONEM).Value = Ayar(pnl, k, SATIR_DONEM).Value
+            If VarType(Ayar(pnl, k, SATIR_DONEM).Value) = vbString Then
+                st.Cells(yaz, ST_DONEM).Value = HucreMetni(CStr(Ayar(pnl, k, SATIR_DONEM).Value))
+            Else
+                st.Cells(yaz, ST_DONEM).Value = Ayar(pnl, k, SATIR_DONEM).Value
+            End If
         End If
     Next k
 Cikis:
     If Err.Number <> 0 Then ad = ""
+    SayfaKilitle st
     EkranAc
     If ad = "" Then
         Bildir BS_ENGEL, "Aktarim Paneli", "Set kaydedilemedi (bir hata olustu). Setler sayfasini kontrol et."
@@ -1383,6 +1414,7 @@ Public Sub SetYukle()
     End If
 
     EkranKilitle
+    SayfaAc pnl
     On Error GoTo Hata
 
     ' Gerekli sayida blok olustur (MAX_BLOK'a kadar)
@@ -1418,7 +1450,11 @@ Public Sub SetYukle()
                 Ayar(pnl, k, SATIR_YAZIM).Value = YazimMetni(YazimModuOku(st.Cells(i, ST_YAZIM).Value))
                 Ayar(pnl, k, SATIR_ANAHTAR).Value = HucreMetni(GuvenliMetin(st.Cells(i, ST_ANAHTAR).Value))
                 Ayar(pnl, k, SATIR_KIRILIM).Value = HucreMetni(GuvenliMetin(st.Cells(i, ST_KIRILIM).Value))
-                Ayar(pnl, k, SATIR_DONEM).Value = st.Cells(i, ST_DONEM).Value
+                If VarType(st.Cells(i, ST_DONEM).Value) = vbString Then
+                    Ayar(pnl, k, SATIR_DONEM).Value = HucreMetni(CStr(st.Cells(i, ST_DONEM).Value))
+                Else
+                    Ayar(pnl, k, SATIR_DONEM).Value = st.Cells(i, ST_DONEM).Value
+                End If
 
                 ' --- Sabit degerler ---
                 sabitler = GuvenliMetin(st.Cells(i, ST_SABITLER).Value)
@@ -1443,6 +1479,7 @@ Public Sub SetYukle()
     Next i
 
     ButonlariKur pnl
+    SayfaKilitle pnl
     EkranAc
 
     YenileCalistir True
@@ -1460,6 +1497,7 @@ Public Sub SetYukle()
     Exit Sub
 
 Hata:
+    SayfaKilitle pnl
     EkranAc
     Bildir BS_ENGEL, "Set Yukle", "SET YUKLENEMEDI" & vbNewLine & vbNewLine & _
            "Hata : " & Err.Number & " - " & Err.Description
@@ -1489,12 +1527,18 @@ Public Sub SetSil()
     If MsgBox("'" & ad & "' seti silinsin mi?", vbYesNo + vbQuestion + vbDefaultButton2, "Set Sil") <> vbYes Then Exit Sub
 
     EkranKilitle
-    On Error GoTo Cikis
+    SayfaAc st
+    On Error GoTo Hata
     SetSatirlariSil st, ad
-Cikis:
+    SayfaKilitle st
     EkranAc
     OlayYaz "SET SIL", 0, 0, 0, "'" & ad & "' seti silindi", ""
     Bildir BS_OK, "Aktarim Paneli", "'" & ad & "' seti silindi."
+    Exit Sub
+Hata:
+    SayfaKilitle st
+    EkranAc
+    Bildir BS_ENGEL, "Aktarim Paneli", "'" & ad & "' seti silinemedi: " & Err.Description
 
 End Sub
 
@@ -1548,6 +1592,7 @@ Public Sub SetSayfasiHazirla()
     Dim i As Long
 
     Set st = SayfaOlustur(SAYFA_SET)
+    SayfaAc st
 
     If Trim$(GuvenliMetin(st.Cells(1, ST_AD).Value)) = "" Then
         basliklar = Array("SET ADI", "PANEL NO", "HEDEF DOSYA", "HEDEF SAYFA", "PROFIL", _
@@ -1575,5 +1620,6 @@ Public Sub SetSayfasiHazirla()
         .Font.Bold = True
         .Interior.Color = Palet(prTabloBaslik)
     End With
+    SayfaKilitle st
 
 End Sub

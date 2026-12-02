@@ -19,9 +19,14 @@
 Option Explicit
 
 Private Sub Worksheet_Change(ByVal Target As Range)
-    On Error Resume Next
+    On Error GoTo Hata
     HedefDegisti Target
-    On Error GoTo 0
+    Exit Sub
+Hata:
+    Do While g_KilitDerinlik > 0
+        EkranAc
+    Loop
+    Bildir BS_ENGEL, "Panel", "Panel guncelleme hatasi: " & Err.Description
 End Sub
 
 Private Sub Worksheet_SelectionChange(ByVal Target As Range)
@@ -38,7 +43,12 @@ Private Sub Worksheet_Activate()
 End Sub
 
 Private Sub Worksheet_BeforeDoubleClick(ByVal Target As Range, Cancel As Boolean)
-    On Error Resume Next
+    On Error GoTo Hata
     PanelCiftTik Target, Cancel
-    On Error GoTo 0
+    Exit Sub
+Hata:
+    Do While g_KilitDerinlik > 0
+        EkranAc
+    Loop
+    Bildir BS_ENGEL, "Panel", "Panel islem hatasi: " & Err.Description
 End Sub

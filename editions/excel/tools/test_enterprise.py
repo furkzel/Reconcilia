@@ -35,6 +35,24 @@ End Function
 Public Function Karma(ByVal ws As Worksheet) As String
     Karma = HizliKarma(ws.Range("A1:A5").Value2)
 End Function
+Public Function Sha256Test(ByVal text As String) As String
+    Sha256Test = Sha256Utf8(text)
+End Function
+Public Function CanonicalTest(ByVal value As Variant, ByVal isFormula As Boolean) As String
+    CanonicalTest = HucreKodlaR2(value, isFormula)
+End Function
+Public Function CanonicalDecTest(ByVal text As String) As String
+    CanonicalDecTest = "N:" & SayiKanonikMetin(CDec(Replace(text, ".", ",")))
+End Function
+Public Function CanonicalDecDotTest(ByVal text As String) As String
+    CanonicalDecDotTest = "N:" & SayiKanonikMetin(CDec(Val(text)))
+End Function
+Public Function TriggerTest(ByVal text As String) As Boolean
+    TriggerTest = K21MetinTetikleyiciMi(text)
+End Function
+Public Function FormulaSafetyTest(ByVal text As String) As Boolean
+    FormulaSafetyTest = K21TehlikeliFormulMu(text)
+End Function
 '''
 
 
@@ -53,6 +71,7 @@ def main():
             assert ok, messages
             for raw, expected in [('1.5', 1.5), ('1,5', 1.5), ('1,234.56', 1234.56),
                                   ('1.234,56', 1234.56), ('-12,25', -12.25), ('0', 0),
+                                  ('0.005', 0.005), ('0,125', 0.125),
                                   ('1,234,567', 1234567), ('1.234', 'REJECTED'),
                                   ('1,234', 'REJECTED'), ('1e5', 'REJECTED'),
                                   ('(12)', 'REJECTED'), ('12,34,567', 'REJECTED'),
@@ -90,12 +109,31 @@ def main():
             audit = wb.Worksheets('Denetim')
             assert isinstance(audit.Cells(6, 2).Value, (int, float)), 'numeric KPI'
             assert audit.PageSetup.FitToPagesWide == 1
-            assert audit.ChartObjects.Count >= 1
+            assert audit.ChartObjects().Count >= 1
             session.run(wb, 'KorumalariUygula')
             for name in ('Panel', 'Rapor', 'Gecmis', 'Denetim', 'Profiller', 'Setler', 'Ayarlar', 'Analiz'):
                 assert wb.Worksheets(name).ProtectContents, name
-            for name in ('Gelistirici', 'Listeler1', 'Bellek'):
-                assert wb.Worksheets(name).Visible == 2, name  # xlSheetVeryHidden
+            assert 'Gelistirici' not in [s.Name for s in wb.Worksheets], 'Gelistirici sheet must not exist in v2.0'
+            assert wb.Worksheets('Bellek').Visible == 2, 'Bellek'  # xlSheetVeryHidden
+            if 'Listeler1' in [s.Name for s in wb.Worksheets]:
+                assert wb.Worksheets('Listeler1').Visible == 2, 'Listeler1'
+            import json
+            vectors_path = Path(__file__).resolve().parents[3] / 'contracts' / 'vectors' / 'canonical_hash_vectors.json'
+            vectors = json.loads(vectors_path.read_text(encoding='utf-8'))
+            for vec in vectors['cell_vectors']:
+                got_sha = session.xl.Run(f"'{wb.Name}'!Sha256Test", vec['canonical_encoding'])
+                assert got_sha == vec['sha256'], (vec['id'], got_sha, vec['expected_sha256'] if 'expected_sha256' in vec else vec['sha256'])
+                if vec['kind'] in ('EMPTY', 'BOOLEAN', 'TEXT', 'FORMULA'):
+                    got_enc = session.xl.Run(f"'{wb.Name}'!CanonicalTest", vec['input'], vec['kind'] == 'FORMULA')
+                    assert got_enc == vec['canonical_encoding'], (vec['id'], got_enc, vec['canonical_encoding'])
+            for vec in vectors['cjson_vectors']:
+                got_sha = session.xl.Run(f"'{wb.Name}'!Sha256Test", vec['canonical_json'])
+                assert got_sha == vec['sha256'], (vec['id'], got_sha, vec['sha256'])
+            assert session.xl.Run(f"'{wb.Name}'!TriggerTest", '\t=CMD|calc')
+            assert session.xl.Run(f"'{wb.Name}'!TriggerTest", '\u00A0=HYPERLINK("https://x")')
+            assert not session.xl.Run(f"'{wb.Name}'!FormulaSafetyTest", '=RC[-3]*2')
+            assert session.xl.Run(f"'{wb.Name}'!FormulaSafetyTest", "='C:\\[Book.xlsx]Sheet1'!A1")
+            assert session.xl.Run(f"'{wb.Name}'!FormulaSafetyTest", '=WEBSERVICE("https://x")')
             panel = wb.Worksheets('Panel')
             assert not panel.Cells(10, 3).Locked, 'source picker stays editable'
             assert panel.Cells(10, 1).Locked, 'labels stay protected'

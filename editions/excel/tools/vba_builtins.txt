@@ -175,3 +175,8 @@ vberror
 eof
 xlinsidehorizontal
 xlconditionvaluenumber
+# Section 3: added for v2.0 (reviewed against the VBA / Excel object model docs).
+cbyte
+cdec
+randomize
+second

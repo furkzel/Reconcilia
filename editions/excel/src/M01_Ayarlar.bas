@@ -45,7 +45,7 @@ Option Private Module
 '   - IIf iki dali da hesaplar; Nothing olabilecek nesnede kullanma.
 ' ============================================================
 
-Public Const SURUM As String = "v1.1"
+Public Const SURUM As String = "v2.0"
 Public Const PANEL_YAZI_TIPI As String = "Calibri"
 Public Const PANEL_YAZI_BOYUT As Double = 9.5
 
@@ -158,7 +158,7 @@ Public Const SATIR_DURUM As Long = 26
 Public Const BASLIK_SATIR As Long = 28
 Public Const ILK_SATIR As Long = 29
 Public Const SON_SATIR As Long = 530
-Public Const EN_FAZLA_SUTUN As Long = 300    ' kaynak/hedef sayfada okunan sutun siniri
+Public Const EN_FAZLA_SUTUN As Long = 1000   ' kaynak/hedef sayfada okunan sutun siniri
 
 ' Panel temizlenirken bakilan en sag sutun (v33: 20 blok x 7 sutun)
 Public Const TEMIZLIK_SON_SUTUN As Long = 160
@@ -480,6 +480,8 @@ End Enum
 
 ' AktarCalistir donusu
 Public Enum AktarimSonucu
+    asBelirsiz = -3
+    asGeriAlindi = -2
     asHata = -1
     asIptal = 0
     asTamam = 1
@@ -543,6 +545,7 @@ End Enum
 ' ------------------------------------------------------------
 Public g_SonAcmaHatasi As String           ' dosya acilirken olusan son hata
 Public g_MutabakatOzet As String           ' sirali aktarimda panel basina sonuc
+Public g_PartiHedefOnayAnahtar As String   ' sirali partide onceki panelin degistirdigi hedef sayfa
 Public g_OkumaUyarisi As String            ' Value2'ye dusulen sutunlar (##### tarih)
 Public g_SabitOnbellek As Sozluk           ' sabit deger menuleri (bir Yenile boyunca)
 Public g_SonAktifBlok As Long              ' serit gostergesi icin

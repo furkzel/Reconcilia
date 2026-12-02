@@ -161,6 +161,7 @@ Public Sub KarneYaz(ByVal pnl As Worksheet, ByVal k As Long, durum() As String, 
     Dim lst As Worksheet
     Dim n As Long
 
+    SayfaAc pnl
     Set lst = ListeSayfasi(k)
     For n = 1 To K_SAYI
         lst.Cells(n, LST_KARNE).Value = durum(n)
@@ -169,6 +170,7 @@ Public Sub KarneYaz(ByVal pnl As Worksheet, ByVal k As Long, durum() As String, 
     lst.Cells(K_SAYI + 2, LST_KARNE).Value = kalite
     KarneHucreleri pnl, k, durum, notMetni, kalite
     HazirlikGuncelle pnl
+    SayfaKilitle pnl
 
 End Sub
 
@@ -185,16 +187,16 @@ Private Sub KarneHucreleri(ByVal pnl As Worksheet, ByVal k As Long, durum() As S
     c = BlokSutun(k) + OFS_KARNE
     dahil = DahilMi(pnl, k)
     For n = 1 To K_SAYI
+        Select Case durum(n)
+            Case KD_OK:     isaret = ChrW(10003): zemin = Palet(prZemin):       yazi = Palet(prOk)
+            Case KD_DIKKAT: isaret = "!":         zemin = Palet(prDikkatZemin): yazi = Palet(prDikkat)
+            Case KD_ENGEL:  isaret = ChrW(10005): zemin = Palet(prEngelZemin):  yazi = Palet(prEngel)
+            Case KD_YOK:    isaret = ChrW(8211):  zemin = Palet(prZemin):       yazi = Palet(prPasifMetin)
+            Case Else:      isaret = ChrW(9675):  zemin = Palet(prZemin):       yazi = Palet(prIkincilMetin)
+        End Select
         If Not dahil Then
-            isaret = ChrW(8211): zemin = Palet(prZemin): yazi = Palet(prPasifMetin)
-        Else
-            Select Case durum(n)
-                Case KD_OK:     isaret = ChrW(10003): zemin = Palet(prZemin):       yazi = Palet(prOk)
-                Case KD_DIKKAT: isaret = "!":         zemin = Palet(prDikkatZemin): yazi = Palet(prDikkat)
-                Case KD_ENGEL:  isaret = ChrW(10005): zemin = Palet(prEngelZemin):  yazi = Palet(prEngel)
-                Case KD_YOK:    isaret = ChrW(8211):  zemin = Palet(prZemin):       yazi = Palet(prPasifMetin)
-                Case Else:      isaret = ChrW(9675):  zemin = Palet(prZemin):       yazi = Palet(prIkincilMetin)
-            End Select
+            zemin = Palet(prZemin)
+            yazi = Palet(prPasifMetin)
         End If
         Select Case durum(n)
             Case KD_OK:       ok = ok + 1
@@ -649,8 +651,8 @@ Private Sub DenetimYaz()
     End If
 
     Set ws = SayfaOlustur(SAYFA_DENETIM)
+    SayfaAc ws
     On Error Resume Next
-    ws.Unprotect
     ws.Cells.ClearOutline
     On Error GoTo 0
     ws.UsedRange.Clear
@@ -816,9 +818,7 @@ Private Sub DenetimYaz()
         .CenterFooter = "&P / &N"
     End With
     ws.Tab.Color = Palet(prMarka)
-    On Error Resume Next
-    ws.Protect UserInterfaceOnly:=True
-    On Error GoTo 0
+    SayfaKilitle ws
 
 End Sub
 

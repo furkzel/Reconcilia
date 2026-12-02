@@ -30,6 +30,7 @@ Public Const BS_ENGEL As String = "ENGEL"
 Private Function BellekSayfasi() As Worksheet
     Dim ws As Worksheet
     Set ws = SayfaOlustur(SAYFA_BELLEK)
+    SayfaAc ws
     If ws.Visible <> xlSheetVeryHidden Then ws.Visible = xlSheetVeryHidden
     If Trim$(GuvenliMetin(ws.Cells(1, BLK_ANAHTAR).Value)) = "" Then
         ws.Cells(1, BLK_ANAHTAR).Value = "ANAHTAR"
@@ -41,6 +42,7 @@ Private Function BellekSayfasi() As Worksheet
         ws.Cells(1, BLD_METIN).Value = "METIN"
         ws.Cells(1, BLD_RAPOR).Value = "RAPOR SATIRI"
     End If
+    SayfaKilitle ws
     Set BellekSayfasi = ws
 End Function
 
@@ -67,11 +69,13 @@ Public Sub BellekYaz(ByVal anahtar As String, ByVal deger As String)
     Dim ws As Worksheet
     Dim r As Long
     Set ws = BellekSayfasi()
+    SayfaAc ws
     r = BellekSatiri(ws, anahtar)
     If r = 0 Then r = ws.Cells(ws.Rows.Count, BLK_ANAHTAR).End(xlUp).Row + 1
     ws.Cells(r, BLK_ANAHTAR).Value = "'" & anahtar
     ws.Cells(r, BLK_DEGER).Value = HucreMetni(Left$(deger, 30000))
     ws.Cells(r, BLK_ZAMAN).Value = Now
+    SayfaKilitle ws
 End Sub
 
 
@@ -96,6 +100,7 @@ Public Sub Bildir(ByVal seviye As String, ByVal baslik As String, ByVal metin As
 
     On Error GoTo Cikis
     Set ws = BellekSayfasi()
+    SayfaAc ws
     r = ws.Cells(ws.Rows.Count, BLD_ZAMAN).End(xlUp).Row + 1
     If r < 2 Then r = 2
     ws.Cells(r, BLD_ZAMAN).Value = Now
@@ -109,10 +114,14 @@ Public Sub Bildir(ByVal seviye As String, ByVal baslik As String, ByVal metin As
     If n > 2 * BILDIRIM_TUTULAN Then
         ws.Range(ws.Cells(2, BLD_ZAMAN), ws.Cells(n - BILDIRIM_TUTULAN + 1, BLD_RAPOR)).Delete Shift:=xlUp
     End If
+    SayfaKilitle ws
 
     BildirimSeridiniYaz
     DurumCubugu ""
+    Exit Sub
 Cikis:
+    On Error Resume Next
+    If Not ws Is Nothing Then SayfaKilitle ws
 
 End Sub
 
@@ -129,16 +138,17 @@ Public Sub BildirimSeridiniYaz()
     On Error GoTo Cikis
     Set pnl = PanelSayfasi()
     If pnl Is Nothing Then Exit Sub
+    SayfaAc pnl
     Set shp = pnl.Shapes(BILDIRIM_ADI)
     If Not SayfaVarMi(SAYFA_BELLEK) Then
         shp.TextFrame2.TextRange.Text = TR("Bildirim yok")
-        Exit Sub
+        GoTo Cikis
     End If
     Set ws = ThisWorkbook.Worksheets(SAYFA_BELLEK)
     r = ws.Cells(ws.Rows.Count, BLD_ZAMAN).End(xlUp).Row
     If r < 2 Then
         shp.TextFrame2.TextRange.Text = TR("Bildirim yok")
-        Exit Sub
+        GoTo Cikis
     End If
     seviye = GuvenliMetin(ws.Cells(r, BLD_SEVIYE).Value)
     ilk = Replace(GuvenliMetin(ws.Cells(r, BLD_METIN).Value), vbCr, "")
@@ -148,6 +158,8 @@ Public Sub BildirimSeridiniYaz()
     shp.TextFrame2.TextRange.Text = metin
     shp.TextFrame2.TextRange.Font.Fill.ForeColor.RGB = BildirimRengi(seviye)
 Cikis:
+    On Error Resume Next
+    If Not pnl Is Nothing Then SayfaKilitle pnl
 
 End Sub
 
@@ -184,6 +196,7 @@ Public Sub BildirimListesi()
     EkranKilitle
     On Error GoTo Cikis
     Set pnl = PanelSayfasi()
+    SayfaAc pnl
     Set serit = pnl.Shapes(BILDIRIM_ADI)
     On Error Resume Next
     Set shp = pnl.Shapes(BILDIRIM_LISTE_ADI)
@@ -230,6 +243,8 @@ Public Sub BildirimListesi()
     shp.Placement = xlFreeFloating
     shp.ZOrder 0
 Cikis:
+    On Error Resume Next
+    If Not pnl Is Nothing Then SayfaKilitle pnl
     EkranAc
 End Sub
 
@@ -301,7 +316,7 @@ Public Function KilitBaskasinda(ByVal wb As Workbook, ByRef sahip As String, ByR
     zaman = satir
     Close #f
     If yas > Esik(ekKilitDakika) Then Exit Function
-    If InStr(1, sahip, KullaniciAdi() & " @ " & Makine(), vbTextCompare) = 1 Then Exit Function
+    If StrComp(Trim$(sahip), Trim$(KullaniciAdi() & " @ " & Makine()), vbTextCompare) = 0 Then Exit Function
     KilitBaskasinda = True
     Exit Function
 Cikis:

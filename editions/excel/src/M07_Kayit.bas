@@ -44,7 +44,8 @@ Public Sub GeriAl()
     Dim sonHedefWs As Worksheet, sonHedefWb As Workbook
     Dim yeniSonSatir As Long
     Dim hataMetni As String
-    Dim kilitSahip As String, kilitZaman As String
+    Dim kilitSahip As String, kilitZaman As String, kilitNotu As String
+    Dim kilitAlindi As Boolean
 
     Set pnl = PanelSayfasi()
     GecmisSayfasiHazirla
@@ -175,11 +176,15 @@ Public Sub GeriAl()
         End If
     Next i
 
+    If imzaFarki <> "" Then
+        sorun = sorun & "- Ana dosya aktarimdan sonra degismis (parmak izi TUTMUYOR, K29):" & vbNewLine & imzaFarki
+    End If
+
     If sorun <> "" Then
         MsgBox "GERI ALMA YAPILMADI - hicbir hucre silinmedi" & vbNewLine & vbNewLine & _
                Sigdir(sorun, 600) & vbNewLine & _
-               "Ana dosyaya sutun eklenmis/silinmis olabilir veya dosya" & vbNewLine & _
-               "kapali / salt okunur. Devam edilseydi YANLIS hucreler temizlenebilirdi.", vbCritical, "Geri Al"
+               "Ana dosyada satir/sutun eklenmis/silinmis veya dosya degistirilmis olabilir." & vbNewLine & _
+               "Devam edilseydi YANLIS hucreler temizlenebilirdi.", vbCritical, "Geri Al"
         OlayYaz "ENGEL", 0, sonParti, 0, "Geri alma durduruldu: " & TekSatir(sorun), "Hicbir sey silinmedi"
         Exit Sub
     End If
@@ -188,20 +193,6 @@ Public Sub GeriAl()
         Bildir BS_BILGI, "Aktarim Paneli", "Geri alinacak kayit bulunamadi." & vbNewLine & _
                "Panelde SEC isareti koyduysan, o sutunlar son aktarimda olmayabilir."
         Exit Sub
-    End If
-
-    If imzaFarki <> "" Then
-        cevap = MsgBox("DIKKAT - ANA DOSYA AKTARIMDAN SONRA DEGISMIS" & vbNewLine & vbNewLine & _
-                       "Su araliklarin icerigi aktarim anindaki parmak iziyle TUTMUYOR:" & vbNewLine & _
-                       Sigdir(imzaFarki, 400) & vbNewLine & _
-                       "Olasi neden: ana dosyada bu satirlarin USTUNE elle satir" & vbNewLine & _
-                       "eklenmis/silinmis (veriler kaymis) ya da hucreler elle" & vbNewLine & _
-                       "duzeltilmis. Satirlar kaydiysa geri alma BASKA kayitlari silebilir!" & vbNewLine & vbNewLine & _
-                       "Ana dosyayi kontrol etmeden devam etme. Yine de geri alinsin mi?", _
-                       vbYesNo + vbCritical + vbDefaultButton2, "Geri Al - parmak izi")
-        OlayYaz "UYARI", 0, sonParti, 0, "Geri almada parmak izi tutmadi: " & TekSatir(imzaFarki), _
-                IIf(cevap = vbYes, "Kullanici yine de devam etti", "Geri alma iptal edildi")
-        If cevap <> vbYes Then Exit Sub
     End If
 
     If secilenSay > 12 Then metin = metin & "   ... ve " & (secilenSay - 12) & " sutun daha" & vbNewLine
@@ -220,13 +211,25 @@ Public Sub GeriAl()
         Exit Sub
     End If
 
-    ' --- 2. ASAMA: temizle / geri yukle ---
+    ' --- 2. ASAMA: kilitle, temizle / geri yukle ---
+    If KilitBaskasinda(sonHedefWb, kilitSahip, kilitZaman) Then
+        MsgBox "GERI ALMA DURDURULDU - ANA DOSYA KILITLI: " & kilitSahip & " (" & kilitZaman & ").", vbCritical, "Geri Al"
+        Exit Sub
+    End If
+    kilitNotu = KilitAl(sonHedefWb)
+    If kilitNotu <> "" Then
+        MsgBox "GERI ALMA DURDURULDU - kilit alinamadi: " & kilitNotu & " (K26).", vbCritical, "Geri Al"
+        Exit Sub
+    End If
+    kilitAlindi = True
+
     EkranKilitle
     HesapDurdur
+    SayfaAc gec
     On Error GoTo Hata
 
     ' Ters sirada: ayni hucreye birden fazla kayit dokunduysa en son
-    ' yazilan once geri alinir.
+    ' yazilan once geri alinir. Yedek ancak hedef ve Gecmis islendiginde temizlenir.
     For t = secilenSay To 1 Step -1
         i = secilen(t)
         ilkS = GuvenliSayi(v(i, G_ILK))
@@ -244,14 +247,23 @@ Public Sub GeriAl()
 
         gec.Cells(i + 1, G_DURUM).Value = DURUM_GERI_ALINDI
         gec.Cells(i + 1, G_GERI_ALMA_TARIHI).Value = Now
+        If yedekRef <> "" Then YedekTemizle yedekRef, sonS - ilkS + 1
         temizlenen = temizlenen + 1
         If enKucukIlk = 0 Or ilkS < enKucukIlk Then enKucukIlk = ilkS
         If sonS > enBuyukSon Then enBuyukSon = sonS
     Next t
 
+    SayfaKilitle gec
     If Not sonHedefWs Is Nothing Then yeniSonSatir = SonDoluSatir(sonHedefWs)
     HesapAc
     EkranAc
+    If kilitAlindi Then
+        KilitBirak sonHedefWb
+        kilitAlindi = False
+    End If
+    For k = 1 To MAX_BLOK
+        OnayManifestosuSil k
+    Next k
 
     OlayYaz "GERI ALMA", 0, sonParti, IIf(partiModu, 0, sonAktarim), _
             temizlenen & " sutun geri alindi (" & geriYuklenen & " tanesi yedekten), ana dosya satir " & _
@@ -278,6 +290,8 @@ Public Sub GeriAl()
 Hata:
     hataMetni = Err.Number & " - " & Err.Description
     On Error Resume Next
+    SayfaKilitle gec
+    If kilitAlindi Then KilitBirak sonHedefWb
     HesapAc
     EkranAc
     OlayYaz "HATA", 0, sonParti, 0, "Geri alma sirasinda hata: " & hataMetni, "Gecmis'teki DURUM sutununa bak"
@@ -288,6 +302,75 @@ Hata:
            "geri alindigini gorebilirsin.", vbCritical, "Hata"
 
 End Sub
+
+
+' Mutabakat/yazma hatasinda onay sormadan belirli aktarimi geri alir.
+Public Function GeriAlAktarimSessiz(ByVal aktarimNo As Long, ByRef sebep As String) As Boolean
+
+    Dim gec As Worksheet, hedefWs As Worksheet
+    Dim hedefWb As Workbook
+    Dim v As Variant
+    Dim gecSon As Long, i As Long, gNo As Long, ilkS As Long, sonS As Long, geriSay As Long
+    Dim yedekRef As String, sutunHarf As String
+
+    GeriAlAktarimSessiz = False
+    sebep = ""
+    On Error GoTo Hata
+
+    GecmisSayfasiHazirla
+    Set gec = ThisWorkbook.Worksheets(SAYFA_GECMIS)
+    gecSon = gec.Cells(gec.Rows.Count, G_PARTI).End(xlUp).Row
+    If gecSon < 2 Then
+        sebep = "Gecmis kaydi bulunamadi."
+        Exit Function
+    End If
+
+    v = IkiBoyutlu(gec.Range(gec.Cells(2, 1), gec.Cells(gecSon, G_SON_SUTUN)))
+    SayfaAc gec
+    For i = UBound(v, 1) To 1 Step -1
+        If GuvenliSayi(v(i, G_AKTARIM)) = aktarimNo And AktifMi(v(i, G_DURUM)) Then
+            sutunHarf = BH(Trim$(GuvenliMetin(v(i, G_HEDEF_SUTUN))))
+            gNo = SutunNo(sutunHarf)
+            ilkS = GuvenliSayi(v(i, G_ILK))
+            sonS = GuvenliSayi(v(i, G_SON))
+            yedekRef = Trim$(GuvenliMetin(v(i, G_YEDEK)))
+            Set hedefWb = DosyaBul(v(i, G_HEDEF_DOSYA))
+            Set hedefWs = SayfaBul(hedefWb, v(i, G_HEDEF_SAYFA))
+            If hedefWs Is Nothing Or gNo < 1 Or ilkS < 2 Or sonS < ilkS Then
+                sebep = "Otomatik geri alma hedefi/araligi dogrulanamadi (aktarim " & aktarimNo & ")."
+                SayfaKilitle gec
+                Exit Function
+            End If
+            If yedekRef <> "" Then
+                YedekGeriYukle yedekRef, hedefWs.Range(hedefWs.Cells(ilkS, gNo), hedefWs.Cells(sonS, gNo))
+            Else
+                hedefWs.Range(hedefWs.Cells(ilkS, gNo), hedefWs.Cells(sonS, gNo)).ClearContents
+            End If
+            gec.Cells(i + 1, G_DURUM).Value = DURUM_GERI_ALINDI
+            gec.Cells(i + 1, G_GERI_ALMA_TARIHI).Value = Now
+            If yedekRef <> "" Then YedekTemizle yedekRef, sonS - ilkS + 1
+            geriSay = geriSay + 1
+        End If
+    Next i
+    SayfaKilitle gec
+
+    If geriSay = 0 Then
+        sebep = "Aktarim " & aktarimNo & " icin geri alinacak kayit bulunamadi."
+        Exit Function
+    End If
+
+    OlayYaz "GERI ALMA", 0, 0, aktarimNo, _
+            "Otomatik geri alma tamamlandi (" & geriSay & " sutun).", _
+            "Mutabakat/yazma hatasi nedeniyle geri alindi"
+    GeriAlAktarimSessiz = True
+    Exit Function
+
+Hata:
+    sebep = Err.Number & " - " & Err.Description
+    On Error Resume Next
+    SayfaKilitle gec
+
+End Function
 
 
 Private Function AktifMi(ByVal x As Variant) As Boolean
@@ -325,7 +408,9 @@ End Function
 '   "V;CRC32=..."  v1.1-dev taslagi (karakter bazli CRC32)
 '   "V;C2=..."     v1.1 (tip etiketli hizli CRC32, M12_Butunluk)
 Public Function ImzaSurumu(ByVal imza As String) As String
-    If Mid$(imza, 3, 3) = "C2=" Then
+    If Mid$(imza, 3, 7) = "SHA256=" Then
+        ImzaSurumu = "SHA256"
+    ElseIf Mid$(imza, 3, 3) = "C2=" Then
         ImzaSurumu = "C2"
     ElseIf Mid$(imza, 3, 6) = "CRC32=" Then
         ImzaSurumu = "CRC32"
@@ -338,13 +423,10 @@ End Function
 ' ============================================================
 '  PARMAK IZI
 '
-'  Yazilan araligin kisa ozeti: dolu hucre sayisi, sayisal toplam,
-'  ilk ve son dolu deger. Formul sutunlarinda (F;) hesap sonucu
-'  degisebilecegi icin formul metni kullanilir. Sayilar Str$ ile
-'  yazilir: bolgesel ayardan (virgul/nokta) etkilenmez.
+'  Yazilan araligin ozeti: SHA-256 (v2.0) veya eski C2/CRC32/n.
 ' ============================================================
 Public Function AralikImzasi(ByVal ws As Worksheet, ByVal sutun As Long, ByVal ilk As Long, _
-                             ByVal son As Long, ByVal formulMu As Boolean, Optional ByVal surum As String = "C2") As String
+                             ByVal son As Long, ByVal formulMu As Boolean, Optional ByVal surum As String = "SHA256") As String
 
     Dim rng As Range
     Dim v As Variant, x As Variant
@@ -353,6 +435,11 @@ Public Function AralikImzasi(ByVal ws As Worksheet, ByVal sutun As Long, ByVal i
     Dim s As String, ilkM As String, sonM As String
 
     On Error GoTo Hata
+    If surum = "SHA256" Then
+        AralikImzasi = IIf(formulMu, "F;", "V;") & "SHA256=" & AralikSha256(ws, sutun, ilk, son, formulMu)
+        Exit Function
+    End If
+
     Set rng = ws.Range(ws.Cells(ilk, sutun), ws.Cells(son, sutun))
     If formulMu Then
         v = rng.FormulaR1C1
@@ -434,8 +521,12 @@ Public Function AralikYedekle(ByVal rng As Range, ByVal aktarimNo As Long, ByVal
     n = rng.Rows.Count
     If n + 1 > ws.Rows.Count Then Err.Raise vbObjectError + 513, , "Yedek icin aralik cok buyuk"
 
+    SayfaAc ws
     col = YedekBosSutun(ws)
-    If col > ws.Columns.Count Then Err.Raise vbObjectError + 514, , "Yedek sayfasi dolu (16.384 sutun)"
+    If col > ws.Columns.Count Then
+        SayfaKilitle ws
+        Err.Raise vbObjectError + 514, , "Yedek sayfasi dolu (16.384 sutun)"
+    End If
 
     v = IkiBoyutlu(rng)
     If n = 1 Then
@@ -460,6 +551,7 @@ Public Function AralikYedekle(ByVal rng As Range, ByVal aktarimNo As Long, ByVal
 
     ws.Cells(1, col).Value = "'" & YEDEK_ONEK & aktarimNo & "|" & SutunHarfi(hedefSutun) & "|" & n
     ws.Cells(2, col).Resize(n, 1).Value = cikti
+    SayfaKilitle ws
     AralikYedekle = SutunHarfi(col)
 
 End Function
@@ -508,6 +600,8 @@ Public Sub YedekSaklamaUygula()
     Next i
     sinir = enBuyuk - CLng(Esik(ekYedekParti))
     If sinir < 1 Then Exit Sub
+    SayfaAc ws
+    SayfaAc gec
     For i = 1 To UBound(v, 1)
         ref = Trim$(GuvenliMetin(v(i, G_YEDEK)))
         If ref <> "" And Left$(ref, 8) <> "SILINDI:" And GuvenliSayi(v(i, G_PARTI)) <= sinir Then
@@ -521,11 +615,16 @@ Public Sub YedekSaklamaUygula()
             silinen = silinen + 1
         End If
     Next i
+    SayfaKilitle gec
+    SayfaKilitle ws
     If silinen > 0 Then
         OlayYaz "YEDEK", 0, 0, 0, silinen & " sutunun yedegi saklama politikasi geregi silindi (parti <= " & sinir & _
                 "; son " & CLng(Esik(ekYedekParti)) & " parti saklanir).", "Bu partiler artik geri alinamaz"
     End If
 Cikis:
+    On Error Resume Next
+    If Not gec Is Nothing Then SayfaKilitle gec
+    If Not ws Is Nothing Then SayfaKilitle ws
 
 End Sub
 
@@ -573,9 +672,20 @@ Private Sub YedekGeriYukle(ByVal ref As String, ByVal hedef As Range)
     Next i
     hedef.FormulaR1C1 = cikti
 
-    ' Kullanilan yedek bosaltilir
-    ws.Range(ws.Cells(1, col), ws.Cells(n + 1, col)).ClearContents
+End Sub
 
+
+Private Sub YedekTemizle(ByVal ref As String, ByVal n As Long)
+    Dim ws As Worksheet
+    Dim col As Long
+    If ref = "" Or n < 1 Then Exit Sub
+    If Not SayfaVarMi(SAYFA_YEDEK) Then Exit Sub
+    col = SutunNo(ref)
+    If col < 1 Then Exit Sub
+    Set ws = YedekSayfasi()
+    SayfaAc ws
+    ws.Range(ws.Cells(1, col), ws.Cells(n + 1, col)).ClearContents
+    SayfaKilitle ws
 End Sub
 
 
@@ -590,6 +700,7 @@ Public Sub GecmisSayfasiHazirla()
     Dim basliklar As Variant
 
     Set gec = SayfaOlustur(SAYFA_GECMIS)
+    SayfaAc gec
 
     ' Cok eski bir surumun gecmis sayfasi farkli sutun duzenindeydi
     ' (A sutunu "AKTARIM NO"). Yanlis okunmasin diye kenara alinir.
@@ -604,6 +715,7 @@ Public Sub GecmisSayfasiHazirla()
         gec.Name = eskiAd
         On Error GoTo 0
         Set gec = SayfaOlustur(SAYFA_GECMIS)
+    SayfaAc gec
     End If
 
     basliklar = Array("PARTI", "AKTARIM NO", "TARIH", "HEDEF DOSYA", "HEDEF SAYFA", "HEDEF SUTUN", _
@@ -627,6 +739,7 @@ Public Sub GecmisSayfasiHazirla()
         .Font.Bold = True
         .Interior.Color = Palet(prTabloBaslik)
     End With
+    SayfaKilitle gec
 
 End Sub
 
@@ -671,6 +784,7 @@ Public Sub LogYaz(ByVal partiNo As Long, ByVal aktarimNo As Long, ByVal dosyaAdi
     Dim w(1 To 1, 1 To G_SON_SUTUN) As Variant
 
     Set gec = ThisWorkbook.Worksheets(SAYFA_GECMIS)
+    SayfaAc gec
     yaz = gec.Cells(gec.Rows.Count, G_PARTI).End(xlUp).Row + 1
 
     w(1, G_PARTI) = partiNo
@@ -690,6 +804,7 @@ Public Sub LogYaz(ByVal partiNo As Long, ByVal aktarimNo As Long, ByVal dosyaAdi
     w(1, G_YEDEK) = yedekRef
     gec.Cells(yaz, 1).Resize(1, G_SON_SUTUN).Value = w
     gec.Cells(yaz, G_TARIH).NumberFormat = "dd.mm.yyyy hh:mm"
+    SayfaKilitle gec
 
 End Sub
 
@@ -813,6 +928,7 @@ Public Sub GecmisSatirlariKaydir(ByVal dosyaAdi As String, ByVal sayfaAdi As Str
 
     GecmisSayfasiHazirla
     Set gec = ThisWorkbook.Worksheets(SAYFA_GECMIS)
+    SayfaAc gec
     son = gec.Cells(gec.Rows.Count, G_PARTI).End(xlUp).Row
     For i = 2 To son
         If BH(Trim$(GuvenliMetin(gec.Cells(i, G_HEDEF_DOSYA).Value))) = BH(dosyaAdi) And _
@@ -823,9 +939,11 @@ Public Sub GecmisSatirlariKaydir(ByVal dosyaAdi As String, ByVal sayfaAdi As Str
             End If
         End If
     Next i
+    SayfaKilitle gec
 
     RaporSayfasiHazirla
     Set rpr = ThisWorkbook.Worksheets(SAYFA_RAPOR)
+    SayfaAc rpr
     son = rpr.Cells(rpr.Rows.Count, R_TARIH).End(xlUp).Row
     For i = 2 To son
         If GuvenliMetin(rpr.Cells(i, R_OLAY).Value) = "AKTARIM" And _
@@ -837,6 +955,7 @@ Public Sub GecmisSatirlariKaydir(ByVal dosyaAdi As String, ByVal sayfaAdi As Str
             End If
         End If
     Next i
+    SayfaKilitle rpr
 
 End Sub
 
@@ -915,11 +1034,13 @@ Public Sub RaporSayfasiHazirla()
     Dim rpr As Worksheet
 
     Set rpr = SayfaOlustur(SAYFA_RAPOR)
+    SayfaAc rpr
 
     ' v30 duzeni (B1 = PARTI) bulunursa kayitlar yeni duzene tasinir
     If BH(Trim$(GuvenliMetin(rpr.Cells(1, 2).Value))) = "PARTI" Then
         RaporGoc rpr
         Set rpr = ThisWorkbook.Worksheets(SAYFA_RAPOR)
+        SayfaAc rpr
     End If
 
     If Trim$(GuvenliMetin(rpr.Cells(1, 1).Value)) = "" Then
@@ -952,6 +1073,7 @@ Public Sub RaporSayfasiHazirla()
     End If
     ' SY-04: gorunen basliklar Turkce (ic sutun numaralari degismez)
     If GuvenliMetin(rpr.Cells(1, R_ACIKLAMA).Value) <> TR("A#CIKLAMA") Then RaporBasliklariTR rpr
+    SayfaKilitle rpr
 
 End Sub
 
@@ -1132,15 +1254,24 @@ Public Function OlayYaz(ByVal olay As String, ByVal panelNo As Long, _
 
     Dim rpr As Worksheet
     Dim yaz As Long
+    Dim zaman As Date
+    Dim oncekiHash As String, yeniHash As String
 
     OlayYaz = 0
     On Error GoTo Cikis
 
     RaporSayfasiHazirla
     Set rpr = ThisWorkbook.Worksheets(SAYFA_RAPOR)
+    SayfaAc rpr
     yaz = rpr.Cells(rpr.Rows.Count, R_TARIH).End(xlUp).Row + 1
+    zaman = Now
 
-    rpr.Cells(yaz, R_TARIH).Value = Now
+    oncekiHash = BellekOku("AUDIT_HEAD")
+    If oncekiHash = "" Then oncekiHash = String$(64, "0")
+    yeniHash = Sha256Utf8(oncekiHash & "|" & Format$(zaman, "yyyy-mm-dd hh:nn:ss") & "|" & olay & "|" & _
+                          panelNo & "|" & parti & "|" & aktarim & "|" & Left$(aciklama, 500) & "|" & Left$(karar, 500))
+
+    rpr.Cells(yaz, R_TARIH).Value = zaman
     rpr.Cells(yaz, R_KULLANICI).Value = HucreMetni(KullaniciAdi())
     rpr.Cells(yaz, R_OLAY).Value = olay
     rpr.Cells(yaz, R_OLAY).Interior.Color = OlayRengi(olay)
@@ -1162,10 +1293,16 @@ Public Function OlayYaz(ByVal olay As String, ByVal panelNo As Long, _
             rpr.Cells(yaz, R_KONTROL).Interior.Color = Palet(prDurumUyari)
         End If
     End If
+    rpr.Cells(yaz, R_METRIK).Value = "'hash=" & yeniHash & ";prev=" & Left$(oncekiHash, 16)
+    SayfaKilitle rpr
+    BellekYaz "AUDIT_HEAD", yeniHash
 
     OlayYaz = yaz
+    Exit Function
 
 Cikis:
+    On Error Resume Next
+    If Not rpr Is Nothing Then SayfaKilitle rpr
 
 End Function
 
@@ -1175,9 +1312,11 @@ Public Sub RaporEkAlanlar(ByVal satir As Long, ByVal yol As String, ByVal boyut 
                           ByVal karma As String, ByVal icerik As String, ByVal sureMs As Double, _
                           ByVal adet As String, ByVal kalite As Double, ByVal metrik As String)
     Dim rpr As Worksheet
+    Dim mevcutMetrik As String
     If satir < 2 Then Exit Sub
     On Error Resume Next
     Set rpr = ThisWorkbook.Worksheets(SAYFA_RAPOR)
+    SayfaAc rpr
     If yol <> "" Then rpr.Cells(satir, R_KAYNAK_YOL).Value = HucreMetni(yol)
     If boyut > 0 Then rpr.Cells(satir, R_KAYNAK_BOYUT).Value = boyut
     If zaman <> "" Then rpr.Cells(satir, R_KAYNAK_ZAMAN).Value = "'" & zaman
@@ -1193,7 +1332,15 @@ Public Sub RaporEkAlanlar(ByVal satir As Long, ByVal yol As String, ByVal boyut 
         End If
     End If
     If kalite >= 0 Then rpr.Cells(satir, R_KALITE).Value = kalite
-    If metrik <> "" Then rpr.Cells(satir, R_METRIK).Value = "'" & metrik
+    If metrik <> "" Then
+        mevcutMetrik = GuvenliMetin(rpr.Cells(satir, R_METRIK).Value)
+        If Left$(mevcutMetrik, 5) = "hash=" Then
+            rpr.Cells(satir, R_METRIK).Value = "'" & mevcutMetrik & ";" & metrik
+        Else
+            rpr.Cells(satir, R_METRIK).Value = "'" & metrik
+        End If
+    End If
+    SayfaKilitle rpr
     On Error GoTo 0
 End Sub
 
@@ -1298,6 +1445,7 @@ Public Function RaporYaz(ByVal partiNo As Long, ByVal aktarimNo As Long, ByVal k
 
     On Error Resume Next
     Set rpr = ThisWorkbook.Worksheets(SAYFA_RAPOR)
+    SayfaAc rpr
     rpr.Cells(yaz, R_KAYNAK_SON).Value = kaynakSonSatir
     rpr.Cells(yaz, R_SATIR).Value = aktarilanSatir
     rpr.Cells(yaz, R_SUTUN).Value = sutunSayisi
@@ -1319,6 +1467,7 @@ Public Function RaporYaz(ByVal partiNo As Long, ByVal aktarimNo As Long, ByVal k
         rpr.Cells(yaz, R_HEDEF_ONCEKI).Value = hedefOnceki
         rpr.Cells(yaz, R_HEDEF_YENI).Value = hedefYeni
     End If
+    SayfaKilitle rpr
     On Error GoTo 0
 
 End Function
@@ -1415,9 +1564,16 @@ Public Sub TutarMutabakatiSon()
                     hepsiTutuyor = False
                     satir = satir & durum
                 Else
-                    simdikiToplam = AralikToplami(hedefWs, hedefSutunNo, ilkSatir, sonSatirDeger)
-                    fark = kaynakToplam - simdikiToplam
-                    If Abs(fark) < 0.005 Then
+                    Dim tolDec As Variant, decSimdi As Variant, decKaynak As Variant, decFark As Variant
+                    tolDec = CDec(Esik(ekMutabakatTolerans))
+                    On Error GoTo TutarOkumaHatasi
+                    decSimdi = AralikToplamiDec(hedefWs, hedefSutunNo, ilkSatir, sonSatirDeger)
+                    On Error GoTo 0
+                    simdikiToplam = CDbl(decSimdi)
+                    decKaynak = CDec(kaynakToplam)
+                    decFark = decKaynak - decSimdi
+                    fark = CDbl(decFark)
+                    If Abs(decFark) < tolDec Then
                         durum = "TUTUYOR"
                     Else
                         durum = "FARK VAR"
@@ -1426,6 +1582,13 @@ Public Sub TutarMutabakatiSon()
                     satir = satir & hedefSutunHarf & " " & ilkSatir & "-" & sonSatirDeger & ":  aylik " & _
                             TutarMetni(kaynakToplam) & "  simdi " & TutarMetni(simdikiToplam) & _
                             "  fark " & TutarMetni(fark) & "  " & durum
+                    GoTo KayitYazildi
+TutarOkumaHatasi:
+                    On Error GoTo 0
+                    durum = "HATA (" & Err.Description & ")"
+                    hepsiTutuyor = False
+                    satir = satir & durum
+KayitYazildi:
                 End If
                 OlayYaz "MUTABAKAT", panelNo, sonParti, GuvenliSayi(no), _
                         "Tutar kontrolu: aylik " & TutarMetni(kaynakToplam) & ", ana dosyada simdi " & _

@@ -976,16 +976,19 @@ Public Sub ButonlariEkranaTasi()
     fark = hedefSol - enSol
     If Abs(fark) < 5 Then GoTo Gosterge
 
-    Application.ScreenUpdating = False
+    EkranKilitle
     For Each shp In pnl.Shapes
         If Left$(shp.Name, Len(ONEK_SEKIL)) = ONEK_SEKIL Then shp.Left = shp.Left + fark
     Next shp
-    Application.ScreenUpdating = True
+    EkranAc
 
 Gosterge:
     AktifPanelGoster pnl, AktifBlok()
 
 Cikis:
+    Do While g_KilitDerinlik > 0
+        EkranAc
+    Loop
     On Error GoTo 0
 
 End Sub
@@ -1116,6 +1119,7 @@ Public Sub YeniPanelEkle()
     Next i
 
     EkranKilitle
+    SayfaAc pnl
     On Error GoTo Hata
 
     pnl.Range(pnl.Columns(BlokSutun(k)), pnl.Columns(BlokSutun(k) + BLOK_GENISLIK - 1)).Hidden = False
@@ -1130,10 +1134,14 @@ Public Sub YeniPanelEkle()
         Ayar(pnl, k, SATIR_HASAR).Value = Ayar(pnl, ornek, SATIR_HASAR).Value
         Ayar(pnl, k, SATIR_IHBAR).Value = Ayar(pnl, ornek, SATIR_IHBAR).Value
         Ayar(pnl, k, SATIR_TUTAR).Value = Ayar(pnl, ornek, SATIR_TUTAR).Value
+        Ayar(pnl, k, SATIR_ANAHTAR).Value = Ayar(pnl, ornek, SATIR_ANAHTAR).Value
+        Ayar(pnl, k, SATIR_KIRILIM).Value = Ayar(pnl, ornek, SATIR_KIRILIM).Value
+        Ayar(pnl, k, SATIR_DONEM).Value = Ayar(pnl, ornek, SATIR_DONEM).Value
     End If
 
     ListeSayfasi(k).UsedRange.Clear
     ButonlariKur pnl
+    SayfaKilitle pnl
     EkranAc
 
     YenileCalistir True
@@ -1147,6 +1155,7 @@ Public Sub YeniPanelEkle()
     Exit Sub
 
 Hata:
+    SayfaKilitle pnl
     EkranAc
     Bildir BS_ENGEL, "Panel Ekle", "PANEL EKLENEMEDI" & vbNewLine & vbNewLine & _
            "Hata : " & Err.Number & " - " & Err.Description
@@ -1180,12 +1189,12 @@ Public Sub PanelKaldir()
         Bildir BS_DIKKAT, "Aktarim Paneli", "Gecerli bir panel numarasi yaz."
         Exit Sub
     End If
-
-    k = CLng(cevap)
-    If k < 1 Or k > adet Then
-        Bildir BS_DIKKAT, "Aktarim Paneli", "1 - " & adet & " arasi bir numara olmali."
+    If CDbl(cevap) < 1 Or CDbl(cevap) > adet Or CDbl(cevap) <> Int(CDbl(cevap)) Then
+        Bildir BS_DIKKAT, "Aktarim Paneli", "1 - " & adet & " arasi bir tam sayi olmali."
         Exit Sub
     End If
+
+    k = CLng(cevap)
     If BlokGizliMi(pnl, k) Then
         Bildir BS_BILGI, "Aktarim Paneli", "PANEL " & k & " zaten kaldirilmis."
         Exit Sub
@@ -1203,6 +1212,7 @@ Public Sub PanelKaldir()
     End If
 
     EkranKilitle
+    SayfaAc pnl
     On Error GoTo Hata
 
     c = BlokSutun(k)
@@ -1214,6 +1224,7 @@ Public Sub PanelKaldir()
     ListeSayfasi(k).UsedRange.Clear
 
     g_SonAktifBlok = 0
+    SayfaKilitle pnl
     EkranAc
 
     OlayYaz "PANEL KALDIR", k, 0, 0, "PANEL " & k & " kaldirildi (gizlendi). Kaynak: " & kaynakAdi, ""
@@ -1225,6 +1236,7 @@ Public Sub PanelKaldir()
     Exit Sub
 
 Hata:
+    SayfaKilitle pnl
     EkranAc
     Bildir BS_ENGEL, "Hata", "PANEL KALDIRMA SIRASINDA HATA" & vbNewLine & vbNewLine & _
            "Hata : " & Err.Number & " - " & Err.Description

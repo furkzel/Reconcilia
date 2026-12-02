@@ -279,7 +279,7 @@ End Function
 Public Function HucreMetni(ByVal s As String) As String
     HucreMetni = s
     If Len(s) > 0 Then
-        If InStr("=+-@", Left$(s, 1)) > 0 Then HucreMetni = "'" & s
+        If K21MetinTetikleyiciMi(s) Then HucreMetni = "'" & s
     End If
 End Function
 
@@ -419,9 +419,6 @@ Public Function SayiDegeri(ByVal x As Variant, ByRef deger As Double) As Boolean
         Case vbInteger, vbLong, vbSingle, vbDouble, vbCurrency, vbDecimal, vbByte
             deger = CDbl(x)
             SayiDegeri = True
-        Case vbDate
-            deger = CDbl(x)
-            SayiDegeri = True
         Case vbString
             SayiDegeri = MetinSayisi(CStr(x), deger)
     End Select
@@ -459,7 +456,7 @@ Public Function MetinSayisi(ByVal metin As String, ByRef deger As Double) As Boo
         ondalik = Mid$(s, yer, 1)
         If InStr(s, ondalik) <> yer Then
             ayrac = ondalik: ondalik = "": yer = 0
-        ElseIf Len(s) - yer = 3 Then
+        ElseIf Len(s) - yer = 3 And Left$(s, yer - 1) <> "0" Then
             Exit Function
         End If
     End If
@@ -612,7 +609,7 @@ End Function
 ' Panelde yazan degeri dosyaya cevirir. Deger tam yol olabilir ya da
 ' acik bir dosyanin adi (uzantili/uzantisiz). Bulamazsa ve yol gibi
 ' gorunuyorsa dosyayi acmayi dener. Bulamazsa Nothing.
-Public Function DosyaBul(ByVal ad As Variant) As Workbook
+Public Function DosyaBul(ByVal ad As Variant, Optional ByVal saltOkunur As Boolean = False) As Workbook
 
     Dim wb As Workbook
     Dim aranan As String, mevcut As String
@@ -620,18 +617,21 @@ Public Function DosyaBul(ByVal ad As Variant) As Workbook
     aranan = BH(YoluTemizle(ad))
     If aranan = "" Then Exit Function
 
+    ' Pass 1: exact FullName match across all open workbooks
     For Each wb In Workbooks
         If wb.Name <> ThisWorkbook.Name Then
             If BH(Trim$(wb.FullName)) = aranan Then
                 Set DosyaBul = wb
                 Exit Function
             End If
+        End If
+    Next wb
+
+    ' Pass 2: exact Name match (including extension, preventing .xlsx/.xlsb stem collisions)
+    For Each wb In Workbooks
+        If wb.Name <> ThisWorkbook.Name Then
             mevcut = BH(Trim$(wb.Name))
             If mevcut = aranan Then
-                Set DosyaBul = wb
-                Exit Function
-            End If
-            If UzantisiSil(mevcut) = UzantisiSil(aranan) Then
                 Set DosyaBul = wb
                 Exit Function
             End If
@@ -639,7 +639,7 @@ Public Function DosyaBul(ByVal ad As Variant) As Workbook
     Next wb
 
     If InStr(aranan, "\") > 0 Or InStr(aranan, "/") > 0 Then
-        Set DosyaBul = DosyaAc(CStr(ad))
+        Set DosyaBul = DosyaAc(CStr(ad), saltOkunur)
     End If
 
 End Function
@@ -702,7 +702,7 @@ End Function
 ' Verilen yoldaki dosyayi acar; acamazsa Nothing. VBA ile acilan
 ' dosyalar Korumali Gorunum'e takilmaz. SharePoint adresleri Dir ile
 ' gorunmez ama Excel acabilir; bu yuzden Dir'e bakilmadan denenir.
-Public Function DosyaAc(ByVal yolHam As String) As Workbook
+Public Function DosyaAc(ByVal yolHam As String, Optional ByVal saltOkunur As Boolean = False) As Workbook
 
     Dim wb As Workbook
     Dim yol As String
@@ -713,7 +713,7 @@ Public Function DosyaAc(ByVal yolHam As String) As Workbook
     DurumCubugu "Dosya aciliyor: " & yol
     Err.Clear
     On Error Resume Next
-    Set wb = Workbooks.Open(Filename:=yol, UpdateLinks:=0)
+    Set wb = Workbooks.Open(Filename:=yol, UpdateLinks:=0, ReadOnly:=saltOkunur)
     If wb Is Nothing Then
         g_SonAcmaHatasi = "Acilamadi: " & yol & vbNewLine & _
                           "Excel hatasi: " & Err.Number & " - " & Err.Description
@@ -1221,11 +1221,24 @@ Public Function MetinTarihMi(ByVal s As String) As Boolean
         If p(i) Like "*[!0-9]*" Then Exit Function
     Next i
 
+    Dim gun As Long, ay As Long, yil As Long
+    Dim dt As Date
+
     If Len(p(0)) <= 2 And Len(p(1)) <= 2 And (Len(p(2)) = 2 Or Len(p(2)) = 4) Then
-        MetinTarihMi = True
+        gun = CLng(p(0)): ay = CLng(p(1)): yil = CLng(p(2))
+        If yil < 100 Then yil = 2000 + yil
     ElseIf Len(p(0)) = 4 And Len(p(1)) <= 2 And Len(p(2)) <= 2 Then
-        MetinTarihMi = True
+        yil = CLng(p(0)): ay = CLng(p(1)): gun = CLng(p(2))
+    Else
+        Exit Function
     End If
+
+    If yil < 1900 Or yil > 9999 Or ay < 1 Or ay > 12 Or gun < 1 Or gun > 31 Then Exit Function
+    On Error GoTo GecersizTarih
+    dt = DateSerial(yil, ay, gun)
+    If Year(dt) = yil And Month(dt) = ay And Day(dt) = gun Then MetinTarihMi = True
+GecersizTarih:
+    On Error GoTo 0
 
 End Function
 

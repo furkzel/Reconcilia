@@ -145,6 +145,9 @@ Public Function Esik(ByVal ek As EsikKod) As Double
     If IsError(x) Or IsEmpty(x) Then Exit Function
     If Not SayiDegeri(x, d) Then Exit Function
     If d < 0 Then Exit Function
+    If ek = ekMutabakatTolerans And d > 0.01 Then Exit Function
+    If ek = ekKilitDakika And d < 1 Then Exit Function
+    If ek = ekYedekParti And d < 1 Then Exit Function
     Esik = d
 Cikis:
 
@@ -208,7 +211,11 @@ Public Sub AyarlarSayfasiHazirla()
         ws.Cells(r, AYR_KOD).Value = kod
         ws.Cells(r, AYR_AD).Value = EsikAdi(ek)
         If eski.Exists(kod) Then
-            ws.Cells(r, AYR_DEGER).Value = eski.Item(kod)
+            If VarType(eski.Item(kod)) = vbString Then
+                ws.Cells(r, AYR_DEGER).Value = HucreMetni(CStr(eski.Item(kod)))
+            Else
+                ws.Cells(r, AYR_DEGER).Value = eski.Item(kod)
+            End If
         End If
         ws.Cells(r, AYR_VARSAYILAN).Value = EsikVarsayilan(ek)
         ws.Cells(r, AYR_ACIKLAMA).Value = EsikAciklama(ek)

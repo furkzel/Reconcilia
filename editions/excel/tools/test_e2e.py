@@ -93,7 +93,8 @@ def make_source(xl, folder: Path):
     ws.Range("A2:H%d" % (N_ROWS + 1)).Value = data
     ws.Range("G2:G%d" % (N_ROWS + 1)).Formula = "=D2*2"
     ws.Range("H10").Value = "'=HACK"                   # text that looks like a formula
-    ws.Range("C20").Value = None                       # empty ihbar
+    ws.Range("H11").Value = "\u00A0=CMD|calc"          # NBSP-prefixed K21 injection trigger
+    ws.Range("C20").Value = None                       # empty ihbar (triggers K04 BLOCK)
     ws.Range("C21").Value = "abc"                      # broken date
     # grand total separated by an empty row
     ws.Range("E%d" % (N_ROWS + 3)).Value = "TOPLAM"
@@ -376,6 +377,14 @@ def run_main(panel_path: Path, work: Path):
 
         # ---------------- 4. Aktar ----------------
         print("\n[4] Aktar")
+        # K04 fail-closed: blank mandatory green cell C20 must block transfer
+        k0_k04 = mark(s)
+        s.run(wbP, "Aktar")
+        msg_k04 = dialogs_since(s, k0_k04)
+        check("K04 blocks transfer when mandatory cell blank",
+              last_row(wsM) == MASTER_ROWS + 1 and "ZORUNLU" in msg_k04, msg_k04[:400])
+        wsS.Range("C20").Value = dt.datetime(2026, 9, 12)
+        s.run(wbP, "OnKontrol")
         src_total = sum(1000 + i * 12.5 for i in range(N_ROWS))
         before_total = sum(100.0 + i for i in range(MASTER_ROWS))
         k0 = mark(s)
@@ -389,6 +398,8 @@ def run_main(panel_path: Path, work: Path):
         check("19-digit id kept", wsM.Cells(first + 7, 1).Value == "1234567890123456007", repr(wsM.Cells(first + 7, 1).Value))
         h10 = wsM.Cells(first + 8, 8)
         check("'=HACK' stays text", h10.Value == "=HACK" and not h10.HasFormula, repr(h10.Value))
+        h11 = wsM.Cells(first + 9, 8)
+        check("NBSP '=CMD|calc' stays text (K21)", h11.Value == "\u00A0=CMD|calc" and not h11.HasFormula, repr(h11.Value))
         g = wsM.Cells(first, 7)
         check("formula row-shifted", g.HasFormula and g.Formula == f"=D{first}*2", g.Formula)
         check("formula value", abs(g.Value - 2000.0) < 1e-9, str(g.Value))
@@ -404,7 +415,7 @@ def run_main(panel_path: Path, work: Path):
         check("Rapor: TUTUYOR", str(rpr.Cells(aktar_row, 20).Value).startswith("TUTUYOR"), str(rpr.Cells(aktar_row, 20).Value))
         check("Rapor: reconciliation cell green", rpr.Cells(aktar_row, 20).Interior.Color == 0xE7FCDC, hex(int(rpr.Cells(aktar_row, 20).Interior.Color)))
         dikkat_rows = [r for r in range(2, aktar_row) if rpr.Cells(r, 3).Value == "DIKKAT" and str(rpr.Cells(r, 27).Value or "").startswith("K")]
-        check("OnayAl wrote every DIKKAT item (tagged)", len(dikkat_rows) >= 4, str(len(dikkat_rows)))
+        check("OnayAl wrote every DIKKAT item (tagged)", len(dikkat_rows) >= 3, str(len(dikkat_rows)))
         # v1.1 layout: K1..K14 on rows 9..22, quality 23, note 24 (was 17)
         check("scorecard K7 after transfer", "✓" in str(pnl.Cells(15, KARNE).Value) and "FARK 0,00" in str(pnl.Cells(KARNE_NOT, KARNE).Value),
               str(pnl.Cells(15, KARNE).Value) + " | " + str(pnl.Cells(KARNE_NOT, KARNE).Value))
@@ -421,8 +432,8 @@ def run_main(panel_path: Path, work: Path):
         gec = wbP.Worksheets("Gecmis")
         gl = last_row(gec)
         check("Gecmis rows (8 mapped + 2 fixed)", gl - 1 == 10, str(gl))
-        # v1.1: full-range typed CRC32 replaces the v1.0 count/sum summary (M6)
-        check("Gecmis fingerprint", str(gec.Cells(gl, 15).Value).startswith("V;C2="), str(gec.Cells(gl, 15).Value))
+        # v2.0: R2-CELL-v1 canonical SHA-256 fingerprint
+        check("Gecmis fingerprint (SHA256)", str(gec.Cells(gl, 15).Value).startswith("V;SHA256="), str(gec.Cells(gl, 15).Value))
         k0 = mark(s)
         s.run(wbP, "OnKontrol")
         check("dry run: duplicate-transfer warning", "MUKERRER AKTARIM UYARISI" in dialogs_since(s, k0), dialogs_since(s, k0)[:400])
@@ -435,18 +446,22 @@ def run_main(panel_path: Path, work: Path):
         check("Gecmis marked", gec.Cells(gl, 11).Value == "GERI ALINDI", str(gec.Cells(gl, 11).Value))
         check("master total restored", abs(xl.WorksheetFunction.Sum(wsM.Range("D:D")) - before_total) < 0.005)
 
-        # ---------------- 6. Fingerprint ----------------
-        print("\n[6] Parmak izi")
+        # ---------------- 6. Fingerprint & K16 / K29 ----------------
+        print("\n[6] Parmak izi (K16 + K29)")
+        k0_k16 = mark(s)
+        s.run(wbP, "Aktar")
+        msg_k16 = dialogs_since(s, k0_k16)
+        check("K16 blocks direct Aktar without fresh OnKontrol",
+              last_row(wsM) == MASTER_ROWS + 1 and ("manifesto" in msg_k16.lower() or "k16" in msg_k16.lower()), msg_k16[:400])
+        s.run(wbP, "OnKontrol")
         s.run(wbP, "Aktar")
         check("re-transfer", last_row(wsM) == lastr, str(last_row(wsM)))
         wsM.Rows(500).Insert()                      # user inserts a row above the block
-        pol.set(("PARMAK IZI", "&No"), ("parmak iziyle", "&No"))
         k0 = mark(s)
         s.run(wbP, "GeriAl")
         msg = dialogs_since(s, k0)
-        pol.set()
-        check("fingerprint warning shown", "TUTMUYOR" in msg, msg[:400])
-        check("nothing cleared after 'No'", last_row(wsM) == lastr + 1, str(last_row(wsM)))
+        check("K29 fingerprint hard-block shown", "TUTMUYOR" in msg and "GERI ALMA YAPILMADI" in msg, msg[:400])
+        check("K29 nothing cleared on tamper", last_row(wsM) == lastr + 1, str(last_row(wsM)))
         wsM.Rows(500).Delete()                      # user fixes it
         k0 = mark(s)
         s.run(wbP, "GeriAl")
@@ -456,10 +471,12 @@ def run_main(panel_path: Path, work: Path):
 
         # ---------------- 7. Secili Sutun Yamasi ----------------
         print("\n[7] Secili Sutun Yamasi")
+        s.run(wbP, "OnKontrol")
         s.run(wbP, "Aktar")
         old_d = wsM.Cells(first, 4).Value
         wsS.Range("D2:D%d" % (N_ROWS + 1)).Value = [[1000 + i * 12.5 + 1] for i in range(N_ROWS)]
         pnl.Cells(r_tutar, ISLEM).Value = "SEC"
+        s.run(wbP, "OnKontrol")
         k0 = mark(s)
         s.run(wbP, "AktarSecili")
         msg = dialogs_since(s, k0)
@@ -473,6 +490,7 @@ def run_main(panel_path: Path, work: Path):
         s.run(wbP, "GeriAl")
         check("undo of patch restored old values", abs(wsM.Cells(first, 4).Value - old_d) < 1e-9, str(wsM.Cells(first, 4).Value))
         check("undo of patch kept other columns", wsM.Cells(first, 1).Value == "0000001")
+        wsS.Range("D2:D%d" % (N_ROWS + 1)).Value = [[1000 + i * 12.5] for i in range(N_ROWS)]
 
         # ---------------- 7b. Tutar mutabakati (re-check) ----------------
         k0 = mark(s)
@@ -483,12 +501,14 @@ def run_main(panel_path: Path, work: Path):
         print("\n[7c] Geri alinan araliga (satir ekleme)")
         s.run(wbP, "GeriAl")                                   # clear the 200-row block
         pnl.Cells(r_sirket, FILTRE).Value = "AXA"
+        s.run(wbP, "OnKontrol")
         s.run(wbP, "Aktar")                                    # 50 rows -> 1002..1051
         check("filtered transfer 50 rows", last_row(wsM) == MASTER_ROWS + 51, str(last_row(wsM)))
         wsM.Range(f"A{MASTER_ROWS + 52}:A{MASTER_ROWS + 54}").Value = [["ALT1"], ["ALT2"], ["ALT3"]]
         s.run(wbP, "GeriAl")                                   # gap 1002..1051, data below
         pnl.Cells(r_sirket, FILTRE).Value = None
         pnl.Cells(16, AYAR).Value = "Geri alinan araliga"
+        s.run(wbP, "OnKontrol")
         k0 = mark(s)
         s.run(wbP, "Aktar")                                    # 200 rows into a 50-row gap
         msg = dialogs_since(s, k0)
@@ -548,8 +568,18 @@ def run_main(panel_path: Path, work: Path):
         pnl.Cells(8, AYAR).Value = "Evet"
         s.run(wbP, "Yenile")
         check("panel 2 tutar auto/copied", pnl.Cells(19, C2 + 2).Value == "D - TUTAR", repr(pnl.Cells(19, C2 + 2).Value))
+        r_ihbar = panel_row_of(pnl, "C - Ihbar Tarihi")
         pnl.Cells(r_pol, C2 + 2).Value = "A - POLICE NO"
+        pnl.Cells(r_ihbar, C2 + 2).Value = "C - IHBAR TARIHI"
         pnl.Cells(r_tutar, C2 + 2).Value = "D - TUTAR"
+        pnl.Cells(9, C2 + 3).Value = "I - RAPOR_DONEMI"
+        pnl.Cells(9, C2 + 4).Value = "EYLUL 2026"
+        pnl.Cells(10, C2 + 3).Value = "J - DOSYA_TURU"
+        pnl.Cells(10, C2 + 4).Value = "ODENEN"
+        s.run(wbP, "PaneleGit", 1)
+        s.run(wbP, "OnKontrol")
+        s.run(wbP, "PaneleGit", 2)
+        s.run(wbP, "OnKontrol")
         before = last_row(wsM)
         s.run(wbP, "Aktar")
         check("two panels transferred", last_row(wsM) == before + 2 * N_ROWS, str(last_row(wsM)))
@@ -558,11 +588,16 @@ def run_main(panel_path: Path, work: Path):
         msg = dialogs_since(s, k0)
         check("batch reconciliation lists both panels", "PANEL 1" in msg and "PANEL 2" in msg and "2 aktarim" in msg, msg)
         check("batch reconciliation TUTUYOR", "TUTARI TUTUYOR" in msg, msg[:300])
+        orig_tamper = wsM.Cells(before + N_ROWS + 1, 4).Value
         wsM.Cells(before + N_ROWS + 1, 4).Value = 999999        # tamper with panel 2 rows
         k0 = mark(s)
         s.run(wbP, "TutarMutabakatiSon")
         msg = dialogs_since(s, k0)
         check("batch reconciliation finds tampering", "FARK VAR" in msg, msg[:400])
+        s.run(wbP, "GeriAl")                                   # K29 blocks while tampered
+        check("K29 batch undo blocked while tampered", last_row(wsM) == before + 2 * N_ROWS, str(last_row(wsM)))
+        wsM.Cells(before + N_ROWS + 1, 4).Value = orig_tamper  # restore tampered cell
+        s.run(wbP, "PaneleGit", 1)
         s.run(wbP, "GeriAl")                                   # parti question -> Yes (whole batch)
         check("batch undone", last_row(wsM) == before, str(last_row(wsM)))
 

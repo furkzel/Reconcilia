@@ -1,6 +1,26 @@
 Attribute VB_Name = "M13_Koruma"
 Option Explicit
 
+' Programmatic write helpers (UserInterfaceOnly does not persist or allow structural ops)
+Public Sub SayfaAc(ByVal ws As Worksheet)
+    If ws Is Nothing Then Exit Sub
+    On Error Resume Next
+    If ws.ProtectContents Then ws.Unprotect
+    On Error GoTo 0
+End Sub
+
+
+Public Sub SayfaKilitle(ByVal ws As Worksheet)
+    If ws Is Nothing Then Exit Sub
+    On Error Resume Next
+    Select Case ws.Name
+        Case SAYFA_PANEL, SAYFA_RAPOR, SAYFA_GECMIS, SAYFA_DENETIM, SAYFA_PROFIL, SAYFA_SET, SAYFA_AYARLAR, SAYFA_ANALIZ
+            ws.Protect UserInterfaceOnly:=True, AllowFiltering:=True
+    End Select
+    On Error GoTo 0
+End Sub
+
+
 ' Accidental-edit protection only; not encryption or access control.
 ' UserInterfaceOnly is not persisted by Excel and must be reapplied on open.
 Public Sub KorumalariUygula()

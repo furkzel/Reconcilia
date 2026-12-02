@@ -85,7 +85,7 @@ Private Function TekKarsilastirmaMi(ByVal t As String) As Boolean
     TekKarsilastirmaMi = False
     op = KarsilastirmaOp(t, geri)
     If op = "" Then Exit Function
-    If MetinSayisi(geri, d) Or IsNumeric(geri) Or (IsDate(geri) And InStr(geri, ",") = 0) Then TekKarsilastirmaMi = True
+    If MetinSayisi(geri, d) Or IsNumeric(geri) Or (MetinTarihMi(geri) And TarihSayisi(geri, d)) Then TekKarsilastirmaMi = True
 
 End Function
 
@@ -134,10 +134,18 @@ Private Function FiltreOgesi(ByVal t As String) As FiltreOge
             o.Tur = F_KARSILASTIR
             o.Op = op
             o.Esik = CDbl(geri)
-        ElseIf op <> "" And IsDate(geri) Then
-            o.Tur = F_KARSILASTIR
-            o.Op = op
-            o.Esik = CDbl(CDate(geri))
+        ElseIf op <> "" And MetinTarihMi(geri) Then
+            If TarihSayisi(geri, d) Then
+                o.Tur = F_KARSILASTIR
+                o.Op = op
+                o.Esik = d
+            ElseIf op = "=" Then
+                o.Tur = F_ESIT
+                o.Metin = BH(geri)
+            Else
+                o.Tur = F_ESIT
+                o.Metin = tb
+            End If
         ElseIf op = "=" Then
             o.Tur = F_ESIT
             o.Metin = BH(geri)
