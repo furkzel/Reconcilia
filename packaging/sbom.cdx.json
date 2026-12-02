@@ -1,0 +1,27 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "serialNumber": "urn:uuid:2c72f711-0f4c-4c36-9f6f-109127a72001",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-02T19:22:00Z",
+    "component": {
+      "type": "application",
+      "name": "reconcilia",
+      "version": "2.0.0rc1",
+      "description": "Reconcilia — Actuarial Data Operations (Excel Native VBA + Python Studio Desktop)"
+    }
+  },
+  "components": [
+    { "type": "library", "name": "reconcilia-studio", "version": "2.0.0rc1", "purl": "pkg:pypi/reconcilia-studio@2.0.0rc1" },
+    { "type": "application", "name": "reconcilia-excel-vba", "version": "2.0.0rc1", "description": "Zero-dependency standalone native VBA engine (M01-M19)" },
+    { "type": "library", "name": "polars", "version": "2.2.0", "purl": "pkg:pypi/polars@2.2.0", "licenses": [{ "license": { "id": "MIT" } }] },
+    { "type": "library", "name": "polars-runtime-32", "version": "2.2.0", "purl": "pkg:pypi/polars-runtime-32@2.2.0", "licenses": [{ "license": { "id": "MIT" } }] },
+    { "type": "library", "name": "fastexcel", "version": "0.21.0", "purl": "pkg:pypi/fastexcel@0.21.0", "licenses": [{ "license": { "id": "MIT" } }] },
+    { "type": "library", "name": "xlsxwriter", "version": "3.3.5", "purl": "pkg:pypi/xlsxwriter@3.3.5", "licenses": [{ "license": { "id": "BSD-2-Clause" } }] },
+    { "type": "library", "name": "openpyxl", "version": "3.1.5", "purl": "pkg:pypi/openpyxl@3.1.5", "licenses": [{ "license": { "id": "MIT" } }] },
+    { "type": "library", "name": "et-xmlfile", "version": "2.0.0", "purl": "pkg:pypi/et-xmlfile@2.0.0", "licenses": [{ "license": { "id": "MIT" } }] },
+    { "type": "library", "name": "pyside6-essentials", "version": "6.12.1", "purl": "pkg:pypi/pyside6-essentials@6.12.1", "licenses": [{ "license": { "id": "LGPL-3.0-only" } }] },
+    { "type": "library", "name": "shiboken6", "version": "6.12.1", "purl": "pkg:pypi/shiboken6@6.12.1", "licenses": [{ "license": { "id": "LGPL-3.0-only" } }] }
+  ]
+}

@@ -1,0 +1,48 @@
+[CmdletBinding()]
+param(
+    [string]$BundleDir = ".local/dist/release",
+    [string]$WheelhouseDir = ".local/dist/wheelhouse",
+    [string]$XlsmPath = ".local/build/Reconcilia_Excel_v2.0.xlsm"
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$BundleAbs = if ([IO.Path]::IsPathRooted($BundleDir)) { $BundleDir } else { Join-Path $RepoRoot $BundleDir }
+$WheelAbs = if ([IO.Path]::IsPathRooted($WheelhouseDir)) { $WheelhouseDir } else { Join-Path $RepoRoot $WheelhouseDir }
+$XlsmAbs = if ([IO.Path]::IsPathRooted($XlsmPath)) { $XlsmPath } else { Join-Path $RepoRoot $XlsmPath }
+
+if (-not (Test-Path $WheelAbs)) { throw "Wheelhouse missing: $WheelAbs" }
+if (-not (Test-Path $XlsmAbs)) { throw "Built .xlsm missing: $XlsmAbs" }
+
+Remove-Item -Recurse -Force $BundleAbs -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path (Join-Path $BundleAbs "wheelhouse") | Out-Null
+
+Copy-Item -Force (Join-Path $WheelAbs "*.whl") (Join-Path $BundleAbs "wheelhouse")
+Copy-Item -Force $XlsmAbs (Join-Path $BundleAbs "Reconcilia_Excel_v2.0.xlsm")
+Copy-Item -Force (Join-Path $PSScriptRoot "Install-ReconciliaStudio.ps1") $BundleAbs
+Copy-Item -Force (Join-Path $PSScriptRoot "Install-ReconciliaExcel.ps1") $BundleAbs
+Copy-Item -Force (Join-Path $PSScriptRoot "requirements-lock.txt") $BundleAbs
+Copy-Item -Force (Join-Path $PSScriptRoot "sbom.cdx.json") $BundleAbs
+Copy-Item -Force (Join-Path $PSScriptRoot "THIRD_PARTY_LICENSES.md") $BundleAbs
+
+$Files = Get-ChildItem -Recurse -File $BundleAbs | Where-Object { $_.Name -notin @("SHA256SUMS.txt", "release_manifest.json") } | Sort-Object FullName
+$Sums = foreach ($f in $Files) {
+    $h = (Get-FileHash -Algorithm SHA256 $f.FullName).Hash.ToLowerInvariant()
+    $rel = [IO.Path]::GetRelativePath($BundleAbs, $f.FullName).Replace('\', '/')
+    "$h  $rel"
+}
+$Sums | Set-Content -Encoding utf8 (Join-Path $BundleAbs "SHA256SUMS.txt")
+
+$Commit = (& git -C $RepoRoot rev-parse HEAD).Trim()
+$Manifest = [ordered]@{
+    product = "Reconcilia"
+    version = "2.0.0rc1"
+    git_commit = $Commit
+    created_at_utc = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+    artifacts = $Files.Count
+}
+$Manifest | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $BundleAbs "release_manifest.json")
+
+Write-Host "Release bundle assembled at $BundleAbs ($($Files.Count) files hashed)"

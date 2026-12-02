@@ -1,0 +1,22 @@
+# Rename to excel-native.yml on a self-hosted Windows runner with Microsoft Excel Desktop installed.
+name: Reconcilia Native Excel Verification
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  excel-native:
+    runs-on: [self-hosted, windows, excel]
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - name: Verify VBA sources
+        shell: pwsh
+        run: python -B editions/excel/tools/build.py --check
+      - name: Build workbook & run Enterprise + E2E COM regressions
+        shell: pwsh
+        run: |
+          .local\.venv-excel\Scripts\python.exe -B editions/excel/tools/build.py --new .local/build/Reconcilia_Excel_v2.0.xlsm
+          .local\.venv-excel\Scripts\python.exe -B -u editions/excel/tools/test_enterprise.py --panel .local/build/Reconcilia_Excel_v2.0.xlsm
+          .local\.venv-excel\Scripts\python.exe -B -u editions/excel/tools/test_e2e.py --panel .local/build/Reconcilia_Excel_v2.0.xlsm

@@ -1,0 +1,9 @@
+name = "reconcilia-capability-gateway"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[[r2_buckets]]
+binding = "RELEASE_BUCKET"
+bucket_name = "reconcilia-approved-releases"
+
+# Configure via `wrangler secret put CAPABILITY_HMAC_SECRET` — never commit secrets.
