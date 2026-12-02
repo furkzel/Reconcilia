@@ -209,8 +209,7 @@ def main(argv=None) -> int:
                 print(f"  ok*   {name} (known LibreOffice-only issues: {', '.join(bad)})")
                 continue
             print(f"  FAIL  {name}: {', '.join(new_bad) or '(procedure combination; Excel-only constructs?)'}")
-            if new_bad:
-                failures.append((name, new_bad))
+            failures.append((name, new_bad or ["(procedure combination)"]))
     finally:
         lo.close()
     print("LibreOffice compile:", "ok" if not failures else f"{len(failures)} module(s) failed")

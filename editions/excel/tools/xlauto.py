@@ -330,8 +330,8 @@ def scrub_personal_info(wb) -> None:
     for name in ("Author", "Last Author", "Manager", "Company"):
         try:
             wb.BuiltinDocumentProperties(name).Value = ""
-        except Exception:
-            pass
+        except Exception as exc:
+            print(f"warn: could not clear BuiltinDocumentProperties[{name!r}]: {exc}")
 
 
 def strip_package_identity(path) -> None:

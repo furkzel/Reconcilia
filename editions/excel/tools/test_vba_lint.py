@@ -58,6 +58,9 @@ class Lint(unittest.TestCase):
         self.assertEqual(self.run_lint('    Islem b:="x", a:=1'), [])
         self.assertTrue(any("no parameter" in x for x in self.run_lint('    Islem 1, "x", z:=1')))
 
+    def test_unclosed_procedure(self):
+        self.assertTrue(any("unclosed procedure" in x for x in self.run_lint("    n = 1", "Public Sub Broken()\n")))
+
     def test_current_sources(self):
         self.assertEqual(lint(SRC), [])
 

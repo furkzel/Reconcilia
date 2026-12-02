@@ -83,6 +83,7 @@ def main():
             ws.Range('A3').Value = 'MIDDLE'
             assert run('C2') != original, 'case-sensitive edit must be detected'
             ws.Range('A3').Value = 'middle'
+            ws.Range('A2').NumberFormat = '@'
             ws.Range('A2').Value = '10'
             assert run('C2') != original, 'number stored as text must differ from the number'
             session.run(wb, 'DenetimSessiz')

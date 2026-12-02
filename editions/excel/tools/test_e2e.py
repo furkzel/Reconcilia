@@ -740,7 +740,7 @@ def run_v11(s, pol, wbP, pnl, src, mst, wsS, wsM, work):
     tr = 24
     check("Analiz: filtered group total", an.Cells(tr, 2).Value == "AXA" and abs((an.Cells(tr, 4).Value or 0) - exp) < 0.005,
           f"{an.Cells(tr, 2).Value!r} {an.Cells(tr, 4).Value!r} vs {exp}")
-    check("Analiz: chart drawn", an.ChartObjects.Count >= 1)
+    check("Analiz: chart drawn", an.ChartObjects().Count >= 1)
     check("Analiz: commentary", str(an.Cells(18, 2).Value or "").startswith("\u2022"), str(an.Cells(18, 2).Value))
     for tpl, probe in (("A1", "Pol No"), ("A5", "negatif"), ("A6", "SIRA"), ("A8", "K14")):
         sel = next(an.Cells(r, 30).Value for r in range(1, 20) if str(an.Cells(r, 30).Value or "").startswith(tpl))
@@ -830,6 +830,10 @@ def run_migration_v34(work: Path):
     import subprocess
     import tarfile
     print("\n[9] v34 -> v1.0 gecisi (git HEAD kaynagindan gercek v34 paneli)")
+    probe = subprocess.run(["git", "-C", str(ROOT), "cat-file", "-e", f"{V34_COMMIT}^{{commit}}"], capture_output=True)
+    if probe.returncode != 0:
+        print(f"  SKIPPED (historical commit {V34_COMMIT} not in independent repo history)")
+        return
     old_src = work / "src_v34"
     old_src.mkdir()
     tar = work / "v34.tar"
@@ -896,6 +900,10 @@ def run_migration_v10(work: Path):
     import subprocess
     import tarfile
     print("\n[11] v1.0 -> v1.1 gecisi (gercek v1.0 kitabi)")
+    probe = subprocess.run(["git", "-C", str(ROOT), "cat-file", "-e", f"{V10_COMMIT}^{{commit}}"], capture_output=True)
+    if probe.returncode != 0:
+        print(f"  SKIPPED (historical commit {V10_COMMIT} not in independent repo history)")
+        return
     old_src = work / "src_v10"
     old_src.mkdir()
     tar = work / "v10.tar"

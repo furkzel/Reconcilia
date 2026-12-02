@@ -177,7 +177,7 @@ def declared_names(code: str):
 
 
 def parse_module(path: Path) -> Module:
-    text = path.read_text(encoding="ascii", errors="replace")
+    text = path.read_text(encoding="ascii", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
     stem = path.stem
     kind = "std"
     if path.suffix.lower() == ".cls":
@@ -238,6 +238,9 @@ def parse_module(path: Path) -> Module:
             cur = None
             continue
         cur.body.append((n, code))
+    if cur is not None:
+        mod.decl_lines.append((cur.line, f"unclosed procedure '{cur.name}' missing End {cur.kind}"))
+        mod.procs.append(cur)
     return mod
 
 
@@ -449,8 +452,8 @@ def check_arity(m, p, n, tp: Proc, args: list[str], problems, how: str):
     required = sum(1 for prm in tp.params if not prm.optional)
     if tp.kind == "Property Let" or tp.kind == "Property Set":
         return
-    if len(positional) > total:
-        problems.append(f"{m.name}:{n}: {p.name}: {tp.name} called with {len(positional)} args, takes {total} ({how})")
+    if len(positional) + len(named) > total:
+        problems.append(f"{m.name}:{n}: {p.name}: {tp.name} called with {len(positional) + len(named)} args, takes {total} ({how})")
         return
     for i, prm in enumerate(tp.params):
         if not prm.optional and i >= len(positional) and prm.name.lower() not in named:

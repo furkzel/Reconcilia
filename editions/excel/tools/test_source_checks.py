@@ -32,9 +32,11 @@ class SourceGates(unittest.TestCase):
 
     def test_forbidden_transpose(self):
         self.assertTrue(any('Transpose' in x for x in self.gate('Option Explicit\nx = Application.Transpose(a)')))
+        self.assertTrue(any('Transpose' in x for x in self.gate('Option Explicit\nx = Application. _\n Transpose(a)')))
 
     def test_font_size_literal(self):
         self.assertTrue(any('font size' in x for x in self.gate('Option Explicit\nx.Font.Size = 9')))
+        self.assertTrue(any('font size' in x for x in self.gate('Option Explicit\nWith x.Font\n.Size = 9\nEnd With')))
         self.assertEqual(self.gate('Option Explicit\nPublic Sub T()\nx.Font.Size = YZ_GOVDE\nEnd Sub'), [])
 
     def test_alias_contrast_resolved(self):

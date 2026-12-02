@@ -6,8 +6,9 @@ SRC = Path(__file__).resolve().parents[1] / 'src'
 
 
 def code_only(line):
-    """Remove VBA strings and comments, respecting doubled quotation marks."""
-    return re.sub(r'"(?:[^"]|"")*"', '""', line).split("'", 1)[0]
+    """Remove VBA strings and comments (' or Rem), respecting doubled quotation marks."""
+    no_str = re.sub(r'"(?:[^"]|"")*"', '""', line).split("'", 1)[0]
+    return re.sub(r'(?:^|\s)Rem\b.*$', '', no_str, flags=re.I)
 
 
 def check_ascii(src=SRC):
@@ -51,19 +52,37 @@ def check_sources(src=SRC, *, palette=True):
         continuation = 0
         procedure = None
         locked = unlocked = False
+        with_font_depth = 0
+        logical_buf = ""
+        logical_start = 1
         for n, line in enumerate(code, 1):
             if palette and path.name != 'M01_Ayarlar.bas' and re.search(r'\bRGB\s*\(', line, re.I):
                 problems.append(f'{path.name}:{n}: RGB literal outside palette')
-            if path.name != 'M01_Ayarlar.bas' and re.search(r'\bFont\.Size\s*=\s*[\d.]', line, re.I):
-                problems.append(f'{path.name}:{n}: literal font size (use YZ_* scale constants)')
-            if re.search(r'\bApplication\.Transpose\b|\bCreateObject\s*\(', line, re.I):
-                problems.append(f'{path.name}:{n}: forbidden runtime dependency/Transpose')
+            if re.search(r'\bWith\s+\S*\.Font\b|\bWith\s+\.Font\b', line, re.I):
+                with_font_depth += 1
+            elif with_font_depth > 0 and re.match(r'\s*End\s+With\b', line, re.I):
+                with_font_depth -= 1
+            if path.name != 'M01_Ayarlar.bas':
+                if re.search(r'\bFont\.Size\s*=\s*[\d.]', line, re.I) or (
+                    with_font_depth > 0 and re.search(r'(?<!\w)\.Size\s*=\s*[\d.]', line, re.I)
+                ):
+                    problems.append(f'{path.name}:{n}: literal font size (use YZ_* scale constants)')
+            if not logical_buf:
+                logical_start = n
+            stripped = line.rstrip()
+            if stripped.endswith(' _'):
+                logical_buf += stripped[:-1] + ' '
+            else:
+                joined = logical_buf + line
+                logical_buf = ""
+                if re.search(r'\bApplication\.\s*Transpose\b|\b(?:CreateObject|GetObject|Shell)\s*\(', joined, re.I):
+                    problems.append(f'{path.name}:{logical_start}: forbidden runtime dependency/Transpose')
             if re.search(r'\.Cells\.Clear\s*$', line, re.I):
                 problems.append(f'{path.name}:{n}: unbounded Cells.Clear')
             continuation = continuation + 1 if line.rstrip().endswith(' _') else 0
             if continuation > 24:
                 problems.append(f'{path.name}:{n}: more than 24 continuations')
-            start = re.match(r'\s*(?:Public |Private |Friend )?(?:Sub|Function|Property (?:Get|Let|Set)) (\w+)', line, re.I)
+            start = re.match(r'\s*(?:(?:Public|Private|Friend)\s+)?(?:Static\s+)?(?:Sub|Function|Property\s+(?:Get|Let|Set))\s+(\w+)', line, re.I)
             if start:
                 procedure = start[1]
                 locked = unlocked = False

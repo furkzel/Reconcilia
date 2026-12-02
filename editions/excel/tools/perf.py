@@ -13,11 +13,46 @@ Builds the data in memory-friendly chunks inside a private Excel instance.
 from __future__ import annotations
 
 import argparse
+import ctypes
+import ctypes.wintypes
+import json
 import shutil
 import sys
 import tempfile
 import time
 from pathlib import Path
+
+
+def _process_rss_mb(pid: int | None) -> float | None:
+    if not pid:
+        return None
+    try:
+        class PROCESS_MEMORY_COUNTERS(ctypes.Structure):
+            _fields_ = [
+                ("cb", ctypes.wintypes.DWORD),
+                ("PageFaultCount", ctypes.wintypes.DWORD),
+                ("PeakWorkingSetSize", ctypes.c_size_t),
+                ("WorkingSetSize", ctypes.c_size_t),
+                ("QuotaPeakPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t),
+                ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                ("PagefileUsage", ctypes.c_size_t),
+                ("PeakPagefileUsage", ctypes.c_size_t),
+            ]
+        h = ctypes.windll.kernel32.OpenProcess(0x0410, False, int(pid))
+        if not h:
+            return None
+        try:
+            pmc = PROCESS_MEMORY_COUNTERS()
+            pmc.cb = ctypes.sizeof(pmc)
+            if ctypes.windll.psapi.GetProcessMemoryInfo(h, ctypes.byref(pmc), pmc.cb):
+                return round(pmc.PeakWorkingSetSize / (1024 * 1024), 2)
+        finally:
+            ctypes.windll.kernel32.CloseHandle(h)
+    except Exception:
+        return None
+    return None
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import xlauto  # noqa: E402
@@ -46,6 +81,7 @@ def main():
     ap.add_argument("--panels", type=int, default=3)
     ap.add_argument("--panel", default=str(xlauto.ROOT / "dist" / "AktarimPaneli_v1.1.xlsm"))
     ap.add_argument("--analiz", action="store_true", help="also time Analiz (group by SIRKET, sum TUTAR) on the master")
+    ap.add_argument("--json-out", default=None, help="optional JSON metrics output path")
     a = ap.parse_args()
 
     work = Path(tempfile.mkdtemp(prefix="apb_perf_"))
@@ -106,10 +142,26 @@ def main():
         last = wm.Cells(wm.Rows.Count, 1).End(-4162).Row
         print(f"Aktar ({a.rows} rows x {a.cols} cols, incl. dialogs): {t_aktar:.2f}s   master last row {last}")
         print(s.watcher.dump(len(s.watcher.events) - 2)[-900:])
+        rss_mb = _process_rss_mb(s.pid)
+        if rss_mb is not None:
+            print(f"Excel Peak RSS: {rss_mb} MB")
 
         t0 = time.time()
         s.run(wbP, "GeriAl")
-        print(f"GeriAl: {time.time() - t0:.2f}s")
+        t_undo = time.time() - t0
+        print(f"GeriAl: {t_undo:.2f}s")
+        if a.json_out:
+            metrics = {
+                "rows": a.rows,
+                "master": a.master,
+                "cols": a.cols,
+                "panels": a.panels,
+                "yenile_s": round(t_yenile, 3),
+                "aktar_s": round(t_aktar, 3),
+                "undo_s": round(t_undo, 3),
+                "excel_peak_rss_mb": rss_mb,
+            }
+            Path(a.json_out).write_text(json.dumps(metrics, indent=2) + "\n", encoding="utf-8")
 
         if a.analiz:
             an = wbP.Worksheets("Analiz")
