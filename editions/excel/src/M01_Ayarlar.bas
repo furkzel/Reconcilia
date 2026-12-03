@@ -45,8 +45,8 @@ Option Private Module
 '   - IIf iki dali da hesaplar; Nothing olabilecek nesnede kullanma.
 ' ============================================================
 
-Public Const SURUM As String = "v2.0"
-Public Const PANEL_YAZI_TIPI As String = "Calibri"
+Public Const SURUM As String = "v2.0 RC3"
+Public Const PANEL_YAZI_TIPI As String = "Segoe UI"
 Public Const PANEL_YAZI_BOYUT As Double = 9.5
 
 ' Yazi olcegi (tek aile, dort basamak + gosterge rakami). Font.Size
@@ -73,6 +73,7 @@ Public Const SAYFA_GECMIS As String = "Gecmis"
 Public Const SAYFA_GELISTIRICI As String = "Gelistirici"
 Public Const SAYFA_YEDEK As String = "Yedek"
 Public Const SAYFA_DENETIM As String = "Denetim"
+Public Const SAYFA_KONTROLLER As String = "Kontroller"
 Public Const SAYFA_LISTE_ONEK As String = "Listeler"
 Public Const SAYFA_ANALIZ As String = "Analiz"
 Public Const SAYFA_AYARLAR As String = "Ayarlar"
@@ -529,6 +530,8 @@ Public Enum PaletRenk
     prIkincilMetin
     prMarka
     prMarkaZemin
+    prVurgu
+    prVurguZemin
     prOk
     prOkZemin
     prDikkat
@@ -572,17 +575,19 @@ Public g_HesapDurdu As Boolean
 Public Function Palet(ByVal renk As PaletRenk) As Long
 
     Select Case renk
-        ' --- tokenlar ---
+        ' --- tokenlar (RC3 Paylasimli Tasarim Sistemi) ---
         Case prZemin: Palet = RGB(255, 255, 255)
-        Case prYuzey: Palet = RGB(248, 250, 252)
-        Case prTabloBaslik: Palet = RGB(241, 245, 249)
-        Case prCizgi: Palet = RGB(226, 232, 240)
-        Case prCerceve: Palet = RGB(203, 213, 225)
+        Case prYuzey: Palet = RGB(245, 247, 250)
+        Case prTabloBaslik: Palet = RGB(237, 242, 247)
+        Case prCizgi: Palet = RGB(220, 227, 233)
+        Case prCerceve: Palet = RGB(195, 206, 216)
         Case prMetin: Palet = RGB(15, 23, 42)
         Case prIkincilMetin: Palet = RGB(71, 85, 105)
-        Case prPasifMetin: Palet = RGB(100, 116, 139)
-        Case prMarka: Palet = RGB(29, 78, 216)
-        Case prMarkaZemin: Palet = RGB(219, 234, 254)
+        Case prPasifMetin: Palet = RGB(82, 96, 113)
+        Case prMarka: Palet = RGB(29, 57, 73)
+        Case prMarkaZemin: Palet = RGB(226, 236, 243)
+        Case prVurgu: Palet = RGB(38, 127, 112)
+        Case prVurguZemin: Palet = RGB(230, 244, 241)
         Case prOk: Palet = RGB(21, 128, 61)
         Case prOkZemin: Palet = RGB(220, 252, 231)
         Case prDikkat: Palet = RGB(146, 64, 14)

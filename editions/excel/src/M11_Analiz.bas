@@ -1602,6 +1602,11 @@ Private Function A4Ucgen(ByVal ws As Worksheet) As String
     ws.Cells(r + accN + 1, AN_TABLO_SUTUN + 1).Resize(2, n).NumberFormat = "0.000"
     ws.Cells(r + accN + 1, AN_TABLO_SUTUN).Resize(2, n + 1).Font.Bold = True
     For ky = 1 To accN
+        For gy = 1 To (n - ky + 1)
+            If kumDolu(ky, gy) Then
+                ws.Cells(r + ky, AN_TABLO_SUTUN + 1 + gy).Interior.Color = IIf(gy <= 2, Palet(prVurguZemin), Palet(prMarkaZemin))
+            End If
+        Next gy
         For gy = (n - ky + 2) To n
             ws.Cells(r + ky, AN_TABLO_SUTUN + 1 + gy).Interior.Color = Palet(prYuzey)
         Next gy

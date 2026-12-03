@@ -1,16 +1,16 @@
 {
   "product": "Reconcilia — Actuarial Data Operations",
-  "version": "2.0.0rc1",
+  "version": "2.0.0rc3",
   "contract_version": "2.0.0",
   "editions": [
     {
       "name": "Reconcilia Excel",
       "artifact": "Reconcilia_Excel_v2.0.xlsm",
-      "runtime": "Microsoft Excel Desktop + Native VBA (M01-M19)"
+      "runtime": "Microsoft Excel Desktop + Native VBA (M01-M20)"
     },
     {
       "name": "Reconcilia Studio",
-      "artifact": "reconcilia_studio-2.0.0rc1-py3-none-any.whl",
+      "artifact": "reconcilia_studio-2.0.0rc3-py3-none-any.whl",
       "runtime": "Python 3.12-3.13 win_amd64 Verified Offline Wheelhouse (--no-index --require-hashes); Python 3.15 unverified/gated"
     }
   ],

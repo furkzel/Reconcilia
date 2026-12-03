@@ -13,4 +13,8 @@
 5. **Cross-Commit Legacy Upgrade Scenarios (`[9]`, `[11]` in `test_e2e.py`):**
    - Historical `git archive` upgrade tests targeting upstream commits `7924d1f` and `c5ff829` are intentionally skipped inside this independent repository because upstream git history was excluded at campaign genesis.
 6. **Headless Qt UI Testing:**
-   - Automated PySide6 UI tests run cleanly with `QT_QPA_PLATFORM=offscreen` (`test_ui_smoke.py`); interactive desktop screenshots require a live interactive desktop session.
+   - Automated PySide6 UI tests run cleanly with `QT_QPA_PLATFORM=offscreen` (`test_ui_smoke.py`, `test_ui_interactions.py`); live desktop screenshots require an interactive session without `QT_QPA_PLATFORM=offscreen`.
+7. **Python 3.15 Corporate Wheel Availability (`RT-26`):**
+   - Offline release bundles target verified Python `3.12` and `3.13` (`win_amd64`) where `PySide6-Essentials`, `Polars`, and `fastexcel` provide signed binary wheels; `Install-ReconciliaStudio.ps1` fails closed on unverified Python `3.15`.
+8. **Organizational Code Signing Pending (`RT-25`):**
+   - `Verify-ReleaseSignatures.ps1` and `Publish-ApprovedRelease.ps1` enforce fail-closed verification for an organizational code-signing certificate; until a private enterprise certificate is provisioned (`RT-25` OPEN), automated publication stays blocked (`publication_authorized: false`).

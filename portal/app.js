@@ -8,10 +8,10 @@
         "Reconcilia Excel ve Reconcilia Studio tamamen çevrimdışı çalışır. Veri yüklemesi, telemetri veya harici API bağlantısı yoktur.",
       cardExcelTitle: "Reconcilia Excel (Bağımsız Native VBA)",
       cardExcelBody:
-        "Sıfır harici bağımlılık. K01–K30 kontrolleri, kesin Decimal mutabakat, R2-CELL-v1 SHA-256 ve A1–A9 analiz.",
+        "Sıfır harici bağımlılık. Aktif set şeridi, .rset.json v2 uyumu, K01–K30 kontrolleri, kesin Decimal mutabakat, R2-CELL-v1 SHA-256 ve A1–A9 analiz.",
       cardStudioTitle: "Reconcilia Studio (Çevrimdışı Python Masaüstü)",
       cardStudioBody:
-        "Polars + fastexcel + PySide6-Essentials ile 1M+ satır kapasitesi, WAL kurtarma ve çevrimdışı wheelhouse kurulumu.",
+        "Polars + fastexcel + PySide6-Essentials ile 5+1 minimal arayüz, Set Kütüphanesi, WAL kurtarma ve Python 3.12/3.13 çevrimdışı wheelhouse kurulumu.",
       secManifestTitle: "Sürüm & Doğrulama Manifestosu",
     },
     en: {
@@ -21,10 +21,10 @@
         "Reconcilia Excel and Reconcilia Studio operate 100% offline with zero data uploads, zero telemetry, and zero external API dependencies.",
       cardExcelTitle: "Reconcilia Excel (Standalone Native VBA)",
       cardExcelBody:
-        "Zero runtime dependencies. K01–K30 controls, exact Decimal reconciliation, R2-CELL-v1 SHA-256, and A1–A9 analytics.",
+        "Zero runtime dependencies. Active set ribbon, .rset.json v2 portability, K01–K30 controls, exact Decimal reconciliation, R2-CELL-v1 SHA-256, and A1–A9 analytics.",
       cardStudioTitle: "Reconcilia Studio (Offline Python Desktop)",
       cardStudioBody:
-        "Polars + fastexcel + PySide6-Essentials supporting 1M+ rows, recoverable WAL ledger, and air-gapped wheelhouse deployment.",
+        "Polars + fastexcel + PySide6-Essentials with a 5+1 Functional Minimalism workspace, Set Library, recoverable WAL ledger, and Python 3.12/3.13 air-gapped wheelhouse.",
       secManifestTitle: "Release & Verification Manifest",
     },
   };

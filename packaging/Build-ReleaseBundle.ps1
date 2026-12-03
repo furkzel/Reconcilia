@@ -3,6 +3,9 @@ param(
     [string]$BundleDir = ".local/dist/release",
     [string]$WheelhouseDir = ".local/dist/wheelhouse",
     [string]$XlsmPath = ".local/build/Reconcilia_Excel_v2.0.xlsm",
+    [string]$MacroFreeXlsxPath = "",
+    [string]$MacrosZipPath = "",
+    [string]$Version = "2.0.0rc3",
     [switch]$AllowDirty
 )
 
@@ -26,14 +29,36 @@ if (-not (Test-Path $XlsmAbs)) { throw "Built .xlsm missing: $XlsmAbs" }
 
 Remove-Item -Recurse -Force $BundleAbs -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path (Join-Path $BundleAbs "wheelhouse") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $BundleAbs "portal") | Out-Null
 
 Copy-Item -Force (Join-Path $WheelAbs "*.whl") (Join-Path $BundleAbs "wheelhouse")
 Copy-Item -Force $XlsmAbs (Join-Path $BundleAbs "Reconcilia_Excel_v2.0.xlsm")
+if (-not [string]::IsNullOrWhiteSpace($MacroFreeXlsxPath) -and (Test-Path $MacroFreeXlsxPath)) {
+    Copy-Item -Force $MacroFreeXlsxPath (Join-Path $BundleAbs "Reconcilia_Excel_v2.0_makrosuz.xlsx")
+}
+if (-not [string]::IsNullOrWhiteSpace($MacrosZipPath) -and (Test-Path $MacrosZipPath)) {
+    Copy-Item -Force $MacrosZipPath (Join-Path $BundleAbs "Reconcilia_Excel_v2.0_makrolar.zip")
+}
 Copy-Item -Force (Join-Path $PSScriptRoot "Install-ReconciliaStudio.ps1") $BundleAbs
 Copy-Item -Force (Join-Path $PSScriptRoot "Install-ReconciliaExcel.ps1") $BundleAbs
+if (Test-Path (Join-Path $PSScriptRoot "Run-ReconciliaStudio.cmd")) {
+    Copy-Item -Force (Join-Path $PSScriptRoot "Run-ReconciliaStudio.cmd") $BundleAbs
+}
+if (Test-Path (Join-Path $PSScriptRoot "Check-ReconciliaEnvironment.ps1")) {
+    Copy-Item -Force (Join-Path $PSScriptRoot "Check-ReconciliaEnvironment.ps1") $BundleAbs
+}
+$SigVerify = Join-Path $RepoRoot "tools/Verify-ReleaseSignatures.ps1"
+if (Test-Path $SigVerify) {
+    Copy-Item -Force $SigVerify $BundleAbs
+}
 Copy-Item -Force (Join-Path $PSScriptRoot "requirements-lock.txt") $BundleAbs
 Copy-Item -Force (Join-Path $PSScriptRoot "sbom.cdx.json") $BundleAbs
 Copy-Item -Force (Join-Path $PSScriptRoot "THIRD_PARTY_LICENSES.md") $BundleAbs
+
+foreach ($pf in @("index.html", "app.js", "styles.css", "manifest.json")) {
+    $srcPf = Join-Path $RepoRoot (Join-Path "portal" $pf)
+    if (Test-Path $srcPf) { Copy-Item -Force $srcPf (Join-Path $BundleAbs "portal") }
+}
 
 $Files = Get-ChildItem -Recurse -File $BundleAbs | Where-Object { $_.Name -notin @("SHA256SUMS.txt", "release_manifest.json") } | Sort-Object FullName
 $Sums = foreach ($f in $Files) {
@@ -58,7 +83,7 @@ $Commit = (& git -C $RepoRoot rev-parse HEAD).Trim()
 $TreeHash = (& git -C $RepoRoot rev-parse "HEAD^{tree}").Trim()
 $Manifest = [ordered]@{
     product = "Reconcilia"
-    version = "2.0.0rc1"
+    version = $Version
     git_commit = $Commit
     git_tree_hash = $TreeHash
     supported_python = @("3.12-win_amd64", "3.13-win_amd64")
@@ -69,4 +94,4 @@ $Manifest = [ordered]@{
 }
 $Manifest | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $BundleAbs "release_manifest.json")
 
-Write-Host "Release bundle assembled at $BundleAbs ($($Files.Count) files hashed, commit=$Commit)"
+Write-Host "Release bundle $Version assembled at $BundleAbs ($($Files.Count) files hashed, commit=$Commit)"

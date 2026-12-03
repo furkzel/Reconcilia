@@ -13,7 +13,7 @@ $LockAbs = if ([IO.Path]::IsPathRooted($LockFile)) { $LockFile } else { Join-Pat
 $StageDir = Join-Path $RepoRoot ".local/build-wheel"
 $DlVenv = Join-Path $RepoRoot ".local/.wheel-builder"
 
-Remove-Item -Recurse -Force $OutAbs -ErrorAction SilentlyContinue
+Remove-Item -Force (Join-Path $OutAbs "reconcilia_studio-*.whl") -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $OutAbs | Out-Null
 Remove-Item -Recurse -Force $StageDir -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
@@ -28,11 +28,7 @@ if (-not (Test-Path (Join-Path $DlVenv "Scripts/python.exe"))) {
 }
 $Py = Join-Path $DlVenv "Scripts/python.exe"
 
-Write-Host "[1/3] Downloading hash-locked runtime wheels into $OutAbs ..."
-& $Py -B -m pip download -r $LockAbs --dest $OutAbs --only-binary=:all:
-if ($LASTEXITCODE -ne 0) { throw "pip download failed with exit code $LASTEXITCODE" }
-
-Write-Host "[2/3] Verifying locked SHA-256 hashes offline..."
+Write-Host "[1/3] Checking / downloading hash-locked runtime wheels into $OutAbs ..."
 $ExpectedHashes = @{}
 foreach ($line in Get-Content $LockAbs) {
     if ($line -match '--hash=sha256:([0-9a-f]{64})') {
@@ -40,6 +36,23 @@ foreach ($line in Get-Content $LockAbs) {
     }
 }
 if ($ExpectedHashes.Count -lt 8) { throw "Lockfile missing --hash=sha256 entries: $LockAbs" }
+$ValidCached = 0
+foreach ($whl in Get-ChildItem $OutAbs -Filter "*.whl") {
+    $h = (Get-FileHash -Algorithm SHA256 $whl.FullName).Hash.ToLowerInvariant()
+    if ($ExpectedHashes.ContainsKey($h)) {
+        $ValidCached += 1
+    } else {
+        Remove-Item -Force $whl.FullName
+    }
+}
+if ($ValidCached -lt $ExpectedHashes.Count) {
+    & $Py -B -m pip download -r $LockAbs --dest $OutAbs --only-binary=:all:
+    if ($LASTEXITCODE -ne 0) { throw "pip download failed with exit code $LASTEXITCODE" }
+} else {
+    Write-Host "Using $ValidCached hash-verified third-party wheels already cached in $OutAbs (offline-safe)."
+}
+
+Write-Host "[2/3] Verifying locked SHA-256 hashes offline..."
 foreach ($whl in Get-ChildItem $OutAbs -Filter "*.whl") {
     $h = (Get-FileHash -Algorithm SHA256 $whl.FullName).Hash.ToLowerInvariant()
     if (-not $ExpectedHashes.ContainsKey($h)) {

@@ -74,4 +74,15 @@ if (Test-Path $BundleSums) {
 & $Py -B -m pip install --no-index --no-deps --force-reinstall $AppWhl.FullName
 if ($LASTEXITCODE -ne 0) { throw "Offline reconcilia-studio wheel install failed with exit code $LASTEXITCODE" }
 
-Write-Host "Reconcilia Studio installed cleanly offline (hash-verified) into $TargetVenv"
+# Preserve any existing .reconcilia user workspace and install launcher helper next to parent dir when present
+$CmdLauncher = Join-Path $PSScriptRoot "Run-ReconciliaStudio.cmd"
+$EnvCheck = Join-Path $PSScriptRoot "Check-ReconciliaEnvironment.ps1"
+$InstallBase = Split-Path $TargetVenv -Parent
+if ($InstallBase -and (Test-Path $CmdLauncher)) {
+    Copy-Item -Force $CmdLauncher (Join-Path $InstallBase "Run-ReconciliaStudio.cmd")
+}
+if ($InstallBase -and (Test-Path $EnvCheck)) {
+    Copy-Item -Force $EnvCheck (Join-Path $InstallBase "Check-ReconciliaEnvironment.ps1")
+}
+
+Write-Host "Reconcilia Studio v2.0 RC3 installed cleanly offline (hash-verified, existing .reconcilia workspace preserved) into $TargetVenv"

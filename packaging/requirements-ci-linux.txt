@@ -1,0 +1,13 @@
+# Reconcilia Portable CI Dependencies (Linux/Cross-Platform Development & Verification)
+# NOTE: Production offline Windows x64 client installs MUST use packaging/requirements-lock.txt (--require-hashes).
+et-xmlfile==2.0.0
+fastexcel==0.21.0
+openpyxl==3.1.5
+polars==2.2.0
+polars-runtime-32==2.2.0
+pyside6-essentials==6.12.1
+shiboken6==6.12.1
+xlsxwriter==3.3.5
+pytest==9.2.0
+hypothesis==6.170.27
+jsonschema==4.26.0

@@ -15,12 +15,32 @@ def _nearest_rank(sorted_vals: list[Decimal], p: float) -> Decimal:
     return sorted_vals[idx]
 
 
+def _is_identifier_header(header: str) -> bool:
+    hn = bh(header).upper()
+    tokens = ("POL", "TCKN", "VKN", "KIMLIK", "DOSYA_NO", "HESAP_NO", "PLAKA", "KOD")
+    if any(t in hn for t in tokens):
+        return True
+    parts = [p for p in hn.replace("-", "_").split("_") if p]
+    return "ID" in parts or "NO" in parts
+
+
+def _looks_like_text_code(val: Any) -> bool:
+    if not isinstance(val, str):
+        return False
+    s = val.strip()
+    if len(s) >= 2 and s[0] == "0" and s[1].isdigit() and s.isdigit():
+        return True
+    if len(s) >= 16 and s.isdigit():
+        return True
+    return False
+
+
 def a1_profile(
     headers: list[str],
     rows: list[list[Any]],
     completeness_target: Decimal = Decimal("99.5"),
 ) -> dict[str, Any]:
-    """A1 Data Profile: exact Decimal sums without double-counting, nearest-rank percentiles."""
+    """A1 Data Profile: exact Decimal sums without double-counting, nearest-rank percentiles, TEXT_CODE guard for IDs."""
     m = len(rows)
     out_rows: list[list[Any]] = []
     for c_idx, h in enumerate(headers):
@@ -28,12 +48,15 @@ def a1_profile(
         distinct: set[str] = set()
         nums: list[Decimal] = []
         dates: list[dt.date] = []
+        code_hint = _is_identifier_header(str(h))
         for r in rows:
             v = r[c_idx] if c_idx < len(r) else None
             if v is None or (isinstance(v, str) and v.strip() == ""):
                 continue
             non_empty += 1
             distinct.add(str(v).strip())
+            if _looks_like_text_code(v):
+                code_hint = True
             ok_d, d = parse_date_strict(v) if not isinstance(v, (int, float, Decimal)) else (False, None)
             if ok_d and d is not None:
                 dates.append(d)
@@ -59,6 +82,9 @@ def a1_profile(
                 ds[-1].isoformat(),
                 None,
             ]
+        elif code_hint:
+            col_type = "TEXT_CODE"
+            summary = [h, col_type, str(fill_pct), len(distinct), None, None, None, None, None]
         elif len(nums) >= 0.6 * non_empty:
             col_type = "DECIMAL"
             ns = sorted(nums)

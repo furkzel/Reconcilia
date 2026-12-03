@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://reconcilia.local/contracts/schemas/transfer_set.schema.json",
+  "title": "ReconciliaTransferSet",
+  "x-contract-version": "2.0.0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "format",
+    "set_id",
+    "set_name",
+    "version",
+    "source_edition",
+    "is_default",
+    "archived",
+    "created_at_utc",
+    "updated_at_utc",
+    "panels",
+    "unsupported_rules"
+  ],
+  "properties": {
+    "schema_version": { "type": "string", "const": "2.0.0" },
+    "format": { "type": "string", "const": "reconcilia-transfer-set-v2" },
+    "set_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "set_name": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "version": { "type": "integer", "minimum": 1 },
+    "description": { "type": "string", "maxLength": 1024 },
+    "source_edition": { "type": "string", "enum": ["excel", "studio"] },
+    "is_default": { "type": "boolean" },
+    "archived": { "type": "boolean" },
+    "created_at_utc": { "type": "string", "minLength": 10 },
+    "updated_at_utc": { "type": "string", "minLength": 10 },
+    "last_used_at_utc": { "type": ["string", "null"] },
+    "unsupported_rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["rule_type", "detail"],
+        "properties": {
+          "rule_type": { "type": "string", "minLength": 1 },
+          "detail": { "type": "string", "minLength": 1 },
+          "panel_index": { "type": ["integer", "null"] }
+        }
+      }
+    },
+    "panels": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "panel_index",
+          "profile_name",
+          "write_mode",
+          "column_mappings",
+          "constants",
+          "filters"
+        ],
+        "properties": {
+          "panel_index": { "type": "integer", "minimum": 1, "maximum": 10 },
+          "profile_name": { "type": "string" },
+          "write_mode": {
+            "type": "string",
+            "enum": ["append_sheet_bottom", "patch_existing_range", "gap_insert"]
+          },
+          "target_sheet": { "type": ["string", "null"] },
+          "source_sheet": { "type": ["string", "null"] },
+          "optional_paths_metadata": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "source_filename_hint": { "type": ["string", "null"] },
+              "target_filename_hint": { "type": ["string", "null"] }
+            }
+          },
+          "column_mappings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["source_header", "target_header", "transfer_mode", "preserve_text_code"],
+              "properties": {
+                "source_header": { "type": "string" },
+                "target_header": { "type": "string" },
+                "expected_data_type": { "type": ["string", "null"] },
+                "transfer_mode": { "type": "string", "enum": ["value", "formula", "select_patch", "select_formula"] },
+                "preserve_text_code": { "type": "boolean" },
+                "filter_expression": { "type": ["string", "null"] }
+              }
+            }
+          },
+          "constants": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["target_header", "value"],
+              "properties": {
+                "target_header": { "type": "string", "minLength": 1 },
+                "value": { "type": ["string", "number", "boolean", "null"] }
+              }
+            }
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["column_name_or_index", "expression"],
+              "properties": {
+                "column_name_or_index": { "type": ["string", "integer"] },
+                "expression": { "type": "string" }
+              }
+            }
+          },
+          "control_roles": { "type": "object" },
+          "period_semantics": { "type": "object" },
+          "currency_policy": { "type": "object" },
+          "policy_overrides": { "type": "object" }
+        }
+      }
+    }
+  }
+}

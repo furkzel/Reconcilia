@@ -1361,6 +1361,8 @@ Cikis:
         Exit Sub
     End If
 
+    SetMetaGuncelle ad, 1, False, "Etkin", Format$(Now, "dd.mm.yyyy hh:nn")
+    AktifSetBannerGuncelle ad
     OlayYaz "SET KAYDET", 0, 0, 0, "'" & ad & "' seti kaydedildi (" & kaydedilen & " panel)", ""
 
     Bildir BS_OK, "Aktarim Paneli", "'" & ad & "' seti kaydedildi." & vbNewLine & _
@@ -1474,10 +1476,13 @@ Public Sub SetYukle()
                 Ayar(pnl, k, SATIR_SON_SATIR).ClearContents
                 Ayar(pnl, k, SATIR_DAHIL).Value = HayirMetni()
                 DahilBoya pnl, k
+                BellekYaz "OKIZ|" & k, ""
             End If
         End If
     Next i
 
+    AktifSetBannerGuncelle ad
+    SetMetaGuncelle ad, 0, False, "Etkin", Format$(Now, "dd.mm.yyyy hh:nn")
     ButonlariKur pnl
     SayfaKilitle pnl
     EkranAc

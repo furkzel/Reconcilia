@@ -6,8 +6,8 @@
 
 ## Two Editions, One Contract Standard
 
-- **Reconcilia Excel (`editions/excel/`):** Standalone native VBA workbook edition preserving zero-install corporate workbook deployment, multi-panel sets, `M14` filtering, `K01`–`K30` controls, exact `Decimal` reconciliation, `R2-CELL-v1` `SHA-256` fingerprints, `K29` undo guards, and `A1`–`A9` analytics.
-- **Reconcilia Studio (`editions/studio/`):** Offline Python (`3.12`–`3.15`) desktop & CLI edition powered by `Polars 2.2.0`, `fastexcel 0.21.0`, `XlsxWriter 3.3.5`, `K17`-gated `openpyxl 3.1.5`, `sqlite3` WAL recoverable transactions, hash-chained `AuditEvent` ledger, and a 9-view bilingual (`tr-TR` / `en-US`) `PySide6-Essentials` UI.
+- **Reconcilia Excel (`editions/excel/`):** Standalone native VBA workbook edition (`M01`–`M20`, `Sozluk.cls`) preserving zero-install corporate workbook deployment, persistent Row 2 active-set ribbon, full `.rset.json` v2 Set Library & `Kontroller` `K01`–`K30` catalog, multi-panel sets, `M14` filtering, exact `Decimal` reconciliation, `R2-CELL-v1` `SHA-256` fingerprints, `K29` undo guards, and `A1`–`A9` analytics.
+- **Reconcilia Studio (`editions/studio/`):** Offline Python (`3.12`–`3.13` verified win_amd64 wheelhouse; `3.15` gated/unverified) desktop & CLI edition powered by `Polars`, `fastexcel`, `XlsxWriter`, `K17`-gated `openpyxl`, `sqlite3` WAL recoverable transactions, hash-chained `AuditEvent` ledger, native `QPainter` A1–A9 charts, `.rset.json` v2 Set Library, and a 5+1 bilingual (`tr-TR` / `en-US`, Light/Dark) `PySide6-Essentials` UI.
 
 ### Türkçe Özet
 
@@ -18,11 +18,13 @@
 ## Repository Structure
 
 ```text
-contracts/                  JSON Schema 2020-12 contracts (14 schemas), K01-K30 catalog, SHA-256 vectors
+contracts/                  JSON Schema 2020-12 contracts (15 schemas incl. transfer_set v2), K01-K30, vectors
 docs/architecture/          Binding architecture specs, acceptance matrix, known limitations
+docs/design/                Functional Minimalism shared Design System specification
+docs/operations/            Corporate VBA signing workflow and deployment runbooks
 docs/verification/          Cross-engine parity, 10k-1M benchmarks, migration, Excel & offline package reports
-editions/excel/             Reconcilia Excel VBA sources (M01-M19, cls) and COM build/E2E tools
-editions/studio/            Reconcilia Studio Python package, CLI, tests, and 9-view PySide6 desktop UI
+editions/excel/             Reconcilia Excel VBA sources (M01-M20, cls) and COM build/E2E tools
+editions/studio/            Reconcilia Studio Python package, CLI, tests, and 5+1 PySide6 desktop UI
 packaging/                  Locked dependencies, CycloneDX SBOM, wheelhouse builder & offline PowerShell installers
 portal/                     Sanitized bilingual static portal & Cloudflare capability-link worker template
 verification/               Reference Oracle, cross-engine parity suite, 10k-1M benchmark runner, contract tests

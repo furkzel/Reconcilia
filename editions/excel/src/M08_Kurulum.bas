@@ -118,6 +118,7 @@ Public Sub SifirdanKur()
 
     DenetimSessiz
     On Error Resume Next
+    SetKutuphanesiHazirla
     AnalizSayfasiHazirla
     On Error GoTo Hata
     KorumalariUygula
@@ -733,11 +734,11 @@ Public Sub SekmeleriDuzenle()
     On Error Resume Next
     Set eskiSayfa = ActiveSheet
 
-    ' SY-03: Panel, Analiz, Denetim | Rapor, Gecmis | Profiller, Setler, Ayarlar | Kilavuz
-    sira = Array(SAYFA_PANEL, SAYFA_ANALIZ, SAYFA_DENETIM, SAYFA_RAPOR, SAYFA_GECMIS, SAYFA_PROFIL, SAYFA_SET, _
-                 SAYFA_AYARLAR, KilavuzAdi())
-    renk = Array(Palet(prMarka), Palet(prMarka), Palet(prMarka), Palet(prIkincilMetin), Palet(prIkincilMetin), _
-                 Palet(prPasifMetin), Palet(prPasifMetin), Palet(prPasifMetin), Palet(prIkincilMetin))
+    ' SY-03: Panel, Analiz, Denetim, Kontroller | Rapor, Gecmis | Profiller, Setler, Ayarlar | Kilavuz
+    sira = Array(SAYFA_PANEL, SAYFA_ANALIZ, SAYFA_DENETIM, SAYFA_KONTROLLER, SAYFA_RAPOR, SAYFA_GECMIS, _
+                 SAYFA_PROFIL, SAYFA_SET, SAYFA_AYARLAR, KilavuzAdi())
+    renk = Array(Palet(prMarka), Palet(prVurgu), Palet(prMarka), Palet(prVurgu), Palet(prIkincilMetin), _
+                 Palet(prIkincilMetin), Palet(prPasifMetin), Palet(prVurgu), Palet(prPasifMetin), Palet(prIkincilMetin))
 
     konum = 0
     For i = 0 To UBound(sira)

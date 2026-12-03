@@ -27,6 +27,7 @@ EXPECTED_SCHEMAS = {
     "audit_event.schema.json",
     "recovery_metadata.schema.json",
     "analytical_output.schema.json",
+    "transfer_set.schema.json",
 }
 
 

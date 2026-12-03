@@ -139,7 +139,8 @@ def crlf(text: str) -> bytes:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--version", default="v1.1")
+    ap.add_argument("--version", default="v2.0")
+    ap.add_argument("--prefix", default="AktarimPaneli", help="output artifact base prefix")
     ap.add_argument("--macros-only", action="store_true",
                     help="portable: only the macro zip and its checksum (pre-release, no Excel)")
     ap.add_argument("--out", default=None, help="output folder (default dist/release)")
@@ -154,7 +155,7 @@ def main(argv=None) -> int:
             return 1
         out = Path(a.out).resolve() if a.out else ROOT / ".local" / "dist" / "release"
         out.mkdir(parents=True, exist_ok=True)
-        zp = out / f"AktarimPaneli_{v}_makrolar.zip"
+        zp = out / f"{a.prefix}_{v}_makrolar.zip"
         macros_zip(zp, v, KURULUM_ONSURUM)
         bad = audit(zp)
         if bad:
@@ -167,9 +168,9 @@ def main(argv=None) -> int:
     import xlauto
     out = Path(a.out).resolve() if a.out else xlauto.ROOT / ".local" / "dist" / "release"
     out.mkdir(parents=True, exist_ok=True)
-    xlsm = out / f"AktarimPaneli_{v}.xlsm"
-    xlsx = out / f"AktarimPaneli_{v}_makrosuz.xlsx"
-    zp = out / f"AktarimPaneli_{v}_makrolar.zip"
+    xlsm = out / f"{a.prefix}_{v}.xlsm"
+    xlsx = out / f"{a.prefix}_{v}_makrosuz.xlsx"
+    zp = out / f"{a.prefix}_{v}_makrolar.zip"
 
     # 1) merged workbook (built + set up from src/)
     if build.main(["--new", str(xlsm)]) != 0:

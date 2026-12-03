@@ -14,7 +14,7 @@ Public Sub SayfaKilitle(ByVal ws As Worksheet)
     If ws Is Nothing Then Exit Sub
     On Error Resume Next
     Select Case ws.Name
-        Case SAYFA_PANEL, SAYFA_RAPOR, SAYFA_GECMIS, SAYFA_DENETIM, SAYFA_PROFIL, SAYFA_SET, SAYFA_AYARLAR, SAYFA_ANALIZ
+        Case SAYFA_PANEL, SAYFA_RAPOR, SAYFA_GECMIS, SAYFA_DENETIM, SAYFA_KONTROLLER, SAYFA_PROFIL, SAYFA_SET, SAYFA_AYARLAR, SAYFA_ANALIZ
             ws.Protect UserInterfaceOnly:=True, AllowFiltering:=True
     End Select
     On Error GoTo 0
@@ -32,7 +32,7 @@ Public Sub KorumalariUygula()
     Set onceki = ActiveSheet
     For Each ws In ThisWorkbook.Worksheets
         Select Case ws.Name
-            Case SAYFA_PANEL, SAYFA_RAPOR, SAYFA_GECMIS, SAYFA_DENETIM, SAYFA_PROFIL, SAYFA_SET, SAYFA_AYARLAR, SAYFA_ANALIZ
+            Case SAYFA_PANEL, SAYFA_RAPOR, SAYFA_GECMIS, SAYFA_DENETIM, SAYFA_KONTROLLER, SAYFA_PROFIL, SAYFA_SET, SAYFA_AYARLAR, SAYFA_ANALIZ
                 ws.Unprotect
                 ws.Cells.Locked = True
                 ws.Cells.Font.Name = PANEL_YAZI_TIPI

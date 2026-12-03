@@ -4,6 +4,16 @@ All notable changes to **Reconcilia — Actuarial Data Operations** are document
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.0rc3] — Experience, Workflow Refinement & Product Hardening
+
+### Added
+- **Unified Functional Minimalism Design System (`docs/design/DESIGN_SYSTEM.md`):** Shared Deep Navy (`#1D3949`), Teal Accent (`#267F70`), Slate/Off-White (`#F5F7FA`) tokens across Reconcilia Excel and Reconcilia Studio (Light default + Dark theme, `Segoe UI` typography).
+- **Cross-Edition Portable Transfer Set v2 (`contracts/schemas/transfer_set.schema.json`, `editions/studio/.../core/sets.py`, `editions/excel/src/M20_SetKutuphanesi.bas`):** Versioned `.rset.json` v2 interchange supporting multi-panel sets, search, default pinning, duplicate/rename/archive, legacy upgrade, explicit unsupported-rule preservation (`excel_column_tail_mode`), and stale preflight invalidation.
+- **Excel Native Refinements (`M01`–`M20`):** Persistent Row 2 active-set ribbon, full `K01`–`K30` visibility (`Kontroller` worksheet), `A4` development-triangle heatmap shading, and empty-trend safeguards on `Denetim`.
+- **Studio UX Overhaul:** 5+1 primary workspace hierarchy (`Overview`, `Transfer Workspace`, `Analytics`, `History & Recovery`, `Set Library`, `Settings & Diagnostics`), real-data KPI dashboard, Financial Transfer Receipt, and dependency-free `QPainter` charts with blank unobserved cells.
+- **Packaging & Release Hardening:** Offline-safe `Verify-ReleaseSignatures.ps1`, split `ci.yml` (Linux) + `windows-excel-ci.yml` (`workflow_dispatch` self-hosted COM), `Run-ReconciliaStudio.cmd`, `Check-ReconciliaEnvironment.ps1`, and explicit Python `3.12`/`3.13` `win_amd64` support guard (rejecting unverified Python `3.15`).
+- **`A1` ID-Column Numeric Suppression:** High-width/leading-zero identifier columns (`TC`, `VKN`, `POLNO`) are classified as `TEXT_CODE` with suppressed arithmetic summary statistics (`MIN/P50/P95/MAX/SUM = null`) across both Oracle and Studio.
+
 ## [2.0.0rc1] — Dual-Engine Release Candidate
 
 ### Added

@@ -92,25 +92,12 @@ if (-not [string]::IsNullOrWhiteSpace($AcceptanceManifestPath)) {
     if ($Acc.sha256sums_sha256 -ne $ActualSumsHash) { throw "Acceptance manifest SHA256SUMS hash mismatch" }
 }
 
-# 4. Enforce VBA project signature & PowerShell Authenticode unless explicitly overridden for internal dry-run
+# 4. Enforce full cryptographic signature verification (never mere stream presence) unless internal unsigned dry-run requested
 if (-not $AllowUnsignedInternalDryRun) {
-    $XlsmFile = Join-Path $BundleAbs "Reconcilia_Excel_v2.0.xlsm"
-    if (-not (Test-Path $XlsmFile)) { throw "Missing Reconcilia_Excel_v2.0.xlsm in bundle" }
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $zip = [System.IO.Compression.ZipFile]::OpenRead($XlsmFile)
-    try {
-        $sigCount = ($zip.Entries | Where-Object { $_.FullName -eq "xl/vbaProjectSignature.bin" } | Measure-Object).Count
-    } finally {
-        $zip.Dispose()
-    }
-    if ($sigCount -lt 1) {
-        throw "Unsigned VBA project rejected (RT-25): Reconcilia_Excel_v2.0.xlsm lacks xl/vbaProjectSignature.bin."
-    }
-    foreach ($ps1 in Get-ChildItem $BundleAbs -Filter "*.ps1") {
-        $auth = Get-AuthenticodeSignature $ps1.FullName
-        if ($auth.Status -ne "Valid") {
-            throw "Unsigned PowerShell artifact rejected: $($ps1.Name) (status=$($auth.Status))"
-        }
+    $VerifyScript = Join-Path $PSScriptRoot "Verify-ReleaseSignatures.ps1"
+    & $VerifyScript -BundleDir $BundleAbs
+    if ($LASTEXITCODE -ne 0) {
+        throw "Signature verification gate failed (RT-25)."
     }
 }
 

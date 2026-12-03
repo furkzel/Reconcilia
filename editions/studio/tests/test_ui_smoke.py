@@ -1,4 +1,4 @@
-"""Headless PySide6-Essentials UI smoke tests verifying all 9 views, live TR/EN switching, and end-to-end flow."""
+"""Headless PySide6-Essentials UI smoke tests verifying 5+1 navigation, Light/Dark, TR/EN, Set Library & full flow."""
 from __future__ import annotations
 
 import os
@@ -22,7 +22,7 @@ def _wait_workers(win: MainWindow, app: QApplication, timeout: float = 10.0) -> 
     app.processEvents()
 
 
-def test_ui_9_views_tr_en_and_end_to_end_flow(tmp_path: Path) -> None:
+def test_ui_rc3_navigation_themes_tr_en_and_end_to_end_flow(tmp_path: Path) -> None:
     app = QApplication.instance() or QApplication([])
     src = tmp_path / "ui_src.xlsx"
     tgt = tmp_path / "ui_tgt.xlsx"
@@ -39,23 +39,33 @@ def test_ui_9_views_tr_en_and_end_to_end_flow(tmp_path: Path) -> None:
         amount_target_cols=[4],
     )
 
-    win = MainWindow(workspace=ws, lang="tr")
-    assert win.stack.count() == 9
-    assert win.nav_rail.count() == 9
-    assert "Ön Kontrol" in win.nav_rail.item(3).text()
+    win = MainWindow(workspace=ws, lang="tr", theme="light")
+    assert win.stack.count() == 6
+    assert win.nav_rail.count() == 6
+    assert "Genel" in win.nav_rail.item(0).text()
+    assert "Set" in win.nav_rail.item(4).text()
 
     # Live language toggle TR -> EN -> TR
     win.set_language("en")
-    assert "Preflight" in win.nav_rail.item(3).text()
+    assert "Overview" in win.nav_rail.item(0).text()
     assert win.btn_cancel.text() == "Cancel"
     win.set_language("tr")
-    assert "Ön Kontrol" in win.nav_rail.item(3).text()
+    assert "Genel" in win.nav_rail.item(0).text()
     assert win.btn_cancel.text() == "İptal"
 
-    # Navigate every view
-    for idx in range(9):
+    # Light -> Dark -> Light theme toggle
+    win.set_theme("dark")
+    assert win.theme == "dark"
+    win.set_theme("light")
+    assert win.theme == "light"
+
+    # Navigate every primary view and internal transfer stepper
+    for idx in range(6):
         win.nav_rail.setCurrentRow(idx)
         assert win.stack.currentIndex() == idx
+    for step in range(4):
+        win.navigate_to("transfer", step=step)
+        assert win.view_transfer_ws.step_stack.currentIndex() == step
 
     # Execute async inspect -> dynamic headers -> profile save/restore -> K28 policy -> transfer -> audit -> analytics -> rollback
     win.view_sources.set_source_path(str(src))
@@ -80,6 +90,10 @@ def test_ui_9_views_tr_en_and_end_to_end_flow(tmp_path: Path) -> None:
     assert win.view_filters.ed_filter_expr.text() == "AXA"
     assert win.view_filters.ed_tol.text() == "0.005"
 
+    # Save & activate a Transfer Set
+    win.save_current_set("Monthly_AXA")
+    assert "Monthly_AXA" in win.lbl_active_set.text()
+
     # K28 invalid tolerance blocks preflight when tolerance > 0.01
     win.view_filters.ed_filter_col.clear()
     win.view_filters.ed_filter_expr.clear()
@@ -97,6 +111,7 @@ def test_ui_9_views_tr_en_and_end_to_end_flow(tmp_path: Path) -> None:
     win.run_transfer("ONAYLIYORUM")
     assert tgt.is_file()
     assert "COMMITTED_VERIFIED" in win.view_transfer.lbl_tx_state.text()
+    assert "COMMITTED_VERIFIED" in win.view_transfer_ws.lbl_rcpt_rec.text()
 
     win.verify_audit()
     assert win.view_audit.model.rowCount() >= 4

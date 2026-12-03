@@ -1,0 +1,43 @@
+# Dedicated Authorized Windows Excel Runner Workflow (RT-26)
+# Runs ONLY via manual workflow_dispatch on hardened org-authorized runner labels.
+# Do NOT register an unrestricted developer workstation as a public repository runner.
+name: Reconcilia Windows Excel Verification
+on:
+  workflow_dispatch:
+    inputs:
+      verify_signing:
+        description: 'Run Verify-ReleaseSignatures.ps1 against built RC3 bundle'
+        required: true
+        default: 'false'
+
+permissions:
+  contents: read
+
+jobs:
+  native-excel-com:
+    runs-on: [self-hosted, windows, excel-authorized]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Verify Excel COM and VBA trust prerequisites (fail closed if unavailable)
+        shell: pwsh
+        run: |
+          $xl = New-Object -ComObject Excel.Application
+          $ver = $xl.Version
+          $xl.Quit()
+          if ([double]$ver -lt 15.0) { throw "Unsupported Excel COM version: $ver" }
+          Write-Host "Excel COM verified: $ver"
+      - name: Install Windows hash-locked Studio runtime + pywin32 in isolated venv
+        shell: pwsh
+        run: |
+          python -B -m venv .local\.ci-venv
+          & .\.local\.ci-venv\Scripts\python.exe -B -m pip install --require-hashes -r packaging/requirements-lock.txt
+          & .\.local\.ci-venv\Scripts\python.exe -B -m pip install -e editions/studio --no-deps
+          & .\.local\.ci-venv\Scripts\python.exe -B -m pip install pywin32==311 pytest==9.2.0
+      - name: Build Reconcilia Excel & run Enterprise / E2E / Three-Way Parity
+        shell: pwsh
+        run: |
+          $env:PYTHONPATH = "$PWD/editions/studio/src;$PWD"
+          & .\.local\.ci-venv\Scripts\python.exe -B editions/excel/tools/build.py --new .local/build/Reconcilia_Excel_v2.0_RC3.xlsm
+          & .\.local\.ci-venv\Scripts\python.exe -B editions/excel/tools/test_enterprise.py --panel .local/build/Reconcilia_Excel_v2.0_RC3.xlsm
+          & .\.local\.ci-venv\Scripts\python.exe -B editions/excel/tools/test_e2e.py --panel .local/build/Reconcilia_Excel_v2.0_RC3.xlsm
+          & .\.local\.ci-venv\Scripts\python.exe -B -m pytest -p no:cacheprovider verification/parity -v

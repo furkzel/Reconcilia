@@ -23,6 +23,7 @@ Option Explicit
 
 Private Const ONEK_SEKIL As String = "AP_"
 Private Const GOSTERGE_ADI As String = "AP_GOSTERGE"
+Private Const SET_GOSTERGE_ADI As String = "AP_SET_AKTIF"
 Public Const HAZIRLIK_ADI As String = "AP_HAZIRLIK"
 
 ' Office sabitleri (Mac / eski surumlerde ad cozumlemesi sorun olmasin)
@@ -671,11 +672,12 @@ Public Sub ButonlariKur(ByVal pnl As Worksheet)
         .Color = Palet(prCizgi)
     End With
 
-    ' --- Satir 2: urun adi + aktif panel gostergesi ---
-    MetinKutusu pnl, "AP_BASLIK", TR("AKTARIM PANEL#I  ") & SURUM, SERIT_SOL, pnl.Rows(2).Top, _
-                 SERIT_ADIM_GENISLIK * 2, pnl.Rows(2).Height, YZ_BASLIK, Palet(prMetin), True
+    ' --- Satir 2: urun adi + aktif panel + aktif set seridi ---
+    MetinKutusu pnl, "AP_BASLIK", "RECONCILIA EXCEL  " & SURUM, SERIT_SOL, pnl.Rows(2).Top, _
+                 SERIT_ADIM_GENISLIK * 2, pnl.Rows(2).Height, YZ_BASLIK, Palet(prMarka), True
     MetinKutusu pnl, GOSTERGE_ADI, "PANEL 1", SERIT_SOL + SERIT_ADIM_GENISLIK * 2, pnl.Rows(2).Top, _
-                 SERIT_ADIM_GENISLIK * 3, pnl.Rows(2).Height, YZ_GOVDE, Palet(prIkincilMetin), True
+                 SERIT_ADIM_GENISLIK, pnl.Rows(2).Height, YZ_GOVDE, Palet(prIkincilMetin), True
+    SetSeridiniKur pnl
 
     ' --- Satir 3: BIRINCIL (4 adim) | IKINCIL | TEHLIKELI ---
     y = pnl.Rows(3).Top + (pnl.Rows(3).Height - SERIT_BUTON_YUKSEKLIK) / 2
