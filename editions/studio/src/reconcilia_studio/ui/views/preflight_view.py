@@ -27,6 +27,7 @@ class PreflightView(QWidget):
 
         self.tbl_controls = QTableView()
         self.tbl_controls.setModel(self.model)
+        self.tbl_controls.horizontalHeader().setStretchLastSection(True)
         root.addWidget(self.tbl_controls, 1)
 
         self.btn_preflight.clicked.connect(on_run_preflight)
@@ -53,3 +54,4 @@ class PreflightView(QWidget):
             detail = r["na_justification"] or "; ".join(f"{f['code']}: {f['message']}" for f in r["findings"][:2])
             rows.append([cid, cname, r["status"], len(r["findings"]), detail, r["evidence_hash"][:16]])
         self.model.set_data(headers, rows)
+        self.tbl_controls.resizeColumnsToContents()

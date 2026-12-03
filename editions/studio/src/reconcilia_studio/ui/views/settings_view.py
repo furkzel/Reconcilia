@@ -94,7 +94,7 @@ class SettingsView(QWidget):
             self.cmb_lang.blockSignals(True)
             self.cmb_lang.setCurrentIndex(idx)
             self.cmb_lang.blockSignals(False)
-        self.grp_cfg.setTitle(t("nav_settings_diag", lang))
+        self.grp_cfg.setTitle(t("nav_settings_diag", lang).replace("&", "&&"))
         self.lbl_lang.setText(t("lbl_language", lang))
         self.lbl_theme.setText(t("lbl_theme", lang))
         self.lbl_ws.setText(t("lbl_workspace", lang))

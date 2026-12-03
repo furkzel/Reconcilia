@@ -191,13 +191,13 @@ class TransferWorkspaceView(QWidget):
         self.lang = "en" if str(lang).lower().startswith("en") else "tr"
         is_tr = self.lang == "tr"
         labels = (
-            ("1. Kaynaklar", "2. Eşleştirme & Kurallar", "3. Ön Kontrol (K01–K30)", "4. Aktarım & Makbuz")
+            ("1. Kaynaklar", "2. Eşleştirme && Kurallar", "3. Ön Kontrol (K01–K30)", "4. Aktarım && Makbuz")
             if is_tr
-            else ("1. Sources", "2. Mapping & Rules", "3. Preflight (K01–K30)", "4. Transfer & Receipt")
+            else ("1. Sources", "2. Mapping && Rules", "3. Preflight (K01–K30)", "4. Transfer && Receipt")
         )
         for b, text in zip(self.step_buttons, labels):
             b.setText(text)
-        self.btn_toggle_filters.setText(t("btn_filters_drawer", lang))
+        self.btn_toggle_filters.setText(t("btn_filters_drawer", lang).replace("&", "&&"))
         self.lbl_filters_hint.setText(
             "M14 filtre ifadeleri, dönem semantiği ve K7 mutabakat toleransı"
             if is_tr

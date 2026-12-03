@@ -47,7 +47,7 @@ class TransferView(QWidget):
         self.retranslate_ui("tr")
 
     def retranslate_ui(self, lang: str) -> None:
-        self.grp_exec.setTitle(t("nav_transfer", lang))
+        self.grp_exec.setTitle(t("nav_transfer", lang).replace("&", "&&"))
         self.btn_transfer.setText(t("btn_approve_transfer", lang))
 
     def apply_transfer_result(self, res: dict[str, Any]) -> None:

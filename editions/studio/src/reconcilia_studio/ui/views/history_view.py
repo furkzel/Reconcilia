@@ -89,6 +89,6 @@ class HistoryView(QWidget):
         is_tr = self.lang == "tr"
         self.lbl_search.setText("Denetim Ara:" if is_tr else "Filter Audit:")
         self.ed_search.setPlaceholderText("Tx ID / Olay / Özet..." if is_tr else "Tx ID / Event / Summary...")
-        self.tabs.setTabText(0, "İşlemler & Geri Alma" if is_tr else "Transactions & Recovery")
+        self.tabs.setTabText(0, "İşlemler && Geri Alma" if is_tr else "Transactions && Recovery")
         self.tabs.setTabText(1, "Denetim Zinciri" if is_tr else "Audit Log Chain")
         self.btn_focus_recovery.setText("İşlemlere Git" if is_tr else "Go to Transactions")

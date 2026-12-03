@@ -110,6 +110,7 @@ class AnalyticsView(QWidget):
 
         self.tbl_out = QTableView()
         self.tbl_out.setModel(self.model)
+        self.tbl_out.horizontalHeader().setStretchLastSection(True)
         root.addWidget(self.tbl_out, 1)
 
         self.btn_run.clicked.connect(
@@ -165,9 +166,17 @@ class AnalyticsView(QWidget):
 
     def set_result(self, payload: dict[str, Any]) -> None:
         self._last_payload = dict(payload)
+        tid = str(payload.get("template_id") or "")
+        for i in range(self.cmb_tpl.count()):
+            if self.cmb_tpl.itemData(i) == tid:
+                self.cmb_tpl.blockSignals(True)
+                self.cmb_tpl.setCurrentIndex(i)
+                self.cmb_tpl.blockSignals(False)
+                break
         cols = [c["name"] for c in payload.get("columns", [])]
         rows = payload.get("rows", [])
         self.model.set_data(cols, rows[:200])
+        self.tbl_out.resizeColumnsToContents()
         self.lbl_meta.setText(
             f"{payload.get('template_id')} | Granularity={payload.get('granularity')} | "
             f"Summary={json.dumps(payload.get('summary_metrics', {}), ensure_ascii=False)}"

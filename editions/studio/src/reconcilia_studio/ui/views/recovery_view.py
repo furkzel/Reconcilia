@@ -29,6 +29,7 @@ class RecoveryView(QWidget):
 
         self.tbl_tx = QTableView()
         self.tbl_tx.setModel(self.model)
+        self.tbl_tx.horizontalHeader().setStretchLastSection(True)
         root.addWidget(self.tbl_tx, 1)
 
         self.btn_refresh.clicked.connect(on_refresh_tx)
@@ -54,6 +55,7 @@ class RecoveryView(QWidget):
             for tx in txs
         ]
         self.model.set_data(headers, rows)
+        self.tbl_tx.resizeColumnsToContents()
 
     def _rollback_selected(self) -> None:
         idx = self.tbl_tx.currentIndex()

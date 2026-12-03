@@ -42,6 +42,7 @@ class MappingView(QWidget):
         body = QHBoxLayout()
         self.tbl_mappings = QTableView()
         self.tbl_mappings.setModel(self.model)
+        self.tbl_mappings.horizontalHeader().setStretchLastSection(True)
         self.lst_profiles = QListWidget()
         self.lst_profiles.setMaximumWidth(240)
         body.addWidget(self.tbl_mappings, 3)
@@ -74,6 +75,7 @@ class MappingView(QWidget):
             for m in mappings
         ]
         self.model.set_data(headers, rows)
+        self.tbl_mappings.resizeColumnsToContents()
         self.lbl_info.setText(f"{len(mappings)} mapped")
         if profile_names is not None:
             self.lst_profiles.clear()

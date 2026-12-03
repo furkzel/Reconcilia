@@ -74,6 +74,7 @@ class SourcesView(QWidget):
 
         self.tbl_preview = QTableView()
         self.tbl_preview.setModel(self.preview_model)
+        self.tbl_preview.horizontalHeader().setStretchLastSection(True)
         root.addWidget(self.tbl_preview, 1)
 
         self.btn_browse_src.clicked.connect(self._browse_source)
@@ -125,6 +126,7 @@ class SourcesView(QWidget):
         headers = result.get("preview_headers", [])
         rows = result.get("preview_rows", [])
         self.preview_model.set_data(headers, rows)
+        self.tbl_preview.resizeColumnsToContents()
         safety = result.get("ooxml_safety")
         schema = result.get("schema", {})
         rc = schema.get("row_count_estimate", 0)

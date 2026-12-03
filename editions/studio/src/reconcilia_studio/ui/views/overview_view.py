@@ -103,6 +103,7 @@ class OverviewView(QWidget):
 
         self.tbl_recent = QTableView()
         self.tbl_recent.setModel(self.tx_model)
+        self.tbl_recent.horizontalHeader().setStretchLastSection(True)
         root.addWidget(self.tbl_recent, 1)
 
         self.btn_new_transfer.clicked.connect(on_start_transfer)
@@ -209,3 +210,4 @@ class OverviewView(QWidget):
             for tx in transactions[:12]
         ]
         self.tx_model.set_data(headers, rows)
+        self.tbl_recent.resizeColumnsToContents()

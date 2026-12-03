@@ -26,6 +26,7 @@ class AuditView(QWidget):
 
         self.tbl_audit = QTableView()
         self.tbl_audit.setModel(self.model)
+        self.tbl_audit.horizontalHeader().setStretchLastSection(True)
         root.addWidget(self.tbl_audit, 1)
 
         self.btn_refresh.clicked.connect(on_refresh_audit)
@@ -50,6 +51,7 @@ class AuditView(QWidget):
             for ev in events
         ]
         self.model.set_data(headers, rows)
+        self.tbl_audit.resizeColumnsToContents()
 
     def set_verify_result(self, valid: bool, msg: str, count: int) -> None:
         self.lbl_chain.setText(f"{msg} ({count} events)")

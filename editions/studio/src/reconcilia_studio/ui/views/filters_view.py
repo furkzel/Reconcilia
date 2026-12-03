@@ -60,7 +60,7 @@ class FiltersView(QWidget):
         self.retranslate_ui("tr")
 
     def retranslate_ui(self, lang: str) -> None:
-        self.grp_filters.setTitle(t("nav_filters", lang))
+        self.grp_filters.setTitle(t("nav_filters", lang).replace("&", "&&"))
         self.lbl_period.setText(t("lbl_accounting_period", lang))
         self.lbl_val.setText(t("lbl_valuation_date", lang))
         self.lbl_hor.setText(t("lbl_horizon_date", lang))
