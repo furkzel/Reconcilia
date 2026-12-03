@@ -3,7 +3,9 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$TargetVenv,
     [string]$WheelhouseDir = ".local/dist/wheelhouse",
-    [string]$PythonSpec = "3.13"
+    [string]$PythonSpec = "3.13",
+    [string]$PythonExe = "",
+    [string]$LockFile = ""
 )
 
 Set-StrictMode -Version Latest
@@ -16,12 +18,60 @@ if (-not (Test-Path $WheelAbs)) {
     throw "Offline wheelhouse not found: $WheelAbs"
 }
 
-if (-not (Test-Path (Join-Path $TargetVenv "Scripts/python.exe"))) {
-    & uv venv --seed $TargetVenv --python $PythonSpec | Out-Null
+$LockAbs = if (-not [string]::IsNullOrWhiteSpace($LockFile)) {
+    if ([IO.Path]::IsPathRooted($LockFile)) { $LockFile } else { Join-Path $RepoRoot $LockFile }
+} elseif (Test-Path (Join-Path (Split-Path $WheelAbs -Parent) "requirements-lock.txt")) {
+    Join-Path (Split-Path $WheelAbs -Parent) "requirements-lock.txt"
+} else {
+    Join-Path $PSScriptRoot "requirements-lock.txt"
 }
+if (-not (Test-Path $LockAbs)) {
+    throw "Requirements lockfile not found: $LockAbs"
+}
+
 $Py = Join-Path $TargetVenv "Scripts/python.exe"
+if (-not (Test-Path $Py)) {
+    if (-not [string]::IsNullOrWhiteSpace($PythonExe)) {
+        & $PythonExe -B -c "import struct, sys; assert sys.platform == 'win32' and struct.calcsize('P') == 8, 'Requires Windows x64'; assert sys.version_info[:2] in ((3, 12), (3, 13)), f'Unsupported Python {sys.version_info.major}.{sys.version_info.minor}: only Python 3.12 and 3.13 win_amd64 are supported offline (Python 3.15 unverified)'"
+        if ($LASTEXITCODE -ne 0) { throw "Python compatibility guard rejected $PythonExe" }
+        & $PythonExe -B -m venv $TargetVenv
+        if ($LASTEXITCODE -ne 0) { throw "python -m venv failed with exit code $LASTEXITCODE" }
+    } else {
+        $uvCmd = Get-Command uv -ErrorAction SilentlyContinue
+        if ($uvCmd) {
+            & uv venv --offline --seed $TargetVenv --python $PythonSpec | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "uv venv --offline failed with exit code $LASTEXITCODE" }
+        } else {
+            & python -B -m venv $TargetVenv
+            if ($LASTEXITCODE -ne 0) { throw "python -m venv failed with exit code $LASTEXITCODE" }
+        }
+    }
+}
 
-& $Py -B -m pip install --no-index --find-links $WheelAbs --force-reinstall reconcilia-studio
-if ($LASTEXITCODE -ne 0) { throw "Offline Studio installation failed with exit code $LASTEXITCODE" }
+& $Py -B -c "import struct, sys; assert sys.platform == 'win32' and struct.calcsize('P') == 8, 'Requires Windows x64'; assert sys.version_info[:2] in ((3, 12), (3, 13)), f'Unsupported Python {sys.version_info.major}.{sys.version_info.minor}: only Python 3.12 and 3.13 win_amd64 are supported offline (Python 3.15 unverified)'"
+if ($LASTEXITCODE -ne 0) { throw "Target environment failed Python 3.12/3.13 win_amd64 compatibility guard." }
 
-Write-Host "Reconcilia Studio installed cleanly offline into $TargetVenv"
+$env:PIP_NO_INDEX = "1"
+$env:PIP_DISABLE_PIP_VERSION_CHECK = "1"
+
+# 1) Install all third-party dependencies strictly offline with SHA-256 hash verification
+& $Py -B -m pip install --no-index --find-links $WheelAbs --require-hashes -r $LockAbs
+if ($LASTEXITCODE -ne 0) { throw "Hash-locked offline dependency install failed with exit code $LASTEXITCODE" }
+
+# 2) Verify and install the reconcilia_studio wheel without touching any index
+$AppWhl = Get-ChildItem $WheelAbs -Filter "reconcilia_studio-*.whl" | Select-Object -First 1
+if (-not $AppWhl) { throw "Missing reconcilia_studio wheel in $WheelAbs" }
+
+$BundleSums = Join-Path (Split-Path $WheelAbs -Parent) "SHA256SUMS.txt"
+if (Test-Path $BundleSums) {
+    $ActualAppHash = (Get-FileHash -Algorithm SHA256 $AppWhl.FullName).Hash.ToLowerInvariant()
+    $Matched = Get-Content $BundleSums | Where-Object { $_ -match "^$ActualAppHash\s+.*$([regex]::Escape($AppWhl.Name))$" }
+    if (-not $Matched) {
+        throw "SHA-256 mismatch for $($AppWhl.Name) against $BundleSums ($ActualAppHash)"
+    }
+}
+
+& $Py -B -m pip install --no-index --no-deps --force-reinstall $AppWhl.FullName
+if ($LASTEXITCODE -ne 0) { throw "Offline reconcilia-studio wheel install failed with exit code $LASTEXITCODE" }
+
+Write-Host "Reconcilia Studio installed cleanly offline (hash-verified) into $TargetVenv"

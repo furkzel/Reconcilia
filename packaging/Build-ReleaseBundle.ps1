@@ -2,7 +2,8 @@
 param(
     [string]$BundleDir = ".local/dist/release",
     [string]$WheelhouseDir = ".local/dist/wheelhouse",
-    [string]$XlsmPath = ".local/build/Reconcilia_Excel_v2.0.xlsm"
+    [string]$XlsmPath = ".local/build/Reconcilia_Excel_v2.0.xlsm",
+    [switch]$AllowDirty
 )
 
 Set-StrictMode -Version Latest
@@ -12,6 +13,13 @@ $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $BundleAbs = if ([IO.Path]::IsPathRooted($BundleDir)) { $BundleDir } else { Join-Path $RepoRoot $BundleDir }
 $WheelAbs = if ([IO.Path]::IsPathRooted($WheelhouseDir)) { $WheelhouseDir } else { Join-Path $RepoRoot $WheelhouseDir }
 $XlsmAbs = if ([IO.Path]::IsPathRooted($XlsmPath)) { $XlsmPath } else { Join-Path $RepoRoot $XlsmPath }
+
+if (-not $AllowDirty) {
+    $Dirty = (& git -C $RepoRoot status --porcelain)
+    if ($Dirty) {
+        throw "Refusing Build-ReleaseBundle on dirty git tree (pass -AllowDirty only for scratch tests)."
+    }
+}
 
 if (-not (Test-Path $WheelAbs)) { throw "Wheelhouse missing: $WheelAbs" }
 if (-not (Test-Path $XlsmAbs)) { throw "Built .xlsm missing: $XlsmAbs" }
@@ -33,16 +41,32 @@ $Sums = foreach ($f in $Files) {
     $rel = [IO.Path]::GetRelativePath($BundleAbs, $f.FullName).Replace('\', '/')
     "$h  $rel"
 }
-$Sums | Set-Content -Encoding utf8 (Join-Path $BundleAbs "SHA256SUMS.txt")
+$SumsPath = Join-Path $BundleAbs "SHA256SUMS.txt"
+$Sums | Set-Content -Encoding utf8 $SumsPath
+$SumsSha256 = (Get-FileHash -Algorithm SHA256 $SumsPath).Hash.ToLowerInvariant()
+
+$VbaSigned = $false
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [System.IO.Compression.ZipFile]::OpenRead($XlsmAbs)
+try {
+    $VbaSigned = ($zip.Entries | Where-Object { $_.FullName -eq "xl/vbaProjectSignature.bin" } | Measure-Object).Count -gt 0
+} finally {
+    $zip.Dispose()
+}
 
 $Commit = (& git -C $RepoRoot rev-parse HEAD).Trim()
+$TreeHash = (& git -C $RepoRoot rev-parse "HEAD^{tree}").Trim()
 $Manifest = [ordered]@{
     product = "Reconcilia"
     version = "2.0.0rc1"
     git_commit = $Commit
+    git_tree_hash = $TreeHash
+    supported_python = @("3.12-win_amd64", "3.13-win_amd64")
+    xlsm_vba_signed = $VbaSigned
+    sha256sums_sha256 = $SumsSha256
     created_at_utc = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
     artifacts = $Files.Count
 }
 $Manifest | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $BundleAbs "release_manifest.json")
 
-Write-Host "Release bundle assembled at $BundleAbs ($($Files.Count) files hashed)"
+Write-Host "Release bundle assembled at $BundleAbs ($($Files.Count) files hashed, commit=$Commit)"

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import time
 from decimal import Decimal
 from pathlib import Path
 
@@ -11,6 +12,14 @@ from PySide6.QtWidgets import QApplication
 
 from reconcilia_studio.tx.excel_writer import generate_excel_workbook
 from reconcilia_studio.ui.main_window import MainWindow
+
+
+def _wait_workers(win: MainWindow, app: QApplication, timeout: float = 10.0) -> None:
+    deadline = time.monotonic() + timeout
+    while win._workers and time.monotonic() < deadline:
+        app.processEvents()
+        time.sleep(0.01)
+    app.processEvents()
 
 
 def test_ui_9_views_tr_en_and_end_to_end_flow(tmp_path: Path) -> None:
@@ -38,21 +47,50 @@ def test_ui_9_views_tr_en_and_end_to_end_flow(tmp_path: Path) -> None:
     # Live language toggle TR -> EN -> TR
     win.set_language("en")
     assert "Preflight" in win.nav_rail.item(3).text()
+    assert win.btn_cancel.text() == "Cancel"
     win.set_language("tr")
     assert "Ön Kontrol" in win.nav_rail.item(3).text()
+    assert win.btn_cancel.text() == "İptal"
 
     # Navigate every view
     for idx in range(9):
         win.nav_rail.setCurrentRow(idx)
         assert win.stack.currentIndex() == idx
 
-    # Execute inspect -> preflight -> transfer -> audit verify -> analytics -> rollback
+    # Execute async inspect -> dynamic headers -> profile save/restore -> K28 policy -> transfer -> audit -> analytics -> rollback
     win.view_sources.set_source_path(str(src))
     win.view_sources.ed_target.setText(str(tgt))
     win.view_sources._trigger_inspect()
+    _wait_workers(win, app)
     assert win.view_sources.preview_model.rowCount() == 2
     assert win.view_mapping.model.rowCount() == 5
+    assert win.view_analytics.cmb_col_date.currentText() == "HASAR"
+    assert win.view_analytics.cmb_col_amount.currentText() == "TUTAR"
 
+    # Save & restore profile including filters & K7 tolerance
+    win.view_filters.ed_filter_col.setText("SIRKET")
+    win.view_filters.ed_filter_expr.setText("AXA")
+    win.view_filters.ed_tol.setText("0.005")
+    win.save_profile("AXA_TEST")
+    win.view_filters.ed_filter_col.clear()
+    win.view_filters.ed_filter_expr.clear()
+    win.view_filters.ed_tol.setText("0.01")
+    win.load_profile("AXA_TEST")
+    assert win.view_filters.ed_filter_col.text() == "SIRKET"
+    assert win.view_filters.ed_filter_expr.text() == "AXA"
+    assert win.view_filters.ed_tol.text() == "0.005"
+
+    # K28 invalid tolerance blocks preflight when tolerance > 0.01
+    win.view_filters.ed_filter_col.clear()
+    win.view_filters.ed_filter_expr.clear()
+    win.view_filters.ed_tol.setText("0.25")
+    win.run_preflight()
+    assert win.view_preflight.lbl_summary.text()
+    last_tx = win.engine.get_transaction(win.state["last_tx_id"])
+    assert last_tx["state"] == "PREFLIGHT_BLOCKED"
+
+    # Valid tolerance passes preflight
+    win.view_filters.ed_tol.setText("0.005")
     win.run_preflight()
     assert win.view_preflight.model.rowCount() == 30
 
@@ -65,6 +103,28 @@ def test_ui_9_views_tr_en_and_end_to_end_flow(tmp_path: Path) -> None:
 
     win.run_analytics("A1", "HASAR", "TUTAR")
     assert win.view_analytics.model.rowCount() == 5
+
+    # Async worker + Cancel test
+    called_cancel: dict[str, bool] = {"saw_cancel": False}
+    import threading
+    started = threading.Event()
+
+    def _slow_job(cancel_event=None) -> str:
+        started.set()
+        for _ in range(100):
+            if cancel_event is not None and cancel_event.is_set():
+                called_cancel["saw_cancel"] = True
+                return "CANCELLED"
+            time.sleep(0.01)
+        return "DONE"
+
+    win._run_async(_slow_job, lambda _: None, pass_cancel_event=True)
+    assert win.btn_cancel.isEnabled()
+    assert started.wait(2.0)
+    win.cancel_active_operation()
+    _wait_workers(win, app)
+    assert called_cancel["saw_cancel"] is True
+    assert not win.btn_cancel.isEnabled()
 
     win.run_rollback(win.state["last_tx_id"])
     assert "ROLLED_BACK_VERIFIED" in win.view_recovery.lbl_status.text()

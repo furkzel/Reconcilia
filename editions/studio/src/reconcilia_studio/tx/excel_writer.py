@@ -36,7 +36,11 @@ def _prepare_cell_for_excel(val: Any, preserve_text: bool = False, is_formula: b
     if isinstance(val, (int, float, bool, dt.date, dt.datetime)):
         return val
     if isinstance(val, Decimal):
-        return float(val) if abs(val) < Decimal("1e15") else str(val)
+        sig_digits = len(val.as_tuple().digits)
+        if sig_digits <= 15 and abs(val) < Decimal("1e15"):
+            return float(val)
+        # Preserve >15 significant digits verbatim as text instead of silent IEEE-754 rounding
+        return format(val, "f")
     s = str(val)
     if not is_formula and is_formula_injection(s):
         return escape_excel_text(s)
@@ -193,9 +197,13 @@ def preserve_and_update_excel(
     finally:
         wb.close()
 
-    with open(tmp, "r+b") as fh:
-        os.fsync(fh.fileno())
-    os.replace(tmp, target)
+    try:
+        with open(tmp, "r+b") as fh:
+            os.fsync(fh.fileno())
+        os.replace(tmp, target)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
 
     sums = _compute_written_sums(rows, amt_cols, target_col_indices)
     content_hash = hash_records_r2(rows)

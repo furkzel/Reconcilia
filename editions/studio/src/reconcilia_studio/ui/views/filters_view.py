@@ -87,3 +87,16 @@ class FiltersView(QWidget):
             },
             "tolerance": self.ed_tol.text().strip() or "0.01",
         }
+
+    def apply_profile(self, profile: dict[str, Any]) -> None:
+        filters = profile.get("filters") or []
+        if filters and isinstance(filters[0], dict):
+            self.ed_filter_col.setText(str(filters[0].get("column_name_or_index", "")))
+            self.ed_filter_expr.setText(str(filters[0].get("expression", "")))
+        else:
+            self.ed_filter_col.clear()
+            self.ed_filter_expr.clear()
+        for item in profile.get("constants") or []:
+            if isinstance(item, dict) and item.get("target_header") == "__K7_TOLERANS__":
+                self.ed_tol.setText(str(item.get("value", "0.01")))
+                break

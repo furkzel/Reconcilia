@@ -1,9 +1,9 @@
-# Reconcilia Studio v2.0.0rc1 Exact Runtime Lockfile (Python 3.13 win_amd64)
-et-xmlfile==2.0.0
-fastexcel==0.21.0
-openpyxl==3.1.5
-polars==2.2.0
-polars-runtime-32==2.2.0
-pyside6-essentials==6.12.1
-shiboken6==6.12.1
-xlsxwriter==3.3.5
+# Reconcilia Studio v2.0.0rc1 Exact Hash-Locked Runtime (Python 3.12-3.13 win_amd64; Python 3.15 unverified/excluded)
+et-xmlfile==2.0.0 --hash=sha256:7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa
+fastexcel==0.21.0 --hash=sha256:e1db4666a0790b48c76bb5a43cda06ffecebb22706f9ac6b3f07bcb0e7336134
+openpyxl==3.1.5 --hash=sha256:5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2
+polars==2.2.0 --hash=sha256:892770de126ceb0233e7dee9084c69bd49dd3c8939f90c4a53eb7b5dc735d60f
+polars-runtime-32==2.2.0 --hash=sha256:3f2d5e0a7d9e03aef11d382b36dc94246ab481b183ec3607a5d92c587f58dacf
+pyside6-essentials==6.12.1 --hash=sha256:b5b31abbf2d5c64e8b756d81b198744ef62b0a3c47f0e33ca87523fdd369a9ea
+shiboken6==6.12.1 --hash=sha256:2f1946526681a6b18c5cb9bc3dd40c30d1eb1e074d5ae092ab05ecdd9b50b8ff
+xlsxwriter==3.3.5 --hash=sha256:655bd84020f3edbff5b5b6bd188d0b9865064c999aafccdae63e44d3f9dadf7e

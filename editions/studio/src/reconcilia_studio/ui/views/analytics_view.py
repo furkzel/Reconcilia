@@ -8,7 +8,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QPushButton,
     QTableView,
     QVBoxLayout,
@@ -41,15 +40,29 @@ class AnalyticsView(QWidget):
         ]:
             self.cmb_tpl.addItem(label, tid)
 
-        self.ed_col_date = QLineEdit("HASAR")
-        self.ed_col_amount = QLineEdit("TUTAR")
+        self.cmb_col_date = QComboBox()
+        self.cmb_col_date.setEditable(True)
+        self.cmb_col_date.setEditText("HASAR")
+        self.cmb_col_amount = QComboBox()
+        self.cmb_col_amount.setEditable(True)
+        self.cmb_col_amount.setEditText("TUTAR")
+        self.cmb_col_dev = QComboBox()
+        self.cmb_col_dev.setEditable(True)
+        self.cmb_col_dev.setEditText("IHBAR")
+        self.cmb_col_key = QComboBox()
+        self.cmb_col_key.setEditable(True)
+        self.cmb_col_key.setEditText("POLNO")
         self.btn_run = QPushButton()
         self.lbl_meta = QLabel("-")
         bar.addWidget(self.cmb_tpl)
-        bar.addWidget(QLabel("Date Col:"))
-        bar.addWidget(self.ed_col_date)
-        bar.addWidget(QLabel("Amount Col:"))
-        bar.addWidget(self.ed_col_amount)
+        bar.addWidget(QLabel("Date:"))
+        bar.addWidget(self.cmb_col_date)
+        bar.addWidget(QLabel("Amount:"))
+        bar.addWidget(self.cmb_col_amount)
+        bar.addWidget(QLabel("Dev:"))
+        bar.addWidget(self.cmb_col_dev)
+        bar.addWidget(QLabel("Key:"))
+        bar.addWidget(self.cmb_col_key)
         bar.addWidget(self.btn_run)
         root.addLayout(bar)
         root.addWidget(self.lbl_meta)
@@ -61,11 +74,37 @@ class AnalyticsView(QWidget):
         self.btn_run.clicked.connect(
             lambda: self.on_run_analysis(
                 self.cmb_tpl.currentData(),
-                self.ed_col_date.text().strip(),
-                self.ed_col_amount.text().strip(),
+                self.cmb_col_date.currentText().strip(),
+                self.cmb_col_amount.currentText().strip(),
+                self.cmb_col_dev.currentText().strip(),
+                self.cmb_col_key.currentText().strip(),
             )
         )
         self.retranslate_ui("tr")
+
+    def set_headers(self, headers: list[str]) -> None:
+        clean = [str(h) for h in headers if str(h).strip()]
+        if not clean:
+            return
+        for cmb in (self.cmb_col_date, self.cmb_col_amount, self.cmb_col_dev, self.cmb_col_key):
+            prev = cmb.currentText().strip()
+            cmb.clear()
+            cmb.addItems(clean)
+            if prev in clean:
+                cmb.setCurrentText(prev)
+        self._pick_default(self.cmb_col_date, clean, ("HASAR", "LOSS", "TARIH", "DATE"))
+        self._pick_default(self.cmb_col_amount, clean, ("TUTAR", "AMOUNT", "ODEME", "PAID"))
+        self._pick_default(self.cmb_col_dev, clean, ("IHBAR", "REPORT", "GELIS"))
+        self._pick_default(self.cmb_col_key, clean, ("POL", "DOSYA", "CLAIM", "KEY", "ID"))
+
+    @staticmethod
+    def _pick_default(cmb: QComboBox, headers: list[str], tokens: tuple[str, ...]) -> None:
+        for h in headers:
+            up = h.upper()
+            if any(tok in up for tok in tokens):
+                cmb.setCurrentText(h)
+                return
+        cmb.setCurrentText(headers[0])
 
     def retranslate_ui(self, lang: str) -> None:
         self.btn_run.setText(t("btn_analyze", lang))

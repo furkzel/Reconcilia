@@ -152,16 +152,20 @@ def main(argv=None) -> int:
         if problems:
             print("SOURCE CHECK FAILED:\n" + "\n".join(problems))
             return 1
-        out = Path(a.out).resolve() if a.out else ROOT / "dist" / "release"
+        out = Path(a.out).resolve() if a.out else ROOT / ".local" / "dist" / "release"
         out.mkdir(parents=True, exist_ok=True)
         zp = out / f"AktarimPaneli_{v}_makrolar.zip"
         macros_zip(zp, v, KURULUM_ONSURUM)
+        bad = audit(zp)
+        if bad:
+            print("TRACE AUDIT FAILED:\n" + "\n".join(bad))
+            return 1
         (out / "SHA256SUMS.txt").write_text(f"{sha256(zp)}  {zp.name}\n", encoding="ascii")
         print("saved:", zp, sha256(zp))
         return 0
     import build  # noqa: F401  Windows/COM only from here on
     import xlauto
-    out = xlauto.ROOT / "dist" / "release"
+    out = Path(a.out).resolve() if a.out else xlauto.ROOT / ".local" / "dist" / "release"
     out.mkdir(parents=True, exist_ok=True)
     xlsm = out / f"AktarimPaneli_{v}.xlsm"
     xlsx = out / f"AktarimPaneli_{v}_makrosuz.xlsx"

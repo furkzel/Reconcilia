@@ -5,9 +5,10 @@ import datetime as dt
 import json
 import sqlite3
 import uuid
+from contextlib import contextmanager
 from difflib import SequenceMatcher
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 from .canonical import bh, normalize, sha256_cjson
 
@@ -189,8 +190,7 @@ class ProfileStore:
     def __init__(self, db_path: str | Path) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(self.db_path) as conn:
-            conn.execute("PRAGMA journal_mode=WAL;")
+        with self._connect() as conn:
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS profiles (
@@ -211,8 +211,21 @@ class ProfileStore:
                 """
             )
 
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        conn = sqlite3.connect(self.db_path, timeout=15.0)
+        try:
+            conn.execute("PRAGMA journal_mode=WAL;")
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
     def save_profile(self, profile: dict[str, Any]) -> None:
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             conn.execute(
                 """
                 INSERT INTO profiles(profile_name, company_code, payload_json, updated_at_utc)
@@ -231,7 +244,7 @@ class ProfileStore:
             )
 
     def load_profile(self, profile_name: str) -> dict[str, Any] | None:
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             row = conn.execute(
                 "SELECT payload_json FROM profiles WHERE profile_name = ?",
                 (profile_name,),
@@ -239,18 +252,18 @@ class ProfileStore:
         return json.loads(row[0]) if row else None
 
     def list_profiles(self) -> list[str]:
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             rows = conn.execute("SELECT profile_name FROM profiles ORDER BY profile_name").fetchall()
         return [r[0] for r in rows]
 
     def delete_profile(self, profile_name: str) -> bool:
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             cur = conn.execute("DELETE FROM profiles WHERE profile_name = ?", (profile_name,))
             return cur.rowcount > 0
 
     def save_set(self, set_name: str, payload: dict[str, Any]) -> None:
         now = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             conn.execute(
                 """
                 INSERT INTO control_sets(set_name, payload_json, updated_at_utc)
@@ -263,7 +276,7 @@ class ProfileStore:
             )
 
     def load_set(self, set_name: str) -> dict[str, Any] | None:
-        with sqlite3.connect(self.db_path) as conn:
+        with self._connect() as conn:
             row = conn.execute(
                 "SELECT payload_json FROM control_sets WHERE set_name = ?",
                 (set_name,),

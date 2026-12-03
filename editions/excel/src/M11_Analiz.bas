@@ -1321,7 +1321,7 @@ Private Sub GenelYorum(ByVal ws As Worksheet, ByVal olcu As String, ByVal satirA
         End If
     End If
     Yorum ws, 2, gSay & " grup; satirlarin %" & Format$(m / n * 100, "0.0") & "'i filtre ve doneme uydu (" & _
-                 SayiMetni(m) & " / " & SayiMetni(n) & ")." & IIf(kod = 9, " Frekans = satir sayisi, siddet = ortalama tutar.", "")
+                 SayiMetni(m) & " / " & SayiMetni(n) & ")." & IIf(kod = 9, " Satir adedi = islem sayisi (hasar/maruziyet gerektirir), siddet = satir basi ortalama tutar.", "")
     ozet = ""
     If bosBoyut > 0 Then ozet = ozet & SayiMetni(bosBoyut) & " satirda boyut bos ('" & BOS_GRUP & "'); "
     If sayiDegil > 0 Then ozet = ozet & SayiMetni(sayiDegil) & " satirda olcu sayi degil (hesaba girmedi); "
@@ -1469,8 +1469,10 @@ Private Function A4Ucgen(ByVal ws As Worksheet) As String
     Dim ilk As Long, son As Long, cK As Long, cG As Long, cT As Long, m As Long, i As Long, r As Long
     Dim secili() As Long
     Dim vK As Variant, vG As Variant, vT As Variant
-    Dim yilMin As Long, yilMax As Long, ky As Long, gy As Long, n As Long, j As Long, gecersiz As Long
+    Dim yilMin As Long, yilMax As Long, devMax As Long, nMax As Long, accN As Long
+    Dim ky As Long, gy As Long, n As Long, j As Long, gecersiz As Long
     Dim ucgen() As Double, kum() As Double, faktor() As Double
+    Dim dolu() As Boolean, kumDolu() As Boolean, faktorDolu() As Boolean
     Dim cikti() As Variant
     Dim dK As Double, dG As Double, t As Double, pay As Double, payda As Double
     Dim aciklama As String
@@ -1500,22 +1502,32 @@ Private Function A4Ucgen(ByVal ws As Worksheet) As String
         If TarihSayisi(vK(r, 1), dK) Then
             If Year(dK) < yilMin Then yilMin = Year(dK)
             If Year(dK) > yilMax Then yilMax = Year(dK)
+            If TarihSayisi(vG(r, 1), dG) Then
+                If Year(dG) > devMax Then devMax = Year(dG)
+            End If
         End If
     Next i
     If yilMax = 0 Then
         A4Ucgen = "!Kaza tarihi sutununda gecerli tarih yok."
         Exit Function
     End If
-    If yilMax - yilMin > 19 Then yilMin = yilMax - 19
-    n = yilMax - yilMin + 1
-    ReDim ucgen(1 To n, 1 To n)
+    nMax = IIf(devMax > yilMax, devMax, yilMax)
+    If nMax - yilMin > 19 Then yilMin = nMax - 19
+    If yilMin > yilMax Then yilMin = yilMax
+    accN = yilMax - yilMin + 1
+    n = nMax - yilMin + 1
+    If accN < 1 Then accN = 1
+    If n < 1 Then n = 1
+    ReDim ucgen(1 To accN, 1 To n)
+    ReDim dolu(1 To accN, 1 To n)
     For i = 1 To m
         r = secili(i)
         If TarihSayisi(vK(r, 1), dK) And TarihSayisi(vG(r, 1), dG) And SayiDegeri(vT(r, 1), t) Then
             ky = Year(dK) - yilMin + 1
             gy = Year(dG) - Year(dK) + 1
-            If ky >= 1 And ky <= n And gy >= 1 And gy <= n - ky + 1 Then
+            If ky >= 1 And ky <= accN And gy >= 1 And gy <= n - ky + 1 Then
                 ucgen(ky, gy) = ucgen(ky, gy) + t
+                dolu(ky, gy) = True
             Else
                 gecersiz = gecersiz + 1
             End If
@@ -1523,67 +1535,92 @@ Private Function A4Ucgen(ByVal ws As Worksheet) As String
             gecersiz = gecersiz + 1
         End If
     Next i
-    ReDim kum(1 To n, 1 To n)
-    For ky = 1 To n
+    ReDim kum(1 To accN, 1 To n)
+    ReDim kumDolu(1 To accN, 1 To n)
+    For ky = 1 To accN
         For gy = 1 To n - ky + 1
-            kum(ky, gy) = ucgen(ky, gy)
-            If gy > 1 Then kum(ky, gy) = kum(ky, gy) + kum(ky, gy - 1)
+            If gy = 1 Then
+                If dolu(ky, 1) Then
+                    kum(ky, 1) = ucgen(ky, 1)
+                    kumDolu(ky, 1) = True
+                End If
+            ElseIf kumDolu(ky, gy - 1) Or dolu(ky, gy) Then
+                kum(ky, gy) = IIf(kumDolu(ky, gy - 1), kum(ky, gy - 1), 0) + ucgen(ky, gy)
+                kumDolu(ky, gy) = True
+            End If
         Next gy
     Next ky
-    ' Hacim agirlikli yasa-yas faktorleri: f_j = sum C(i,j+1) / sum C(i,j)
+    ' Hacim agirlikli yasa-yas faktorleri: f_j = sum C(i,j+1) / sum C(i,j) (yalnizca gozlemlenen ciftler)
     ReDim faktor(1 To n)
+    ReDim faktorDolu(1 To n)
     For gy = 1 To n - 1
         pay = 0
         payda = 0
-        For ky = 1 To n - gy
-            pay = pay + kum(ky, gy + 1)
-            payda = payda + kum(ky, gy)
+        For ky = 1 To accN
+            If gy + 1 <= n - ky + 1 Then
+                If kumDolu(ky, gy) And kumDolu(ky, gy + 1) Then
+                    pay = pay + kum(ky, gy + 1)
+                    payda = payda + kum(ky, gy)
+                End If
+            End If
         Next ky
-        If payda <> 0 Then faktor(gy) = pay / payda
+        If payda <> 0 Then
+            faktor(gy) = pay / payda
+            faktorDolu(gy) = True
+        End If
     Next gy
-    ReDim cikti(1 To n + 3, 1 To n + 1)
+    ReDim cikti(1 To accN + 3, 1 To n + 1)
     cikti(1, 1) = TR("KAZA YILI \ GEL#I#S#IM")
     For gy = 1 To n
         cikti(1, gy + 1) = gy
     Next gy
-    For ky = 1 To n
+    For ky = 1 To accN
         cikti(ky + 1, 1) = yilMin + ky - 1
         For gy = 1 To n - ky + 1
-            cikti(ky + 1, gy + 1) = kum(ky, gy)
+            If kumDolu(ky, gy) Then cikti(ky + 1, gy + 1) = kum(ky, gy)
         Next gy
     Next ky
-    cikti(n + 2, 1) = TR("Fakt#or (j #> j+1)")
+    cikti(accN + 2, 1) = TR("Fakt#or (j #> j+1)")
     For gy = 1 To n - 1
-        If faktor(gy) <> 0 Then cikti(n + 2, gy + 1) = faktor(gy)
+        If faktorDolu(gy) Then cikti(accN + 2, gy + 1) = faktor(gy)
     Next gy
-    cikti(n + 3, 1) = TR("K#um#ulatif fakt#or (ultimate'a)")
+    cikti(accN + 3, 1) = TR("K#um#ulatif fakt#or (ultimate'a)")
     t = 1
     For gy = n - 1 To 1 Step -1
-        If faktor(gy) <> 0 Then
+        If faktorDolu(gy) And t > 0 Then
             t = t * faktor(gy)
-            cikti(n + 3, gy + 1) = t
+            cikti(accN + 3, gy + 1) = t
+        Else
+            t = 0
         End If
     Next gy
     r = AN_TABLO_ILK
-    ws.Cells(r, AN_TABLO_SUTUN).Resize(n + 3, n + 1).Value = cikti
+    ws.Cells(r, AN_TABLO_SUTUN).Resize(accN + 3, n + 1).Value = cikti
     TabloBasligiBicim ws.Cells(r, AN_TABLO_SUTUN).Resize(1, n + 1)
-    TabloCizgileri ws.Cells(r + 1, AN_TABLO_SUTUN).Resize(n + 2, n + 1)
-    ws.Cells(r + 1, AN_TABLO_SUTUN + 1).Resize(n, n).NumberFormat = "#,##0"
-    ws.Cells(r + n + 1, AN_TABLO_SUTUN + 1).Resize(2, n).NumberFormat = "0.000"
-    ws.Cells(r + n + 1, AN_TABLO_SUTUN).Resize(2, n + 1).Font.Bold = True
-    For ky = 2 To n
-        ws.Cells(r + ky, AN_TABLO_SUTUN + 1 + n - ky + 1).Resize(1, ky - 1).Interior.Color = Palet(prYuzey)
+    TabloCizgileri ws.Cells(r + 1, AN_TABLO_SUTUN).Resize(accN + 2, n + 1)
+    ws.Cells(r + 1, AN_TABLO_SUTUN + 1).Resize(accN, n).NumberFormat = "#,##0"
+    ws.Cells(r + accN + 1, AN_TABLO_SUTUN + 1).Resize(2, n).NumberFormat = "0.000"
+    ws.Cells(r + accN + 1, AN_TABLO_SUTUN).Resize(2, n + 1).Font.Bold = True
+    For ky = 1 To accN
+        For gy = (n - ky + 2) To n
+            ws.Cells(r + ky, AN_TABLO_SUTUN + 1 + gy).Interior.Color = Palet(prYuzey)
+        Next gy
     Next ky
-    GrafikCiz ws, ws.Cells(r + n + 1, AN_TABLO_SUTUN).Resize(1, n), False, r + n + 5, True
+    If n >= 2 And faktorDolu(1) Then GrafikCiz ws, ws.Cells(r + accN + 1, AN_TABLO_SUTUN).Resize(2, n + 1), False, r + accN + 5, True
     SonucBasligi ws, TR("HASAR GEL#I#S#IM #U#CGEN#I (k#um#ulatif, y#ill#ik)  #*  ") & aciklama & "  " & ChrW(183) & "  " & _
                      SayiMetni(m) & TR(" sat#ir")
-    Yorum ws, 1, n & " kaza yili (" & yilMin & "-" & yilMax & "); gelisim yili = donem yili - kaza yili + 1. " & _
-                 "Faktorler hacim agirlikli yasa-yas (chain-ladder) ortalamasidir."
-    If n >= 2 Then Yorum ws, 2, "1 -> 2 faktoru " & Format$(faktor(1), "0.000") & "; kumulatif (ultimate'a) " & _
-                                 Format$(cikti(n + 3, 2), "0.000") & ". Kuyruk faktoru varsayilmadi (1,000)."
+    Yorum ws, 1, accN & " kaza yili (" & yilMin & "-" & yilMax & "), " & n & " gelisim donemi; gelisim yili = donem yili - kaza yili + 1. " & _
+                 "Faktorler yalnizca gozlemlenen ciftler uzerinden hacim agirlikli yasa-yas (chain-ladder) ortalamasidir."
+    If n >= 2 And faktorDolu(1) Then
+        Yorum ws, 2, "1 -> 2 faktoru " & Format$(faktor(1), "0.000") & _
+                     IIf(IsEmpty(cikti(accN + 3, 2)), " (tum adimlar gozlemlenmedi; tam kumulatif hesaplanamadi).", _
+                         "; kumulatif (ultimate'a) " & Format$(cikti(accN + 3, 2), "0.000") & ". Kuyruk faktoru varsayilmadi (1,000).")
+    Else
+        Yorum ws, 2, "Yeterli gelisim cifti yok (1 -> 2 LDF hesaplanamadi)."
+    End If
     Yorum ws, 3, IIf(gecersiz > 0, SayiMetni(gecersiz) & " satir ucgen disinda (gecersiz tarih/tutar veya donem < kaza).", _
                      "Tum satirlar ucgene girdi.") & " Bu bir veri kontrolu araci; rezerv tahmini aktuerin yargisini gerektirir."
-    A4Ucgen = "A4 gelisim ucgeni: " & n & " kaza yili"
+    A4Ucgen = "A4 gelisim ucgeni: " & accN & " kaza yili / " & n & " gelisim donemi"
 
 End Function
 
@@ -1892,17 +1929,30 @@ End Function
 ' ------------------------------------------------------------
 Private Sub A9Ayrisim(ByVal ws As Worksheet)
 
-    Dim r As Long, son As Long
+    Dim r As Long, son As Long, son1 As Long, son2 As Long, k As Long
+    Dim ad As String
     Dim n1 As Double, n2 As Double, t1 As Double, t2 As Double, s1 As Double, s2 As Double
     Dim frekansEtki As Double, siddetEtki As Double, etkilesimEtki As Double, dT As Double
 
     r = AN_TABLO_ILK + 1
     son = ws.Cells(ws.Rows.Count, AN_TABLO_SUTUN).End(xlUp).Row - 1
     If son - r < 1 Then Exit Sub
-    n1 = CDbl(ws.Cells(son - 1, AN_TABLO_SUTUN + 1).Value)
-    n2 = CDbl(ws.Cells(son, AN_TABLO_SUTUN + 1).Value)
-    t1 = CDbl(ws.Cells(son - 1, AN_TABLO_SUTUN + 2).Value)
-    t2 = CDbl(ws.Cells(son, AN_TABLO_SUTUN + 2).Value)
+    For k = son To r Step -1
+        ad = Trim$(CStr(ws.Cells(k, AN_TABLO_SUTUN).Value))
+        If ad <> "" And ad <> DIGER_GRUP And ad <> BOS_GRUP Then
+            If son2 = 0 Then
+                son2 = k
+            ElseIf son1 = 0 Then
+                son1 = k
+                Exit For
+            End If
+        End If
+    Next k
+    If son1 = 0 Or son2 = 0 Then Exit Sub
+    n1 = CDbl(ws.Cells(son1, AN_TABLO_SUTUN + 1).Value)
+    n2 = CDbl(ws.Cells(son2, AN_TABLO_SUTUN + 1).Value)
+    t1 = CDbl(ws.Cells(son1, AN_TABLO_SUTUN + 2).Value)
+    t2 = CDbl(ws.Cells(son2, AN_TABLO_SUTUN + 2).Value)
     If n1 = 0 Or n2 = 0 Then Exit Sub
     s1 = t1 / n1
     s2 = t2 / n2
@@ -1910,10 +1960,10 @@ Private Sub A9Ayrisim(ByVal ws As Worksheet)
     siddetEtki = n1 * (s2 - s1)
     etkilesimEtki = (n2 - n1) * (s2 - s1)
     dT = t2 - t1
-    Yorum ws, 1, GuvenliMetin(ws.Cells(son, AN_TABLO_SUTUN).Value) & " / " & GuvenliMetin(ws.Cells(son - 1, AN_TABLO_SUTUN).Value) & _
-                 ": toplam degisim " & Format$(dT, "#,##0") & " = frekans " & Format$(frekansEtki, "#,##0") & _
+    Yorum ws, 1, GuvenliMetin(ws.Cells(son2, AN_TABLO_SUTUN).Value) & " / " & GuvenliMetin(ws.Cells(son1, AN_TABLO_SUTUN).Value) & _
+                 ": toplam degisim " & Format$(dT, "#,##0") & " = satir adedi " & Format$(frekansEtki, "#,##0") & _
                  " + siddet " & Format$(siddetEtki, "#,##0") & " + etkilesim " & Format$(etkilesimEtki, "#,##0") & _
-                 "; ortalama tutar " & Format$(s1, "#,##0") & " -> " & Format$(s2, "#,##0") & "."
+                 "; satir basi ortalama tutar " & Format$(s1, "#,##0") & " -> " & Format$(s2, "#,##0") & "."
 
 End Sub
 

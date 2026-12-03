@@ -9,9 +9,10 @@ import shutil
 import socket
 import sqlite3
 import uuid
+from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from .excel_writer import PreserveUpdateError, generate_excel_workbook, preserve_and_update_excel
 from .. import CONTRACT_VERSION, __version__
@@ -66,11 +67,19 @@ class ReconciliaTxEngine:
         self.db_path = self.workspace_dir / "ledger.sqlite3"
         self._init_db()
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         conn = sqlite3.connect(self.db_path, timeout=15.0)
-        conn.execute("PRAGMA journal_mode=WAL;")
-        conn.execute("PRAGMA synchronous=FULL;")
-        return conn
+        try:
+            conn.execute("PRAGMA journal_mode=WAL;")
+            conn.execute("PRAGMA synchronous=FULL;")
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
     def _init_db(self) -> None:
         with self._connect() as conn:
@@ -407,7 +416,17 @@ class ReconciliaTxEngine:
             uncertain = [
                 r[0]
                 for r in conn.execute(
-                    "SELECT transaction_id FROM transactions WHERE target_path = ? AND state = 'UNCERTAIN_REQUIRES_RECOVERY'",
+                    """
+                    SELECT transaction_id FROM transactions
+                    WHERE target_path = ?
+                      AND state IN (
+                        'UNCERTAIN_REQUIRES_RECOVERY',
+                        'STAGING_WRITTEN',
+                        'COMMITTING',
+                        'POST_WRITE_VERIFYING',
+                        'ROLLBACK_IN_PROGRESS'
+                      )
+                    """,
                     (str(tgt_p),),
                 ).fetchall()
             ]
@@ -525,6 +544,7 @@ class ReconciliaTxEngine:
             "target_sheet": target_sheet,
             "studio_mode": studio_mode,
             "plan": plan,
+            "policy": eff_policy,
             "manifest_id": manifest["manifest_id"] if manifest else None,
             "manifest_hash": manifest["manifest_hash"] if manifest else None,
             "source_workbook_id": src_schema["workbook_identity"]["workbook_guid"],
@@ -560,7 +580,9 @@ class ReconciliaTxEngine:
         *,
         overridden_warnings: list[dict[str, str]] | None = None,
         operator_ack_phrase: str | None = None,
+        policy_override: dict[str, Any] | None = None,
         fault_injector: Callable[[str], None] | None = None,
+        cancel_check: Callable[[], bool] | None = None,
     ) -> dict[str, Any]:
         """Execute a manifest-bound transfer with lock, backup, K24/K07/K13/K30 verification & auto-rollback."""
         tx = self.get_transaction(transaction_id)
@@ -590,7 +612,7 @@ class ReconciliaTxEngine:
         plan = tx["plan"]
         studio_mode = tx.get("studio_mode", "generate")
         target_sheet = tx.get("target_sheet", "Ana")
-        eff_policy = {**DEFAULT_POLICY}
+        eff_policy = {**DEFAULT_POLICY, **tx.get("policy", {}), **(policy_override or {})}
 
         def set_state(new_state: str, err_code: str | None = None, err_msg: str | None = None) -> None:
             tx["state"] = new_state
@@ -622,6 +644,30 @@ class ReconciliaTxEngine:
                 transaction_id=transaction_id,
             )
 
+            if cancel_check and cancel_check():
+                raise TransactionError("Transaction cancelled before target backup/write.")
+
+            with self._connect() as conn:
+                unresolved = [
+                    r[0]
+                    for r in conn.execute(
+                        """
+                        SELECT transaction_id FROM transactions
+                        WHERE target_path = ? AND transaction_id != ?
+                          AND state IN (
+                            'UNCERTAIN_REQUIRES_RECOVERY',
+                            'STAGING_WRITTEN',
+                            'COMMITTING',
+                            'POST_WRITE_VERIFYING',
+                            'ROLLBACK_IN_PROGRESS'
+                          )
+                        """,
+                        (str(tgt_p), transaction_id),
+                    ).fetchall()
+                ]
+            if unresolved:
+                raise TransactionError(f"K16 blocked commit: unresolved transactions {unresolved}")
+
             # Backup existing target if Preserve & Update or overwriting existing file
             backup_sha = None
             target_pre_hash = sha256_utf8("NEW_TARGET")
@@ -633,6 +679,8 @@ class ReconciliaTxEngine:
             amount_cols = plan.get("control_roles", {}).get("amount_cols", [])
             if target_existed_before:
                 target_pre_hash = sha256_file(tgt_p)
+                if target_pre_hash != manifest.get("target_pre_hash"):
+                    raise TransactionError("K14 TOCTOU blocked: target workbook changed after preflight approval.")
                 backup_path = self.backups_dir / f"{tx['transaction_id']}_{tgt_p.name}"
                 shutil.copy2(tgt_p, backup_path)
                 backup_sha = sha256_file(backup_path)
@@ -792,6 +840,9 @@ class ReconciliaTxEngine:
                 )
             else:
                 raise TransactionError(f"Unsupported studio_mode: {studio_mode!r}")
+
+            if cancel_check and cancel_check():
+                raise TransactionError("Transaction cancelled after write; rolling back cleanly.")
 
             if fault_injector:
                 fault_injector("after_write_before_verify")
@@ -1009,3 +1060,88 @@ class ReconciliaTxEngine:
             return {"transaction": tx, "audit_event": ev}
         finally:
             self.release_lock(lock_path, lock_token)
+
+    def recover_unresolved_transactions(self, target_path: str | Path) -> list[dict[str, Any]]:
+        """Recover or quarantine crashed/in-flight transactions on a target workbook using durable journals."""
+        tgt_p = Path(target_path).resolve()
+        with self._connect() as conn:
+            tx_rows = conn.execute(
+                """
+                SELECT transaction_id, payload_json FROM transactions
+                WHERE target_path = ?
+                  AND state IN (
+                    'UNCERTAIN_REQUIRES_RECOVERY',
+                    'STAGING_WRITTEN',
+                    'COMMITTING',
+                    'POST_WRITE_VERIFYING',
+                    'ROLLBACK_IN_PROGRESS'
+                  )
+                ORDER BY created_at_utc DESC
+                """,
+                (str(tgt_p),),
+            ).fetchall()
+
+        outcomes: list[dict[str, Any]] = []
+        for tx_id, tx_json in tx_rows:
+            tx = json.loads(tx_json)
+            with self._connect() as conn:
+                jrow = conn.execute(
+                    "SELECT journal_id, payload_json FROM recovery_journals WHERE transaction_id = ? ORDER BY updated_at_utc DESC LIMIT 1",
+                    (tx_id,),
+                ).fetchone()
+
+            if not jrow:
+                tx["state"] = "UNCERTAIN_REQUIRES_RECOVERY"
+                tx["error_code"] = "MISSING_RECOVERY_JOURNAL"
+                tx["error_message"] = "Recovery journal missing; manual remediation required."
+                tx["updated_at_utc"] = _utc_now()
+                self._save_transaction(tx)
+                self._append_audit_event("RECOVERY_EXECUTED", "FAILED", f"Recovery blocked for {tx_id}: missing journal", transaction_id=tx_id)
+                outcomes.append(tx)
+                continue
+
+            journal_id, j_payload = jrow
+            try:
+                rec = json.loads(j_payload)
+            except json.JSONDecodeError:
+                tx["state"] = "UNCERTAIN_REQUIRES_RECOVERY"
+                tx["error_code"] = "MALFORMED_RECOVERY_JOURNAL"
+                tx["error_message"] = "Malformed recovery journal JSON; manual remediation required."
+                tx["updated_at_utc"] = _utc_now()
+                self._save_transaction(tx)
+                self._append_audit_event("RECOVERY_EXECUTED", "FAILED", f"Recovery blocked for {tx_id}: malformed journal", transaction_id=tx_id)
+                outcomes.append(tx)
+                continue
+
+            bp_s = rec.get("backup_path")
+            b_sha = rec.get("backup_sha256")
+            lock_path, lock_token = self.acquire_lock(tgt_p)
+            try:
+                if bp_s:
+                    bp = Path(bp_s)
+                    if not bp.is_file() or (b_sha and sha256_file(bp) != b_sha):
+                        tx["state"] = "UNCERTAIN_REQUIRES_RECOVERY"
+                        tx["error_code"] = "BACKUP_INTEGRITY_FAILED"
+                        tx["error_message"] = "Backup file missing or SHA-256 mismatch during recovery."
+                        tx["updated_at_utc"] = _utc_now()
+                        self._save_transaction(tx)
+                        self._append_audit_event("RECOVERY_EXECUTED", "FAILED", f"Recovery failed for {tx_id}: backup hash mismatch", transaction_id=tx_id)
+                        outcomes.append(tx)
+                        continue
+                    shutil.copy2(bp, tgt_p)
+                elif rec.get("target_pre_hash") == sha256_utf8("NEW_TARGET") and tgt_p.exists():
+                    tgt_p.unlink()
+
+                tx["state"] = "ROLLED_BACK_VERIFIED"
+                tx["updated_at_utc"] = _utc_now()
+                self._save_transaction(tx)
+                rec["state"] = "ROLLED_BACK_VERIFIED"
+                rec["updated_at_utc"] = _utc_now()
+                with self._connect() as conn:
+                    conn.execute("UPDATE recovery_journals SET state = ?, updated_at_utc = ?, payload_json = ? WHERE journal_id = ?", ("ROLLED_BACK_VERIFIED", _utc_now(), json.dumps(rec), journal_id))
+                    conn.execute("UPDATE active_transfers SET undone = 1 WHERE transaction_id = ?", (tx_id,))
+                self._append_audit_event("RECOVERY_EXECUTED", "SUCCESS", f"Recovered interrupted tx {tx_id} cleanly.", transaction_id=tx_id)
+                outcomes.append(tx)
+            finally:
+                self.release_lock(lock_path, lock_token)
+        return outcomes

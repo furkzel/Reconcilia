@@ -2,11 +2,44 @@
  * Reconcilia Enterprise Capability-Link Gateway (Cloudflare Worker Template)
  * Validates HMAC-SHA256 expiring download capability tokens before proxying R2 artifacts.
  */
+const SECURITY_HEADERS = {
+  "Cache-Control": "private, no-store",
+  "X-Content-Type-Options": "nosniff",
+  "Referrer-Policy": "no-referrer",
+  "X-Frame-Options": "DENY",
+  "Content-Security-Policy": "default-src 'none'",
+  "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+};
+
+function respondText(body, status) {
+  return new Response(body, {
+    status,
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      ...SECURITY_HEADERS,
+    },
+  });
+}
+
+function isSafeObjectKey(rawKey) {
+  if (!rawKey || rawKey.length > 256) return false;
+  if (rawKey.includes("%") || rawKey.includes("\\") || rawKey.includes("..")) return false;
+  if (rawKey.startsWith("/") || rawKey.endsWith("/")) return false;
+  return /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(rawKey);
+}
+
 export default {
   async fetch(request, env) {
+    if (!env || typeof env.CAPABILITY_HMAC_SECRET !== "string" || env.CAPABILITY_HMAC_SECRET.length < 32) {
+      return respondText("Capability secret misconfigured", 503);
+    }
+    if (!env.RELEASE_BUCKET || typeof env.RELEASE_BUCKET.get !== "function") {
+      return respondText("Release bucket unavailable", 503);
+    }
+
     const url = new URL(request.url);
     if (request.method !== "GET" && request.method !== "HEAD") {
-      return new Response("Method Not Allowed", { status: 405 });
+      return respondText("Method Not Allowed", 405);
     }
 
     const token = url.searchParams.get("cap") || "";
@@ -14,16 +47,22 @@ export default {
     const objectKey = url.pathname.replace(/^\/+/, "");
 
     if (!objectKey || !token || !expStr) {
-      return new Response("Missing capability parameters", { status: 403 });
+      return respondText("Missing capability parameters", 403);
+    }
+    if (!isSafeObjectKey(objectKey)) {
+      return respondText("Invalid object path", 403);
+    }
+    if (!/^\d{1,12}$/.test(expStr)) {
+      return respondText("Invalid capability expiry", 403);
     }
 
     const exp = Number(expStr);
     const nowSec = Math.floor(Date.now() / 1000);
-    if (!Number.isFinite(exp) || exp < nowSec) {
-      return new Response("Capability token expired", { status: 403 });
+    if (!Number.isSafeInteger(exp) || exp < nowSec) {
+      return respondText("Capability token expired", 403);
     }
 
-    const keyData = new TextEncoder().encode(env.CAPABILITY_HMAC_SECRET || "");
+    const keyData = new TextEncoder().encode(env.CAPABILITY_HMAC_SECRET);
     const cryptoKey = await crypto.subtle.importKey(
       "raw",
       keyData,
@@ -35,24 +74,31 @@ export default {
     const payload = new TextEncoder().encode(`${objectKey}:${exp}`);
     const sigBytes = hexToBytes(token);
     if (!sigBytes) {
-      return new Response("Invalid token encoding", { status: 403 });
+      return respondText("Invalid token encoding", 403);
     }
 
     const valid = await crypto.subtle.verify("HMAC", cryptoKey, sigBytes, payload);
     if (!valid) {
-      return new Response("Forbidden", { status: 403 });
+      return respondText("Forbidden", 403);
+    }
+
+    if (env.REVOKED_TOKENS && typeof env.REVOKED_TOKENS.get === "function") {
+      const revoked = await env.REVOKED_TOKENS.get(token.toLowerCase());
+      if (revoked) {
+        return respondText("Capability token revoked", 403);
+      }
     }
 
     const obj = await env.RELEASE_BUCKET.get(objectKey);
     if (!obj) {
-      return new Response("Not Found", { status: 404 });
+      return respondText("Not Found", 404);
     }
 
-    return new Response(obj.body, {
+    return new Response(request.method === "HEAD" ? null : obj.body, {
+      status: 200,
       headers: {
         "Content-Type": obj.httpMetadata?.contentType || "application/octet-stream",
-        "Cache-Control": "private, no-store",
-        "X-Content-Type-Options": "nosniff",
+        ...SECURITY_HEADERS,
       },
     });
   },
