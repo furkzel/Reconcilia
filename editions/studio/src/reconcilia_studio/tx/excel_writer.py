@@ -3,10 +3,15 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import re
+import shutil
+import zipfile
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from xml.sax.saxutils import escape as _xml_escape
 
 import openpyxl
 import xlsxwriter
@@ -142,6 +147,247 @@ def generate_excel_workbook(
     )
 
 
+_ROW_NUM_RE = re.compile(rb'<row\b[^>]*?\br="(\d+)"')
+_DIM_RE = re.compile(rb'<dimension\s+ref="([^"]+)"\s*/?>')
+_R2_STYLE_RE = re.compile(rb'<c\b[^>]*?\br="([A-Z]+)2"[^>]*?\bs="(\d+)"')
+
+
+def _excel_serial(val: dt.date | dt.datetime) -> float | int:
+    epoch = dt.datetime(1899, 12, 30, 0, 0, 0)
+    if isinstance(val, dt.datetime):
+        delta = val.replace(tzinfo=None) - epoch
+        return delta.days + delta.seconds / 86400.0
+    return (val - epoch.date()).days
+
+
+def _resolve_sheet_xml_path(zf: zipfile.ZipFile, sheet_name: str) -> str:
+    """Resolve the internal worksheet XML archive path for *sheet_name* inside an OOXML package."""
+    names = set(zf.namelist())
+    if "xl/workbook.xml" not in names or "xl/_rels/workbook.xml.rels" not in names:
+        raise PreserveUpdateError("Malformed OOXML workbook: missing workbook.xml or relationships.")
+    wb_root = ET.fromstring(zf.read("xl/workbook.xml"))
+    rel_id: str | None = None
+    for elem in wb_root.iter():
+        if elem.tag.endswith("}sheet") or elem.tag == "sheet":
+            if elem.attrib.get("name") == sheet_name:
+                rel_id = elem.attrib.get("{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id") or elem.attrib.get("r:id")
+                break
+    if not rel_id:
+        raise PreserveUpdateError(f"Target sheet {sheet_name!r} not found in workbook.xml")
+
+    rels_root = ET.fromstring(zf.read("xl/_rels/workbook.xml.rels"))
+    target_rel: str | None = None
+    for elem in rels_root.iter():
+        if (elem.tag.endswith("}Relationship") or elem.tag == "Relationship") and elem.attrib.get("Id") == rel_id:
+            target_rel = elem.attrib.get("Target")
+            break
+    if not target_rel:
+        raise PreserveUpdateError(f"Relationship {rel_id!r} for sheet {sheet_name!r} missing.")
+    clean = target_rel.lstrip("/")
+    if not clean.startswith("xl/"):
+        clean = f"xl/{clean}"
+    if clean not in names:
+        raise PreserveUpdateError(f"Resolved worksheet XML {clean!r} missing from OOXML container.")
+    return clean
+
+
+def _build_append_rows_xml(
+    start_row: int,
+    target_col_indices: list[int],
+    rows: list[list[Any]],
+    *,
+    preserve_text_cols: set[int],
+    formula_cols: set[int],
+    col_styles: dict[str, str],
+) -> bytes:
+    """Serialize appended rows as UTF-8 OOXML <row> elements with explicit inlineStr text."""
+    col_letters = {c: openpyxl.utils.get_column_letter(c) for c in target_col_indices}
+    parts: list[str] = []
+    for r_offset, row in enumerate(rows):
+        r_num = start_row + r_offset
+        cells: list[str] = []
+        for pos, t_col in enumerate(target_col_indices):
+            val = row[pos] if pos < len(row) else None
+            prepped = _prepare_cell_for_excel(
+                val,
+                preserve_text=(t_col in preserve_text_cols),
+                is_formula=(t_col in formula_cols),
+            )
+            if prepped is None:
+                continue
+            col_let = col_letters[t_col]
+            ref = f"{col_let}{r_num}"
+            if t_col in formula_cols and isinstance(prepped, str) and prepped.startswith("="):
+                cells.append(f'<c r="{ref}"><f>{_xml_escape(prepped[1:])}</f></c>')
+            elif t_col in preserve_text_cols or isinstance(prepped, str):
+                cells.append(f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">{_xml_escape(str(prepped))}</t></is></c>')
+            elif isinstance(prepped, bool):
+                cells.append(f'<c r="{ref}" t="b"><v>{1 if prepped else 0}</v></c>')
+            elif isinstance(prepped, (dt.date, dt.datetime)):
+                s_id = col_styles.get(col_let)
+                if s_id:
+                    cells.append(f'<c r="{ref}" s="{s_id}"><v>{_excel_serial(prepped)}</v></c>')
+                else:
+                    iso_v = prepped.date().isoformat() if isinstance(prepped, dt.datetime) else prepped.isoformat()
+                    cells.append(f'<c r="{ref}" t="d"><v>{iso_v}</v></c>')
+            elif isinstance(prepped, (int, float)):
+                cells.append(f'<c r="{ref}" t="n"><v>{prepped}</v></c>')
+            else:
+                cells.append(f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">{_xml_escape(str(prepped))}</t></is></c>')
+        parts.append(f'<row r="{r_num}">{"".join(cells)}</row>')
+    return "".join(parts).encode("utf-8")
+
+
+def _streaming_ooxml_append(
+    target: Path,
+    sheet_name: str,
+    target_col_indices: list[int],
+    rows: list[list[Any]],
+    *,
+    preserve_text_cols: set[int],
+    amount_target_cols: list[int],
+    formula_cols: set[int],
+) -> ExportResult:
+    """Stream-patch large K17-safe OOXML workbooks without full DOM materialization."""
+    chunk_size = 4 * 1024 * 1024
+    with zipfile.ZipFile(target, "r") as zf_in:
+        sheet_xml_path = _resolve_sheet_xml_path(zf_in, sheet_name)
+
+        max_row = 0
+        col_styles: dict[str, str] = {}
+        old_dim: str | None = None
+        tail = b""
+        with zf_in.open(sheet_xml_path, "r") as sf:
+            first_scan = True
+            while True:
+                chunk = sf.read(chunk_size)
+                if not chunk:
+                    break
+                buf = tail + chunk
+                if first_scan:
+                    dm = _DIM_RE.search(buf)
+                    if dm:
+                        old_dim = dm.group(1).decode("ascii", errors="ignore")
+                    for sm in _R2_STYLE_RE.finditer(buf[:65536]):
+                        col_styles[sm.group(1).decode("ascii")] = sm.group(2).decode("ascii")
+                    first_scan = False
+                for rm in _ROW_NUM_RE.finditer(buf):
+                    r_val = int(rm.group(1))
+                    if r_val > max_row:
+                        max_row = r_val
+                tail = buf[-64:] if len(buf) > 64 else buf
+
+        start_row = max(max_row, 1) + 1
+        end_row = start_row + len(rows) - 1
+        if end_row > 1_048_576:
+            raise PreserveUpdateError("K27 blocked write: exceeds 1,048,576 Excel row limit.")
+
+        append_bytes = _build_append_rows_xml(
+            start_row,
+            target_col_indices,
+            rows,
+            preserve_text_cols=preserve_text_cols,
+            formula_cols=formula_cols,
+            col_styles=col_styles,
+        )
+
+        new_dim_bytes: bytes | None = None
+        if old_dim:
+            if ":" in old_dim:
+                left_ref, right_ref = old_dim.split(":", 1)
+                right_col_match = re.match(r"([A-Z]+)", right_ref)
+                right_col = right_col_match.group(1) if right_col_match else "A"
+            else:
+                left_ref = old_dim
+                right_col = "A"
+            max_tgt_col = openpyxl.utils.get_column_letter(max(target_col_indices or [1]))
+            use_col = max_tgt_col if openpyxl.utils.column_index_from_string(max_tgt_col) >= openpyxl.utils.column_index_from_string(right_col) else right_col
+            new_dim_bytes = f'<dimension ref="{left_ref}:{use_col}{end_row}"/>'.encode("ascii")
+
+        tmp = target.with_name(f".{target.stem}.{os.getpid()}.tmp{target.suffix}")
+        try:
+            with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf_out:
+                for info in zf_in.infolist():
+                    if info.filename != sheet_xml_path:
+                        out_info = zipfile.ZipInfo(info.filename, date_time=info.date_time)
+                        out_info.compress_type = info.compress_type
+                        with zf_in.open(info, "r") as src_f, zf_out.open(out_info, "w") as dst_f:
+                            shutil.copyfileobj(src_f, dst_f, length=1024 * 1024)
+                    else:
+                        out_info = zipfile.ZipInfo(info.filename, date_time=info.date_time)
+                        out_info.compress_type = info.compress_type or zipfile.ZIP_DEFLATED
+                        with zf_in.open(info, "r") as src_f, zf_out.open(out_info, "w") as dst_f:
+                            pending = b""
+                            dim_done = new_dim_bytes is None
+                            inserted = False
+                            while True:
+                                blk = src_f.read(chunk_size)
+                                if not blk:
+                                    break
+                                pending += blk
+                                if not dim_done:
+                                    dm = _DIM_RE.search(pending)
+                                    if dm:
+                                        pending = pending[:dm.start()] + new_dim_bytes + pending[dm.end():]
+                                        dim_done = True
+                                if not inserted:
+                                    idx = pending.find(b"</sheetData>")
+                                    if idx != -1:
+                                        dst_f.write(pending[:idx])
+                                        dst_f.write(append_bytes)
+                                        dst_f.write(pending[idx:])
+                                        pending = b""
+                                        inserted = True
+                                        continue
+                                    self_close = pending.find(b"<sheetData/>")
+                                    if self_close != -1:
+                                        dst_f.write(pending[:self_close])
+                                        dst_f.write(b"<sheetData>")
+                                        dst_f.write(append_bytes)
+                                        dst_f.write(b"</sheetData>")
+                                        dst_f.write(pending[self_close + 12:])
+                                        pending = b""
+                                        inserted = True
+                                        continue
+                                if len(pending) > 32:
+                                    dst_f.write(pending[:-32])
+                                    pending = pending[-32:]
+                            if not inserted:
+                                idx = pending.find(b"</sheetData>")
+                                if idx != -1:
+                                    dst_f.write(pending[:idx])
+                                    dst_f.write(append_bytes)
+                                    dst_f.write(pending[idx:])
+                                    inserted = True
+                                else:
+                                    raise PreserveUpdateError(f"Malformed worksheet XML in {sheet_xml_path}: missing </sheetData>.")
+                            elif pending:
+                                dst_f.write(pending)
+        except Exception:
+            tmp.unlink(missing_ok=True)
+            raise
+
+    try:
+        with open(tmp, "r+b") as fh:
+            os.fsync(fh.fileno())
+        os.replace(tmp, target)
+    except Exception:
+        tmp.unlink(missing_ok=True)
+        raise
+
+    sums = _compute_written_sums(rows, amount_target_cols, target_col_indices)
+    content_hash = hash_records_r2(rows)
+    return ExportResult(
+        target_path=target,
+        sheet_name=sheet_name,
+        start_row=start_row,
+        written_rows=len(rows),
+        column_sums=sums,
+        written_content_hash=content_hash,
+        mode="preserve_update",
+    )
+
+
 def preserve_and_update_excel(
     target_path: str | Path,
     sheet_name: str,
@@ -151,8 +397,9 @@ def preserve_and_update_excel(
     preserve_text_cols: set[int] | None = None,
     amount_target_cols: list[int] | None = None,
     formula_cols: set[int] | None = None,
+    streaming_threshold_bytes: int = 5 * 1024 * 1024,
 ) -> ExportResult:
-    """Mode 2 (Preserve & Update): strictly K17-gated openpyxl append + atomic temp/fsync/replace."""
+    """Mode 2 (Preserve & Update): K17-gated openpyxl or streaming OOXML append + atomic replace."""
     target = Path(target_path)
     if not target.is_file():
         raise PreserveUpdateError(f"Target workbook does not exist: {target}")
@@ -166,6 +413,17 @@ def preserve_and_update_excel(
     p_cols = preserve_text_cols or set()
     f_cols = formula_cols or set()
     amt_cols = amount_target_cols or []
+
+    if target.stat().st_size >= streaming_threshold_bytes:
+        return _streaming_ooxml_append(
+            target,
+            sheet_name,
+            target_col_indices,
+            rows,
+            preserve_text_cols=p_cols,
+            amount_target_cols=amt_cols,
+            formula_cols=f_cols,
+        )
 
     wb = openpyxl.load_workbook(target)
     try:

@@ -192,3 +192,39 @@ def test_audit_chain_tamper_detection_and_k21_text_neutralization(tmp_path: Path
         conn.execute("UPDATE audit_events SET payload_json = ? WHERE seq = 1", (json.dumps(pj),))
     ok2, errs2, _ = engine.verify_audit_chain()
     assert not ok2 and errs2
+
+
+def test_preserve_update_streaming_ooxml_fast_path(tmp_path: Path) -> None:
+    from reconcilia_studio.tx.excel_writer import preserve_and_update_excel
+
+    tgt = tmp_path / "stream_master.xlsx"
+    generate_excel_workbook(
+        tgt,
+        "Ana",
+        ["POLNO", "HASAR", "TUTAR"],
+        [["000100", "2025-01-10", Decimal("150.25")]],
+        preserve_text_cols={1},
+        amount_target_cols=[3],
+    )
+
+    res = preserve_and_update_excel(
+        tgt,
+        "Ana",
+        [1, 2, 3],
+        [["000200", "2025-02-15", Decimal("349.75")]],
+        preserve_text_cols={1},
+        amount_target_cols=[3],
+        streaming_threshold_bytes=0,
+    )
+    assert res.start_row == 3
+    assert res.written_rows == 1
+    assert res.column_sums[3] == Decimal("349.75")
+
+    wb = openpyxl.load_workbook(tgt, data_only=False)
+    ws = wb["Ana"]
+    assert ws.max_row == 3
+    assert ws.cell(row=2, column=1).value == "000100"
+    assert ws.cell(row=3, column=1).value == "000200"
+    assert ws.cell(row=3, column=2).value == "2025-02-15"
+    assert Decimal(str(ws.cell(row=3, column=3).value)) == Decimal("349.75")
+    wb.close()
