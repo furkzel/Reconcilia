@@ -24,6 +24,7 @@ jobs:
         run: |
           python -B -m unittest test_source_checks test_vba_lint -v
           python -B -m unittest verification/legacy_regression/test_karma_model.py verification/contracts/test_contracts_valid.py verification/oracle/test_oracle.py verification/oracle/test_independent_counterexamples.py -v
+          python -B -m unittest verification/test_text_distribution.py -v
       - name: Reconcilia Studio unit, transaction & GUI tests
         env:
           PYTHONPATH: ${{ github.workspace }}/editions/studio/src:${{ github.workspace }}

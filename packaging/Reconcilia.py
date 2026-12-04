@@ -260,6 +260,11 @@ def log_failure(root: Path, error: Exception) -> None:
 
 
 def main() -> int:
+    # Windows uses the system code page for redirected streams by default.
+    # Keep localized setup outcomes readable and prevent encoding errors after install.
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and not stream.isatty():
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     locale_name = (locale.getlocale()[0] or "en").split("_")[0].lower()
     system_lang = {"turkish": "tr", "french": "fr", "english": "en"}.get(locale_name, locale_name)
     parser = argparse.ArgumentParser(description=MESSAGES.get(system_lang, MESSAGES["en"])[0])

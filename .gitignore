@@ -25,6 +25,7 @@ wheelhouse/
 *.zip
 *.aplock
 *.reconcilia.lock
+*.reconcilia-v1.lock
 *.staging.tmp
 *.bak.xlsx
 *.db

@@ -1,6 +1,9 @@
 """Regression tests for the text bootstrap's package intake."""
 import importlib.util
 import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -67,3 +70,17 @@ class TextDistributionTests(unittest.TestCase):
         self.write_manifest()
         with self.assertRaisesRegex(bootstrap.SetupError, "Invalid text file"):
             bootstrap.package(self.root)
+
+    def test_redirected_turkish_error_is_utf8(self):
+        runner = self.root / "Reconcilia.txt"
+        runner.write_bytes(Path(bootstrap.__file__).read_bytes())
+        self.entries[0]["sha256"] = bootstrap.file_digest(runner)
+        self.write_manifest()
+        result = subprocess.run(
+            [sys.executable, "-B", str(runner), "--lang", "tr", "--check", "--install-dir",
+             str(self.root / "missing-install")],
+            env={**os.environ, "PYTHONIOENCODING": "cp1252"},
+            capture_output=True, check=False,
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Kurulum veya başlatma engellendi.", result.stderr.decode("utf-8"))
