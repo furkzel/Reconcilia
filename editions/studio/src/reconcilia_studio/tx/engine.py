@@ -1015,7 +1015,8 @@ class ReconciliaTxEngine:
                     f"Committed {export_res.written_rows} rows ({rec_meta['written_range']})",
                     transaction_id=transaction_id,
                     control_statuses=critical_post,
-                    metrics={"written_rows": export_res.written_rows, "written_sha256": post_file_hash,
+                    metrics={"written_rows": export_res.written_rows,
+                             "written_sha256": export_res.written_content_hash, "persisted_sha256": post_file_hash,
                              "reconciliation": reconciliation},
                     connection=conn,
                 )

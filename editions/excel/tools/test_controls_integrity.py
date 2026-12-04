@@ -132,6 +132,16 @@ def main() -> int:
                 else:
                     assert st == "NOT_RUN", f"Fresh {code} must be NOT_RUN, got {cat_fresh[code]}"
 
+            # The stored audit text must match the text hashed by OlayYaz.
+            # Profile and set messages can start with a literal apostrophe.
+            rpr = wb.Worksheets("Rapor")
+            for description, decision in (("'Test profili' kaydedildi", "=1+1"), ("0000123", "'Onay'")):
+                row = s.run(wb, "OlayYaz", "AUDIT_TEST", 1, 0, 0, description, decision)
+                assert row >= 2
+                assert rpr.Cells(row, 7).Value2 == description
+                assert rpr.Cells(row, 8).Value2 == decision
+                assert not rpr.Range(rpr.Cells(row, 7), rpr.Cells(row, 8)).HasFormula
+
             # Configure valid source + target (without mapping PB or extended dates first)
             wb_src, ws_s, wb_mst, ws_m = _make_workbooks(s.xl, work)
             pnl = wb.Worksheets("Panel")

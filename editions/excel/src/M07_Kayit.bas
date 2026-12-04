@@ -1350,8 +1350,10 @@ Public Function OlayYaz(ByVal olay As String, ByVal panelNo As Long, _
     If panelNo > 0 Then rpr.Cells(yaz, R_PANEL).Value = panelNo
     If parti > 0 Then rpr.Cells(yaz, R_PARTI).Value = parti
     If aktarim > 0 Then rpr.Cells(yaz, R_AKTARIM).Value = aktarim
-    rpr.Cells(yaz, R_ACIKLAMA).Value = HucreMetni(Left$(aciklama, 30000))
-    rpr.Cells(yaz, R_KARAR).Value = HucreMetni(Left$(karar, 30000))
+    ' Excel consumes the first apostrophe as the text prefix. Always supply
+    ' this prefix so the stored text matches the text hashed above.
+    If aciklama <> "" Then rpr.Cells(yaz, R_ACIKLAMA).Value2 = "'" & Left$(aciklama, 30000)
+    If karar <> "" Then rpr.Cells(yaz, R_KARAR).Value2 = "'" & Left$(karar, 30000)
     If kaynakDosya <> "" Then rpr.Cells(yaz, R_KAYNAK_DOSYA).Value = HucreMetni(kaynakDosya)
     If kaynakSayfa <> "" Then rpr.Cells(yaz, R_KAYNAK_SAYFA).Value = "'" & kaynakSayfa
     If hedefDosya <> "" Then rpr.Cells(yaz, R_HEDEF_DOSYA).Value = HucreMetni(hedefDosya)

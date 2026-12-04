@@ -699,15 +699,13 @@ Public Sub ButonlariKur(ByVal pnl As Worksheet)
 
     ' --- Satir 3: BIRINCIL (4 adim) | IKINCIL | TEHLIKELI ---
     y = pnl.Rows(3).Top + (pnl.Rows(3).Height - SERIT_IKINCIL_YUKSEKLIK) / 2
-    dugme = (sag - SERIT_SOL - 6 * aralik) / 7
+    dugme = (sag - SERIT_SOL - 5 * aralik) / 6
     makrolar = Array("Yenile", "OtomatikEslestir", "OnKontrol", "Aktar")
     For i = 0 To UBound(makrolar)
         x = SERIT_SOL + i * (dugme + aralik)
         ButonEkle pnl, CStr(makrolar(i)), AdimAdi(i + 1), x, y, dugme, SERIT_IKINCIL_YUKSEKLIK, STIL_ADIM
     Next i
     x = SERIT_SOL + 4 * (dugme + aralik)
-    ButonEkle pnl, "KontrollerAc", ExcelMetni("Kontroller", "Controls", "Contr#oles"), x, y, dugme, SERIT_IKINCIL_YUKSEKLIK, STIL_IKINCIL
-    x = x + dugme + aralik
     ButonEkle pnl, "DigerMenu", ExcelMetni("Di#ger", "More", "Plus") & " " & ChrW(9662), x, y, dugme, SERIT_IKINCIL_YUKSEKLIK, STIL_IKINCIL
     menuX = x + dugme - SERIT_MENU_GENISLIK
     x = x + dugme + aralik
@@ -728,9 +726,10 @@ Public Sub ButonlariKur(ByVal pnl As Worksheet)
     ButonEkle pnl, "Yardim", ExcelMetni("Yard#im", "Help", "Aide"), x + 96 + aralik, y, 70, SERIT_IKINCIL_YUKSEKLIK, STIL_IKINCIL
 
     ' --- UCUNCUL: "Diger" menusu (gizli; DigerMenu acar/kapatir) ---
-    makrolar = Array("PanelOnceki", "PanelSonraki", "YeniPanelEkle", "PanelKaldir", "SetSil", _
+    makrolar = Array("KontrollerAc", "PanelOnceki", "PanelSonraki", "YeniPanelEkle", "PanelKaldir", "SetSil", _
                      "OneriOnayla", "ProfilKaydet", "AktarSecili", "TutarMutabakatiSon", "AnalizAc", "DenetimOzeti", "AyarlarAc", "Tani")
-    adlar = Array(ExcelMetni("#Onceki panel", "Previous panel", "Panneau pr#ec#edent"), _
+    adlar = Array(ExcelMetni("Kontroller", "Controls", "Contr#oles"), _
+                  ExcelMetni("#Onceki panel", "Previous panel", "Panneau pr#ec#edent"), _
                   ExcelMetni("Sonraki panel", "Next panel", "Panneau suivant"), _
                   ExcelMetni("+ Panel ekle", "+ Add panel", "+ Ajouter un panneau"), _
                   ExcelMetni("Panel kald#ir", "Remove panel", "Retirer un panneau"), _
