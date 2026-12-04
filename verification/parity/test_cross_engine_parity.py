@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import shutil
 import subprocess
 import sys
 import uuid
@@ -22,10 +23,10 @@ from verification.oracle import analytics as or_an
 from verification.oracle import canonical as or_can
 from verification.oracle import controls as or_ctl
 from verification.oracle import filters as or_flt
+from verification.parity.native_inputs import REPO_ROOT, candidate_workbook, excel_python
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-EXCEL_PYTHON = REPO_ROOT / ".local" / ".venv-excel" / "Scripts" / "python.exe"
-XLSM_PATH = REPO_ROOT / ".local" / "build" / "Reconcilia_Excel_v2.0.xlsm"
+EXCEL_PYTHON = excel_python()
+XLSM_PATH = candidate_workbook() or REPO_ROOT / ".local" / "build" / "Reconcilia_Excel_v2.0.xlsm"
 
 _EXCEL_PROBE_CODE = r'''
 import json, sys
@@ -142,14 +143,16 @@ def test_oracle_vs_studio_filters_controls_analytics_and_transfer(tmp_path: Path
 
 
 @pytest.mark.skipif(not (EXCEL_PYTHON.is_file() and XLSM_PATH.is_file()), reason="Native Excel COM environment not present")
-def test_three_way_oracle_studio_excel_parity() -> None:
+def test_three_way_oracle_studio_excel_parity(tmp_path: Path) -> None:
     vectors = json.loads((REPO_ROOT / "contracts" / "vectors" / "canonical_hash_vectors.json").read_text(encoding="utf-8"))
     numbers = ["1.5", "1,5", "1,234.56", "1.234", "1,234", "1.200 TL"]
     triggers = ["\t=CMD|calc", "\u00a0=HYPERLINK(\"https://x\")", "NORMAL"]
     dangers = ["=RC[-3]*2", "='C:\\[Book.xlsx]Sheet1'!A1", '=WEBSERVICE("https://x")']
 
+    workbook = tmp_path / "Reconcilia_Parity_Test.xlsm"
+    shutil.copy2(XLSM_PATH, workbook)
     req = {
-        "xlsm": str(XLSM_PATH.resolve()),
+        "xlsm": str(workbook.resolve()),
         "cell_vectors": vectors["cell_vectors"],
         "cjson_vectors": vectors["cjson_vectors"],
         "numbers": numbers,

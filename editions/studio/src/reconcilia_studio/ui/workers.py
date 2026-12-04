@@ -10,7 +10,7 @@ class FunctionWorker(QThread):
     """Execute a pure Python callable off the GUI thread and emit result/error."""
 
     finished_ok = Signal(object)
-    failed = Signal(str)
+    failed = Signal(object)
 
     def __init__(self, fn: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
         super().__init__()
@@ -26,4 +26,4 @@ class FunctionWorker(QThread):
             if not self.isInterruptionRequested():
                 self.finished_ok.emit(result)
         except Exception as exc:
-            self.failed.emit(str(exc))
+            self.failed.emit(exc)

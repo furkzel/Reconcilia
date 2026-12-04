@@ -42,7 +42,7 @@ class MatrixTableModel(QAbstractTableModel):
     def data(self, index: QModelIndex, role: int = Qt.ItemDataRole.DisplayRole) -> Any:
         if not index.isValid():
             return None
-        if role == Qt.ItemDataRole.DisplayRole:
+        if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
             r, c = index.row(), index.column()
             if 0 <= r < len(self._rows):
                 row = self._rows[r]

@@ -151,7 +151,7 @@ def test_k17_ooxml_xxe_and_macro_gate_and_lock_contention(tmp_path: Path) -> Non
     assert "vba_macros" in rep.unsupported_features
     assert any("xxe" in b for b in rep.security_blocks)
 
-    # 2. Exclusive lock contention + stale lock takeover
+    # 2. Exclusive OS handle contention and fail-closed legacy lock handling
     tgt = tmp_path / "locked.xlsx"
     tgt.write_bytes(b"placeholder")
     engine = ReconciliaTxEngine(tmp_path / ".reconcilia")
@@ -160,9 +160,13 @@ def test_k17_ooxml_xxe_and_macro_gate_and_lock_contention(tmp_path: Path) -> Non
         engine.acquire_lock(tgt, ttl_minutes=60)
     engine.release_lock(lp, tok)
 
-    # Write expired lock -> next acquire takes over cleanly
+    # Timestamp alone cannot authorize an old lock takeover.
     stale_lp = tgt.with_name(f".{tgt.name}.reconcilia.lock")
     stale_lp.write_text(json.dumps({"lock_token": "old", "expires_at_utc": "2020-01-01T00:00:00Z"}), encoding="utf-8")
+    with pytest.raises(TargetLockError, match="legacy lock"):
+        engine.acquire_lock(tgt, ttl_minutes=60)
+    assert stale_lp.is_file()
+    stale_lp.unlink()
     lp2, tok2 = engine.acquire_lock(tgt, ttl_minutes=60)
     engine.release_lock(lp2, tok2)
 

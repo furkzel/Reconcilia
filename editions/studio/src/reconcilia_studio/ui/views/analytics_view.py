@@ -30,6 +30,7 @@ class AnalyticsView(QWidget):
         self.on_run_analysis = on_run_analysis
         self.model = MatrixTableModel()
         self._last_payload: dict[str, Any] = {}
+        self.lang = "tr"
 
         root = QVBoxLayout(self)
         root.setSpacing(8)
@@ -39,18 +40,9 @@ class AnalyticsView(QWidget):
         bar1.setSpacing(8)
         self.cmb_tpl = QComboBox()
         self.cmb_tpl.setMinimumWidth(215)
-        for tid, label in [
-            ("A1", "A1 - Data Profile"),
-            ("A2", "A2 - MoM & Z-Score"),
-            ("A3", "A3 - Breakdown x Company"),
-            ("A4", "A4 - Chain-Ladder Triangle"),
-            ("A5", "A5 - Reporting Delay"),
-            ("A6", "A6 - Top-N Large Losses"),
-            ("A7", "A7 - Transfer Impact"),
-            ("A8", "A8 - Control Trend"),
-            ("A9", "A9 - Frequency / Severity"),
-        ]:
-            self.cmb_tpl.addItem(label, tid)
+        for index in range(1, 10):
+            tid = f"A{index}"
+            self.cmb_tpl.addItem(tid, tid)
 
         self.btn_run = QPushButton()
         self.btn_run.setObjectName("PrimaryButton")
@@ -154,15 +146,20 @@ class AnalyticsView(QWidget):
         cmb.setCurrentText(headers[0])
 
     def retranslate_ui(self, lang: str) -> None:
-        is_tr = not str(lang).lower().startswith("en")
+        self.lang = lang
         self.btn_run.setText(t("btn_analyze", lang))
         self.btn_export_csv.setText(t("btn_export_csv", lang))
         self.btn_export_json.setText(t("btn_export_json", lang))
-        self.lbl_date.setText("Tarih:" if is_tr else "Date:")
-        self.lbl_amount.setText("Tutar:" if is_tr else "Amount:")
-        self.lbl_dev.setText("Gelişim:" if is_tr else "Dev:")
-        self.lbl_key.setText("Anahtar:" if is_tr else "Key:")
+        self.lbl_date.setText(t("analytics_date", lang))
+        self.lbl_amount.setText(t("analytics_amount", lang))
+        self.lbl_dev.setText(t("analytics_dev", lang))
+        self.lbl_key.setText(t("analytics_key", lang))
+        for index in range(self.cmb_tpl.count()):
+            tid = self.cmb_tpl.itemData(index)
+            self.cmb_tpl.setItemText(index, f"{tid} · {t(tid, lang)}")
         self.chart_widget.set_language(lang)
+        if self._last_payload:
+            self.set_result(self._last_payload)
 
     def set_result(self, payload: dict[str, Any]) -> None:
         self._last_payload = dict(payload)
@@ -178,22 +175,22 @@ class AnalyticsView(QWidget):
         self.model.set_data(cols, rows[:200])
         self.tbl_out.resizeColumnsToContents()
         self.lbl_meta.setText(
-            f"{payload.get('template_id')} | Granularity={payload.get('granularity')} | "
-            f"Summary={json.dumps(payload.get('summary_metrics', {}), ensure_ascii=False)}"
+            f"{tid} · {t('granularity', self.lang)}: {payload.get('granularity')} · "
+            f"{t('summary', self.lang)}: {json.dumps(payload.get('summary_metrics', {}), ensure_ascii=False)}"
         )
         self.chart_widget.apply_analytics_result(payload)
 
     def _export_json(self) -> None:
         if not self._last_payload:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export Analytics JSON", f"{self._last_payload.get('template_id', 'analytics')}.json", "JSON (*.json)")
+        path, _ = QFileDialog.getSaveFileName(self, t("btn_export_json", self.lang), f"{self._last_payload.get('template_id', 'analytics')}.json", "JSON (*.json)")
         if path:
             Path(path).write_text(json.dumps(self._last_payload, ensure_ascii=False, indent=2, default=str), encoding="utf-8")
 
     def _export_csv(self) -> None:
         if not self._last_payload:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Export Analytics CSV", f"{self._last_payload.get('template_id', 'analytics')}.csv", "CSV (*.csv)")
+        path, _ = QFileDialog.getSaveFileName(self, t("btn_export_csv", self.lang), f"{self._last_payload.get('template_id', 'analytics')}.csv", "CSV (*.csv)")
         if not path:
             return
         cols = [c["name"] for c in self._last_payload.get("columns", [])]

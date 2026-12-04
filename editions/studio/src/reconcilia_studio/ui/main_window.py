@@ -7,8 +7,11 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
+    QDialogButtonBox,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -17,15 +20,18 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QProgressBar,
     QPushButton,
+    QPlainTextEdit,
     QStackedWidget,
     QStatusBar,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from ..core import analytics as an_mod
+from ..core.canonical import normalize
 from ..core.profiles import ProfileStore, build_mapping_plan, make_company_profile, suggest_column_mappings
-from ..core.readers import df_to_headers_rows, read_dataset_df
+from ..core.readers import df_to_headers_rows, list_sheets, read_dataset_df, read_dataset_headers
 from ..core.sets import SetConflictError, SetValidationError, TransferSetManager, check_set_compatibility, make_transfer_set
 from ..i18n import normalize_lang, t
 from ..tx.engine import ReconciliaTxEngine
@@ -49,25 +55,30 @@ from .workers import FunctionWorker
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, workspace: str | Path = ".reconcilia", lang: str = "tr", theme: str = "light") -> None:
+    def __init__(self, workspace: str | Path = ".reconcilia", lang: str | None = None, theme: str = "light") -> None:
         super().__init__()
-        self.lang = normalize_lang(lang)
         self.theme = "dark" if str(theme).lower() == "dark" else "light"
         self.workspace = Path(workspace)
         self.engine = ReconciliaTxEngine(self.workspace)
+        self._preferences = QSettings(str(self.workspace.resolve() / "studio-ui.ini"), QSettings.Format.IniFormat)
+        self.lang = normalize_lang(lang or self._preferences.value("language", "tr", type=str))
         self.profiles = ProfileStore(self.workspace / "profiles.sqlite3")
         self.sets = TransferSetManager(self.profiles)
         self._workers: list[FunctionWorker] = []
         self._cancel_event: threading.Event | None = None
+        self._discard_cancelled_result = True
         self._busy = False
         self._last_preflight: dict[str, Any] | None = None
+        self._set_panel: dict[str, Any] | None = None
 
         self.state: dict[str, Any] = {
             "workspace": str(self.workspace),
             "lang": self.lang,
+            "shared_sets_folder": self._preferences.value("shared_sets_folder", "", type=str),
             "theme": self.theme,
             "active_set_name": None,
             "active_set_version": None,
+            "active_set_panel": None,
             "source_path": "",
             "source_sheet": None,
             "target_path": "",
@@ -93,8 +104,10 @@ class MainWindow(QMainWindow):
         self.lbl_title.setObjectName("BannerTitle")
         self.lbl_active_set = QLabel()
         self.lbl_active_set.setObjectName("ActiveSetPill")
-        self.lbl_badge = QLabel("OFFLINE • DECIMAL • K01–K30")
-        self.lbl_badge.setObjectName("OfflineBadge")
+        self.lbl_active_set.setMaximumWidth(310)
+        self.lbl_active_set.setTextFormat(Qt.TextFormat.PlainText)
+        self.btn_help = QPushButton()
+        self.btn_help.clicked.connect(self.show_help)
         self.prg_busy = QProgressBar()
         self.prg_busy.setRange(0, 0)
         self.prg_busy.setFixedWidth(110)
@@ -106,7 +119,7 @@ class MainWindow(QMainWindow):
         hdr.addWidget(self.lbl_active_set)
         hdr.addWidget(self.prg_busy)
         hdr.addWidget(self.btn_cancel)
-        hdr.addWidget(self.lbl_badge)
+        hdr.addWidget(self.btn_help)
         outer.addLayout(hdr)
 
         # Body: 5+1 NavRail + Stacked primary pages
@@ -125,9 +138,9 @@ class MainWindow(QMainWindow):
         self.view_mapping = MappingView(self.state, self.run_automap, self.save_profile, self.load_profile)
         self.view_filters = FiltersView(self.state)
         self.view_preflight = PreflightView(self.state, self.start_preflight)
-        self.view_transfer = TransferView(self.state, self.start_transfer)
+        self.view_transfer = TransferView(self.state, self.confirm_transfer)
         self.view_audit = AuditView(self.refresh_audit, self.verify_audit)
-        self.view_recovery = RecoveryView(self.refresh_transactions, self.start_rollback)
+        self.view_recovery = RecoveryView(self.refresh_transactions, self.confirm_rollback)
 
         # Top-level 5+1 workspaces
         self.view_overview = OverviewView(
@@ -135,6 +148,7 @@ class MainWindow(QMainWindow):
             on_start_transfer=lambda: self.navigate_to("transfer", step=0),
             on_open_sets=lambda: self.navigate_to("sets"),
             on_resume_recovery=lambda: self.navigate_to("history"),
+            on_undo_last=self.confirm_rollback,
         )
         self.view_transfer_ws = TransferWorkspaceView(
             self.view_sources,
@@ -142,6 +156,7 @@ class MainWindow(QMainWindow):
             self.view_filters,
             self.view_preflight,
             self.view_transfer,
+            self.confirm_rollback,
         )
         self.view_analytics = AnalyticsView(self.start_analytics)
         self.view_history = HistoryView(self.view_audit, self.view_recovery)
@@ -162,7 +177,7 @@ class MainWindow(QMainWindow):
                 "delete": self.delete_set,
             },
         )
-        self.view_settings = SettingsView(self.state, self.set_language, self.set_theme)
+        self.view_settings = SettingsView(self.state, self.set_language, self.set_theme, self.set_shared_sets_folder)
 
         self._views = [
             self.view_overview,
@@ -177,6 +192,10 @@ class MainWindow(QMainWindow):
 
         # Invalidate prior preflight approval when inputs change
         self.view_sources.ed_source.textChanged.connect(self._on_inputs_mutated)
+        self.view_sources.ed_source.textChanged.connect(self._clear_source_inspection)
+        self.view_sources.cmb_src_sheet.currentIndexChanged.connect(self._on_inputs_mutated)
+        self.view_sources.cmb_src_sheet.currentIndexChanged.connect(self._clear_source_inspection)
+        self.view_sources.cmb_src_sheet.activated.connect(self._set_source_sheet_preference)
         self.view_sources.ed_target.textChanged.connect(self._on_inputs_mutated)
         self.view_sources.ed_tgt_sheet.textChanged.connect(self._on_inputs_mutated)
         self.view_sources.cmb_mode.currentIndexChanged.connect(self._on_inputs_mutated)
@@ -184,8 +203,14 @@ class MainWindow(QMainWindow):
         self.view_filters.ed_filter_expr.textChanged.connect(self._on_inputs_mutated)
         self.view_filters.ed_tol.textChanged.connect(self._on_inputs_mutated)
         self.view_filters.ed_period.textChanged.connect(self._on_inputs_mutated)
+        self.view_filters.ed_valuation.textChanged.connect(self._on_inputs_mutated)
+        self.view_filters.ed_horizon.textChanged.connect(self._on_inputs_mutated)
+        self.view_filters.cmb_kind.currentIndexChanged.connect(self._on_inputs_mutated)
+        self.view_filters.cmb_sem.currentIndexChanged.connect(self._on_inputs_mutated)
+        self.view_filters.ed_amount.textChanged.connect(self._on_inputs_mutated)
+        self.view_filters.cmb_currency.currentIndexChanged.connect(self._on_inputs_mutated)
 
-        self.nav_rail.currentRowChanged.connect(self.stack.setCurrentIndex)
+        self.nav_rail.currentRowChanged.connect(self._change_workspace)
         self.setStatusBar(QStatusBar())
         self.set_theme(self.theme)
         self.retranslate_ui()
@@ -208,12 +233,49 @@ class MainWindow(QMainWindow):
         if section == "transfer" and step is not None:
             self.view_transfer_ws.set_step(step)
 
+    def _change_workspace(self, index: int) -> None:
+        self.stack.setCurrentIndex(index)
+        if index == 0:
+            self._refresh_overview()
+
+    def closeEvent(self, event: Any) -> None:  # noqa: N802
+        if self._busy:
+            if self._cancel_event is not None:
+                self.cancel_active_operation()
+                self.statusBar().showMessage(t("close_running", self.lang))
+            event.ignore()
+            return
+        super().closeEvent(event)
+
     def _on_inputs_mutated(self, *_args: Any) -> None:
+        self._sync_sources_state()
         self._invalidate_preflight()
 
+    def _clear_source_inspection(self) -> None:
+        self.state["source_headers"] = []
+        self.state["target_headers"] = []
+        self.view_sources.clear_inspection()
+        if self._set_panel is None:
+            self.state["mappings"] = []
+            self.view_mapping.refresh_mappings([])
+
+    def _set_source_sheet_preference(self, _index: int) -> None:
+        self.view_sources.preferred_source_sheet = self.view_sources.cmb_src_sheet.currentText()
+
     def _invalidate_preflight(self) -> None:
+        had_preflight = self._last_preflight is not None
         self.state["last_tx_id"] = None
         self._last_preflight = None
+        self.view_preflight.clear_preflight()
+        self.view_transfer_ws.update_preflight_badges(None)
+        self._update_approval_button()
+        if had_preflight:
+            self._refresh_overview()
+
+    def _update_approval_button(self) -> None:
+        preflight = self._last_preflight or {}
+        self.view_transfer.btn_transfer.setEnabled(not self._busy and bool(preflight.get("manifest")))
+        self.view_transfer.setVisible(bool(preflight.get("manifest")) or not self.view_transfer_ws.receipt_transaction)
 
     def set_theme(self, theme: str) -> None:
         self.theme = "dark" if str(theme).lower() == "dark" else "light"
@@ -229,33 +291,35 @@ class MainWindow(QMainWindow):
     def _set_busy(self, busy: bool, message: str = "") -> None:
         self._busy = busy
         self.prg_busy.setVisible(busy)
-        self.btn_cancel.setEnabled(busy)
-        for btn in (
-            self.view_sources.btn_inspect,
-            self.view_preflight.btn_preflight,
-            self.view_transfer.btn_transfer,
-            self.view_recovery.btn_rollback,
-            self.view_analytics.btn_run,
-        ):
-            btn.setEnabled(not busy)
+        self.btn_cancel.setEnabled(busy and self._cancel_event is not None)
+        self.stack.setEnabled(not busy)
+        self._update_approval_button()
         if message:
             self.statusBar().showMessage(message)
-        elif not busy:
+        elif not busy and self.statusBar().currentMessage() in (
+            t("working", self.lang), t("cancelling", self.lang), t("close_running", self.lang),
+        ):
             self.statusBar().showMessage(t("lbl_status_ready", self.lang))
 
     def cancel_active_operation(self) -> None:
-        if self._cancel_event is not None:
-            self._cancel_event.set()
-        for w in list(self._workers):
-            w.requestInterruption()
-        self.statusBar().showMessage("İptal isteniyor..." if self.lang == "tr" else "Cancelling...")
+        if self._cancel_event is None:
+            return
+        self._cancel_event.set()
+        if self._discard_cancelled_result:
+            for worker in list(self._workers):
+                worker.requestInterruption()
+        self.statusBar().showMessage(t("cancelling", self.lang))
 
-    def _run_async(self, fn: Any, on_ok: Any, *args: Any, pass_cancel_event: bool = False, **kwargs: Any) -> None:
+    def _run_async(
+        self, fn: Any, on_ok: Any, *args: Any, pass_cancel_event: bool = False,
+        cancellable: bool = True, on_error: Any = None, **kwargs: Any,
+    ) -> None:
         if self._busy:
             return
         cancel_ev = threading.Event()
-        self._cancel_event = cancel_ev
-        self._set_busy(True, "Çalışıyor..." if self.lang == "tr" else "Working...")
+        self._cancel_event = cancel_ev if cancellable else None
+        self._discard_cancelled_result = not pass_cancel_event
+        self._set_busy(True, t("working", self.lang))
         if pass_cancel_event:
             kwargs["cancel_event"] = cancel_ev
         w = FunctionWorker(fn, *args, **kwargs)
@@ -271,10 +335,15 @@ class MainWindow(QMainWindow):
         def _on_ok(payload: Any) -> None:
             on_ok(payload)
 
-        def _on_err(err: str) -> None:
-            self.statusBar().showMessage(err)
-            if self.isVisible():
-                QMessageBox.warning(self, "Reconcilia Studio", err)
+        def _on_err(error: Exception) -> None:
+            if on_error is not None:
+                on_error()
+            if isinstance(error, SetValidationError):
+                self._show_operation_error(str(error), "localized")
+            else:
+                self._show_operation_error(str(error))
+            self.refresh_audit()
+            self.refresh_transactions()
 
         w.finished_ok.connect(_on_ok)
         w.failed.connect(_on_err)
@@ -284,11 +353,34 @@ class MainWindow(QMainWindow):
     def set_language(self, lang: str) -> None:
         self.lang = normalize_lang(lang)
         self.state["lang"] = self.lang
+        self._preferences.setValue("language", self.lang)
         self.retranslate_ui()
+
+    def set_shared_sets_folder(self, folder: str) -> None:
+        self.state["shared_sets_folder"] = folder
+        self._preferences.setValue("shared_sets_folder", folder)
+
+    def show_help(self) -> None:
+        dialog = QDialog(self)
+        dialog.setWindowTitle(t("help", self.lang))
+        dialog.resize(660, 440)
+        root = QVBoxLayout(dialog)
+        tabs = QTabWidget()
+        for title, body in (("quick_start", "help_daily"), ("operator_help", "help_ops")):
+            content = QPlainTextEdit()
+            content.setReadOnly(True)
+            content.setPlainText(t(body, self.lang))
+            tabs.addTab(content, t(title, self.lang).replace("&", "&&"))
+        root.addWidget(tabs)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.button(QDialogButtonBox.StandardButton.Close).setText(t("close", self.lang))
+        buttons.rejected.connect(dialog.reject)
+        root.addWidget(buttons)
+        dialog.exec()
 
     def retranslate_ui(self) -> None:
         self.setWindowTitle(t("app_title", self.lang))
-        self.lbl_title.setText(t("app_title", self.lang))
+        self.lbl_title.setText(t("app_name", self.lang))
         nav_keys = [
             "nav_overview",
             "nav_transfer_ws",
@@ -323,22 +415,31 @@ class MainWindow(QMainWindow):
             v.retranslate_ui(self.lang)
 
         self._update_active_set_pill()
-        self.btn_cancel.setText("İptal" if self.lang == "tr" else "Cancel")
+        self.btn_cancel.setText(t("cancel", self.lang))
+        self.btn_help.setText(t("help", self.lang))
         self.statusBar().showMessage(t("lbl_status_ready", self.lang))
+        self.refresh_sets()
         self._refresh_overview()
 
     def _update_active_set_pill(self) -> None:
         name = self.state.get("active_set_name")
         ver = self.state.get("active_set_version")
         if name:
-            prefix = "Aktif Set" if self.lang == "tr" else "Active Set"
-            self.lbl_active_set.setText(f"{prefix}: {name} (v{ver or 1})")
+            label = f'{t("active_set", self.lang)}: {name} (v{ver or 1})'
+            panel_index = self.state.get("active_set_panel")
+            if panel_index is not None:
+                label += f' · {t("set_panel", self.lang)} {panel_index}'
         else:
-            self.lbl_active_set.setText(t("lbl_active_set_none", self.lang))
+            label = t("lbl_active_set_none", self.lang)
+        self.lbl_active_set.ensurePolished()
+        self.lbl_active_set.setText(self.lbl_active_set.fontMetrics().elidedText(label, Qt.TextElideMode.ElideRight, 275))
+        self.lbl_active_set.setToolTip(label)
 
     def _refresh_overview(self) -> None:
         txs = self.engine.list_transactions()
-        unresolved = sum(1 for tx in txs if tx.get("state") in ("COMMIT_PREPARED", "ROLLBACK_STARTED", "RECOVERY_REQUIRED"))
+        unresolved = sum(1 for tx in txs if tx.get("state") in (
+            "UNCERTAIN_REQUIRES_RECOVERY", "STAGING_WRITTEN", "COMMITTING", "POST_WRITE_VERIFYING", "ROLLBACK_IN_PROGRESS",
+        ))
         active_name = self.state.get("active_set_name")
         active_set = self.sets.get_set(active_name) if active_name else None
         self.view_overview.refresh_dashboard(
@@ -367,21 +468,26 @@ class MainWindow(QMainWindow):
             for m in mappings_in
             if (m.get("source_header_normalized") or m.get("source_header")) and (m.get("target_header_normalized") or m.get("target_header"))
         ]
+        roles = dict((self._set_panel or {}).get("control_roles", {}))
+        if cfg["amount_column"]:
+            roles["amount_cols"] = [cfg["amount_column"]]
+        currency_policy = {
+            **(self._set_panel or {}).get("currency_policy", {}),
+            "default_currency": cfg["default_currency"],
+        }
         return {
             "panel_index": 1,
             "profile_name": self.state.get("active_set_name") or "Panel1",
             "write_mode": "patch_existing_range" if self.state.get("studio_mode") == "preserve_update" else "append_sheet_bottom",
             "target_sheet": self.state.get("target_sheet") or "Ana",
             "source_sheet": self.state.get("source_sheet"),
-            "optional_paths_metadata": {
-                "source_name": Path(str(self.state.get("source_path") or "")).name if self.state.get("source_path") else None,
-                "target_name": Path(str(self.state.get("target_path") or "")).name if self.state.get("target_path") else None,
-            },
             "column_mappings": col_maps,
             "constants": [{"target_header": "__K7_TOLERANS__", "value": str(cfg.get("tolerance", "0.01"))}],
             "filters": cfg.get("filters") or [],
             "period_semantics": cfg.get("period_semantics") or {},
             "policy_overrides": {"K7_TOLERANS": str(cfg.get("tolerance", "0.01"))},
+            "control_roles": roles,
+            "currency_policy": currency_policy,
         }
 
     def refresh_sets(self) -> None:
@@ -400,11 +506,22 @@ class MainWindow(QMainWindow):
             source_headers=self.state.get("source_headers") or None,
             target_headers=self.state.get("target_headers") or None,
         )
-        return {"payload": payload, "compatibility": compat}
+        return {
+            "payload": payload,
+            "compatibility": compat,
+            "activation_issue": self._set_activation_issue(payload),
+            "panel_issues": {
+                panel["panel_index"]: self._set_activation_issue(payload, panel["panel_index"]) for panel in payload["panels"]
+            },
+        }
 
     def save_current_set(self, name: str, description: str = "") -> dict[str, Any]:
         panel = self._build_panel_payload_from_state()
         existing = self.sets.get_set(name)
+        if not panel["column_mappings"]:
+            raise SetValidationError(t("set_no_mappings", self.lang))
+        if existing and self._set_activation_issue(existing):
+            raise SetConflictError(t("set_conflict", self.lang))
         ver = (int(existing.get("version", 1)) + 1) if existing else 1
         payload = make_transfer_set(
             name,
@@ -416,63 +533,89 @@ class MainWindow(QMainWindow):
             set_id=existing.get("set_id") if existing else None,
         )
         saved = self.sets.save_set(payload, overwrite=True, bump_version=False)
+        self._set_panel = saved["panels"][0]
+        self._invalidate_preflight()
         self.state["active_set_name"] = saved["set_name"]
         self.state["active_set_version"] = saved["version"]
+        self.state["active_set_panel"] = None
         self._update_active_set_pill()
         self.refresh_sets()
         self._refresh_overview()
         return saved
 
-    def activate_set(self, name: str) -> dict[str, Any] | None:
+    @staticmethod
+    def _set_activation_issue(payload: dict[str, Any], panel_index: int | None = None) -> str | None:
+        if len(payload["panels"]) != 1 and panel_index is None:
+            return "set_multi"
+        panel = next((panel for panel in payload["panels"] if panel["panel_index"] == panel_index), None)
+        if panel_index is None:
+            panel = payload["panels"][0]
+        if panel is None:
+            return "set_unsupported"
+        if (
+            payload.get("unsupported_rules") or panel.get("write_mode") == "gap_insert"
+            or (payload["source_edition"] == "excel" and panel.get("write_mode") == "patch_existing_range")
+            or any(
+                m["transfer_mode"] != "value" or m.get("filter_expression")
+                or not m["source_header"] or not m["target_header"]
+                for m in panel["column_mappings"]
+            )
+            or any(c.get("target_header") != "__K7_TOLERANS__" for c in panel.get("constants", []))
+            or set(panel.get("policy_overrides", {})) - {"K7_TOLERANS"}
+        ):
+            return "set_unsupported"
+        if not panel["column_mappings"]:
+            return "set_no_mappings"
+        return None
+
+    def activate_set(self, name: str, panel_index: int | None = None) -> dict[str, Any] | None:
         payload = self.sets.get_set(name)
         if not payload:
             return None
+        issue = self._set_activation_issue(payload, panel_index)
+        if issue:
+            self.statusBar().showMessage(t(issue, self.lang))
+            return None
         self._invalidate_preflight()
-        panel = (payload.get("panels") or [{}])[0]
-
-        src_hdrs = self.state.get("source_headers", [])
-        tgt_hdrs = self.state.get("target_headers", []) or list(src_hdrs)
-        src_lookup = {h.upper(): i + 1 for i, h in enumerate(src_hdrs)}
-        tgt_lookup = {h.upper(): i + 1 for i, h in enumerate(tgt_hdrs)}
-        restored: list[dict[str, Any]] = []
-        for idx, m in enumerate(panel.get("column_mappings") or [], 1):
-            sh = str(m.get("source_header", "")).strip()
-            th = str(m.get("target_header", "")).strip()
-            if not sh or not th:
-                continue
-            restored.append({
-                "source_col_index": src_lookup.get(sh.upper(), idx),
-                "source_header_normalized": sh,
-                "target_col_index": tgt_lookup.get(th.upper(), idx),
-                "target_header_normalized": th,
-                "transfer_mode": m.get("transfer_mode", "value"),
-                "preserve_text_code": bool(m.get("preserve_text_code", any(k in sh.upper() for k in ("POL", "TC", "VKN", "NO", "KOD", "ID")))),
-                "approval_state": "approved_exact",
-                "confidence_score": 1.0,
-            })
-        if restored:
-            self.state["mappings"] = restored
-        if panel.get("target_sheet"):
-            self.state["target_sheet"] = panel["target_sheet"]
-            self.view_sources.ed_tgt_sheet.setText(str(panel["target_sheet"]))
-        if panel.get("write_mode") == "patch_existing_range":
-            self.state["studio_mode"] = "preserve_update"
-        else:
-            self.state["studio_mode"] = "generate"
-
-        self.view_filters.apply_profile({
-            "filters": panel.get("filters") or [],
-            "constants": panel.get("constants") or [],
-        })
+        panel = next((p for p in payload["panels"] if p["panel_index"] == panel_index), payload["panels"][0])
+        self._set_panel = panel
+        self.state["mappings"] = self._bind_set_mappings(panel)
+        self.view_sources.ed_tgt_sheet.setText(panel.get("target_sheet") or "Ana")
+        mode = "preserve_update" if payload["source_edition"] == "excel" or panel["write_mode"] == "patch_existing_range" else "generate"
+        self.view_sources.cmb_mode.setCurrentIndex(self.view_sources.cmb_mode.findData(mode))
+        self.view_sources.preferred_source_sheet = panel.get("source_sheet")
+        self.view_sources._load_source_sheets()
+        self.view_filters.apply_profile(panel)
         self.view_mapping.refresh_mappings(self.state.get("mappings", []), self.profiles.list_profiles())
         self.sets.mark_used(name)
         self.state["active_set_name"] = payload["set_name"]
         self.state["active_set_version"] = payload.get("version", 1)
+        self.state["active_set_panel"] = panel_index
         self._update_active_set_pill()
         self.refresh_sets()
         self._refresh_overview()
-        self.statusBar().showMessage(f"Activated set {payload['set_name']} (v{payload.get('version', 1)})")
+        self.statusBar().showMessage(t("set_activated", self.lang, name=payload["set_name"], version=payload.get("version", 1)))
         return payload
+
+    @staticmethod
+    def _bind_set_mappings(
+        panel: dict[str, Any], source: dict[str, int] | None = None, target: dict[str, int] | None = None,
+    ) -> list[dict[str, Any]]:
+        rows = []
+        for index, item in enumerate(panel["column_mappings"], 1):
+            src = normalize(item["source_header"])
+            tgt = normalize(item["target_header"])
+            rows.append({
+                "source_col_index": source[src] if source is not None else index,
+                "source_header_normalized": src,
+                "target_col_index": target[tgt] if target is not None else index,
+                "target_header_normalized": tgt,
+                "transfer_mode": "value",
+                "preserve_text_code": item["preserve_text_code"],
+                "approval_state": "approved_exact",
+                "confidence_score": 1.0,
+            })
+        return rows
 
     def import_set_file(self, src_path: Path | str, conflict_mode: str = "error", rename_to: str | None = None) -> dict[str, Any] | None:
         try:
@@ -481,18 +624,22 @@ class MainWindow(QMainWindow):
             if self.isVisible() and conflict_mode == "error":
                 new_name, ok = QInputDialog.getText(
                     self,
-                    "Set Conflict",
-                    f"{exc}\nEnter a new name (leave blank to cancel):",
+                    t("nav_sets", self.lang),
+                    t("set_conflict", self.lang),
                 )
                 if ok and new_name.strip():
-                    saved = self.sets.import_set_file(src_path, conflict_mode="rename", rename_to=new_name.strip())
+                    try:
+                        saved = self.sets.import_set_file(src_path, conflict_mode="rename", rename_to=new_name.strip())
+                    except (SetConflictError, SetValidationError, OSError) as retry_error:
+                        self._show_operation_error(str(retry_error), "set_invalid")
+                        return None
                 else:
                     return None
             else:
                 raise
-        except SetValidationError as exc:
+        except (SetValidationError, ValueError, TypeError, OSError) as exc:
             if self.isVisible():
-                QMessageBox.warning(self, "Invalid Transfer Set", str(exc))
+                self._show_operation_error(str(exc), "set_invalid")
                 return None
             raise
         self.refresh_sets()
@@ -515,6 +662,7 @@ class MainWindow(QMainWindow):
     def rename_set(self, old_name: str, new_name: str) -> dict[str, Any]:
         res = self.sets.rename_set(old_name, new_name)
         if self.state.get("active_set_name") == old_name:
+            self._invalidate_preflight()
             self.state["active_set_name"] = new_name
             self._update_active_set_pill()
         self.refresh_sets()
@@ -526,6 +674,7 @@ class MainWindow(QMainWindow):
             return None
         saved = self.sets.save_set(cur, overwrite=True, bump_version=True)
         if self.state.get("active_set_name") == name:
+            self._invalidate_preflight()
             self.state["active_set_version"] = saved["version"]
             self._update_active_set_pill()
         self.refresh_sets()
@@ -534,15 +683,20 @@ class MainWindow(QMainWindow):
 
     def archive_set(self, name: str, archived: bool = True) -> dict[str, Any]:
         res = self.sets.archive_set(name, archived)
+        if archived and name == self.state.get("active_set_name"):
+            self._clear_active_set()
+            self.state["mappings"] = []
+            self.view_mapping.refresh_mappings([], self.profiles.list_profiles())
         self.refresh_sets()
+        self._refresh_overview()
         return res
 
     def delete_set(self, name: str) -> bool:
         deleted = self.sets.delete_set(name)
         if deleted and self.state.get("active_set_name") == name:
-            self.state["active_set_name"] = None
-            self.state["active_set_version"] = None
-            self._update_active_set_pill()
+            self._clear_active_set()
+            self.state["mappings"] = []
+            self.view_mapping.refresh_mappings([], self.profiles.list_profiles())
         self.refresh_sets()
         self._refresh_overview()
         return deleted
@@ -551,28 +705,19 @@ class MainWindow(QMainWindow):
     # Core Inspect -> Map -> Preflight -> Transfer -> Audit -> Analytics
     # ------------------------------------------------------------------
     def _sync_sources_state(self) -> None:
-        if self.view_sources.ed_source.text().strip():
-            self.state["source_path"] = self.view_sources.ed_source.text().strip()
-        if self.view_sources.cmb_src_sheet.currentText().strip():
-            self.state["source_sheet"] = self.view_sources.cmb_src_sheet.currentText().strip()
-        if self.view_sources.ed_target.text().strip():
-            self.state["target_path"] = self.view_sources.ed_target.text().strip()
-        if self.view_sources.ed_tgt_sheet.text().strip():
-            self.state["target_sheet"] = self.view_sources.ed_tgt_sheet.text().strip()
-        mode_val = self.view_sources.cmb_mode.currentData()
-        if mode_val:
-            self.state["studio_mode"] = mode_val
+        self.state["source_path"] = self.view_sources.ed_source.text().strip()
+        self.state["source_sheet"] = self.view_sources.cmb_src_sheet.currentText().strip() or None
+        self.state["target_path"] = self.view_sources.ed_target.text().strip()
+        self.state["target_sheet"] = self.view_sources.ed_tgt_sheet.text().strip() or "Ana"
+        self.state["studio_mode"] = self.view_sources.cmb_mode.currentData()
 
-    def _current_plan(self) -> dict[str, Any]:
-        cfg = self.view_filters.collect_settings()
-        return build_mapping_plan(
-            source_workbook_id=str(uuid.uuid4()),
-            target_workbook_id=str(uuid.uuid4()),
-            write_mode="patch_existing_range" if self.state["studio_mode"] == "preserve_update" else "append_sheet_bottom",
-            column_mappings=self.state.get("mappings", []),
-            filters=cfg["filters"],
-            period_semantics=cfg["period_semantics"],
-        )
+    def _clear_active_set(self) -> None:
+        self._set_panel = None
+        self.state["active_set_name"] = None
+        self.state["active_set_version"] = None
+        self.state["active_set_panel"] = None
+        self._update_active_set_pill()
+        self._invalidate_preflight()
 
     def _apply_inspect_result(self, res: dict[str, Any]) -> None:
         self._invalidate_preflight()
@@ -588,6 +733,7 @@ class MainWindow(QMainWindow):
         self._sync_sources_state()
         src = self.state.get("source_path")
         if not src:
+            self.statusBar().showMessage(t("missing_source", self.lang))
             return
         self._run_async(
             self.engine.inspect_source,
@@ -605,12 +751,11 @@ class MainWindow(QMainWindow):
         self._apply_inspect_result(res)
 
     def run_automap(self) -> None:
-        self._invalidate_preflight()
+        self._clear_active_set()
         src_hdrs = self.state.get("source_headers", [])
         tgt = self.state.get("target_path")
-        if tgt and Path(tgt).is_file():
-            t_df, _ = read_dataset_df(tgt, self.state.get("target_sheet"))
-            tgt_hdrs = [str(c) for c in t_df.columns]
+        if tgt and Path(tgt).is_file() and self.state["studio_mode"] == "preserve_update":
+            tgt_hdrs = read_dataset_headers(tgt, self.state.get("target_sheet"))
         else:
             tgt_hdrs = list(src_hdrs)
         self.state["target_headers"] = tgt_hdrs
@@ -619,6 +764,7 @@ class MainWindow(QMainWindow):
             m["approval_state"] = "approved_exact"
         self.state["mappings"] = mappings
         self.view_mapping.refresh_mappings(mappings, self.profiles.list_profiles())
+        self.refresh_sets()
         self._refresh_overview()
 
     def save_profile(self, name: str) -> None:
@@ -638,7 +784,7 @@ class MainWindow(QMainWindow):
         prof = self.profiles.load_profile(name)
         if not prof:
             return
-        self._invalidate_preflight()
+        self._clear_active_set()
         src_hdrs = self.state.get("source_headers", [])
         tgt_hdrs = self.state.get("target_headers", []) or list(src_hdrs)
         src_lookup = {h.upper(): i + 1 for i, h in enumerate(src_hdrs)}
@@ -664,7 +810,8 @@ class MainWindow(QMainWindow):
         self.view_filters.apply_profile(prof)
         self.view_mapping.refresh_mappings(self.state.get("mappings", []), self.profiles.list_profiles())
         self._refresh_overview()
-        self.statusBar().showMessage(f"Loaded profile {prof['profile_name']}")
+        self.refresh_sets()
+        self.statusBar().showMessage(t("profile_loaded", self.lang, name=prof["profile_name"]))
 
     def _preflight_policy(self) -> dict[str, Any]:
         cfg = self.view_filters.collect_settings()
@@ -678,67 +825,155 @@ class MainWindow(QMainWindow):
     def _apply_preflight_result(self, res: dict[str, Any]) -> None:
         self.state["last_tx_id"] = res["transaction"]["transaction_id"]
         self._last_preflight = res
+        actual_mappings = res["transaction"]["plan"]["column_mappings"]
+        self.state["mappings"] = actual_mappings
+        self.view_mapping.refresh_mappings(actual_mappings, self.profiles.list_profiles())
         self.view_preflight.apply_preflight(res)
         self.view_transfer_ws.update_preflight_badges(res)
+        self._update_approval_button()
         self.refresh_audit()
         self.refresh_transactions()
         self._refresh_overview()
 
     def start_preflight(self) -> None:
-        self._sync_sources_state()
-        src = self.state.get("source_path")
-        tgt = self.state.get("target_path")
-        if not src or not tgt:
+        args = self._preflight_inputs()
+        if args is None:
             return
-        if not self.state.get("mappings"):
-            self.run_automap()
-        plan = self._current_plan()
-        policy = self._preflight_policy()
-        self._run_async(
-            self.engine.run_preflight,
-            self._apply_preflight_result,
+        self._run_async(self._evaluate_preflight, self._apply_preflight_result, *args)
+
+    def run_preflight(self) -> None:
+        args = self._preflight_inputs()
+        if args is not None:
+            self._apply_preflight_result(self._evaluate_preflight(*args))
+
+    def _preflight_inputs(self) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None, dict[str, Any]] | None:
+        self._invalidate_preflight()
+        self._sync_sources_state()
+        if not self.state["source_path"] or not self.state["target_path"]:
+            self.statusBar().showMessage(t("missing_files", self.lang))
+            return None
+        return dict(self.state), self.view_filters.collect_settings(), self._set_panel, self._preflight_policy()
+
+    def _evaluate_preflight(
+        self, state: dict[str, Any], cfg: dict[str, Any], panel: dict[str, Any] | None, policy: dict[str, Any],
+    ) -> dict[str, Any]:
+        src = state["source_path"]
+        tgt = state["target_path"]
+        source_sheet = state["source_sheet"]
+        target_sheet = state["target_sheet"]
+        studio_mode = state["studio_mode"]
+        mappings = state["mappings"]
+        roles = {}
+        if panel is not None or not mappings:
+            source_sheets = list_sheets(src)
+            if panel and panel.get("source_sheet") and not source_sheet:
+                source_sheet = panel["source_sheet"]
+            if source_sheet and source_sheet not in source_sheets:
+                raise SetValidationError(t("sheet_missing", self.lang, sheet=source_sheet))
+            src_headers = read_dataset_headers(src, source_sheet)
+            tgt_headers = src_headers
+            if studio_mode == "preserve_update" and Path(tgt).is_file():
+                if target_sheet not in list_sheets(tgt):
+                    raise SetValidationError(t("sheet_missing", self.lang, sheet=target_sheet))
+                tgt_headers = read_dataset_headers(tgt, target_sheet)
+            if panel:
+                src_index = self._set_header_index(src_headers)
+                if studio_mode == "generate":
+                    expected = [normalize(item["target_header"]) for item in panel["column_mappings"]]
+                    if any(normalize(item["source_header"]) != tgt_name for item, tgt_name in zip(panel["column_mappings"], expected)):
+                        raise SetValidationError(t("set_unsupported", self.lang))
+                    tgt_index = self._set_header_index(expected)
+                else:
+                    tgt_index = self._set_header_index(tgt_headers)
+                missing = [
+                    label for item in panel["column_mappings"]
+                    for lookup, label in ((src_index, item["source_header"]), (tgt_index, item["target_header"]))
+                    if normalize(label) not in lookup
+                ]
+                if missing:
+                    raise SetValidationError(t("set_missing_headers", self.lang, headers=", ".join(missing)))
+                mappings = self._bind_set_mappings(panel, src_index, tgt_index)
+            else:
+                mappings = suggest_column_mappings(src_headers, tgt_headers)
+                for mapping in mappings:
+                    mapping["approval_state"] = "approved_exact"
+
+        set_roles = dict((panel or {}).get("control_roles", {}))
+        if cfg["amount_column"]:
+            set_roles["amount_cols"] = [cfg["amount_column"]]
+        if set_roles:
+            roles = self._bind_set_roles(set_roles, mappings)
+        plan = build_mapping_plan(
+            source_workbook_id=str(uuid.uuid4()),
+            target_workbook_id=str(uuid.uuid4()),
+            write_mode="patch_existing_range" if studio_mode == "preserve_update" else "append_sheet_bottom",
+            column_mappings=mappings,
+            filters=cfg["filters"],
+            period_semantics=cfg["period_semantics"],
+            control_roles=roles,
+            currency_policy={**(panel or {}).get("currency_policy", {}), "default_currency": cfg["default_currency"]},
+        )
+        return self.engine.run_preflight(
             src,
             tgt,
             plan,
-            source_sheet=self.state.get("source_sheet"),
-            target_sheet=self.state.get("target_sheet", "Ana"),
-            studio_mode=self.state.get("studio_mode", "generate"),
+            source_sheet=source_sheet,
+            target_sheet=target_sheet,
+            studio_mode=studio_mode,
             policy=policy,
         )
 
-    def run_preflight(self) -> None:
-        self._sync_sources_state()
-        src = self.state.get("source_path")
-        tgt = self.state.get("target_path")
-        if not src or not tgt:
-            return
-        if not self.state.get("mappings"):
-            self.run_automap()
-        plan = self._current_plan()
-        res = self.engine.run_preflight(
-            src,
-            tgt,
-            plan,
-            source_sheet=self.state.get("source_sheet"),
-            target_sheet=self.state.get("target_sheet", "Ana"),
-            studio_mode=self.state.get("studio_mode", "generate"),
-            policy=self._preflight_policy(),
-        )
-        self._apply_preflight_result(res)
+    def _set_header_index(self, headers: list[str]) -> dict[str, int]:
+        names = [normalize(header) for header in headers]
+        if len(set(names)) != len(names):
+            raise SetValidationError(t("set_ambiguous_headers", self.lang))
+        return {name: index for index, name in enumerate(names, 1)}
+
+    def _bind_set_roles(self, roles: dict[str, Any], mappings: list[dict[str, Any]]) -> dict[str, Any]:
+        by_header = {mapping["source_header_normalized"]: mapping for mapping in mappings}
+        by_position = {mapping["source_col_index"]: mapping for mapping in mappings}
+
+        def resolve(value: str | int) -> int:
+            if isinstance(value, int) and not isinstance(value, bool):
+                mapping = by_position.get(value)
+            else:
+                mapping = by_header.get(normalize(str(value)))
+            if not mapping or mapping["source_col_index"] != mapping["target_col_index"]:
+                raise SetValidationError(t("set_role_layout", self.lang, column=value))
+            return mapping["source_col_index"]
+
+        resolved = {}
+        for role, columns in roles.items():
+            if isinstance(columns, list):
+                resolved[role] = [resolve(column) for column in columns]
+            elif columns is not None:
+                resolved[role] = resolve(columns)
+        return resolved
 
     def _apply_transfer_result(self, res: dict[str, Any]) -> None:
+        self._last_preflight = None
         self.view_transfer.apply_transfer_result(res)
         self.view_transfer_ws.update_receipt(res)
+        self._update_approval_button()
         self.refresh_audit()
         self.refresh_transactions()
         self._refresh_overview()
 
+    def confirm_transfer(self) -> None:
+        preflight = self._last_preflight or {}
+        if self._busy or not preflight.get("manifest"):
+            return
+        tx = preflight["transaction"]
+        confirmed = self._confirm(
+            "transfer_title", "transfer_confirm", rows=preflight["filtered_row_count"], target=Path(tx["target_path"]).name,
+        )
+        if confirmed and self._last_preflight is preflight:
+            self.start_transfer("ONAYLIYORUM")
+
     def start_transfer(self, ack_phrase: str) -> None:
         tx_id = self.state.get("last_tx_id")
-        if not tx_id:
-            self.run_preflight()
-            tx_id = self.state.get("last_tx_id")
-        if not tx_id:
+        if not tx_id or not (self._last_preflight or {}).get("manifest"):
+            self.statusBar().showMessage(t("preflight_required", self.lang))
             return
 
         def _exec_with_cancel(cancel_event: threading.Event) -> dict[str, Any]:
@@ -748,26 +983,73 @@ class MainWindow(QMainWindow):
                 cancel_check=cancel_event.is_set,
             )
 
-        self._run_async(_exec_with_cancel, self._apply_transfer_result, pass_cancel_event=True)
+        def _show_transfer_state() -> None:
+            tx = self.engine.get_transaction(tx_id)
+            if tx and tx["state"] in ("ROLLED_BACK_VERIFIED", "UNCERTAIN_REQUIRES_RECOVERY", "FAILED_SAFE"):
+                self._apply_transfer_result({"transaction": tx})
+
+        self._last_preflight = None
+        self.view_transfer_ws.update_receipt({})
+        self._run_async(_exec_with_cancel, self._apply_transfer_result, pass_cancel_event=True, on_error=_show_transfer_state)
 
     def run_transfer(self, ack_phrase: str) -> None:
         tx_id = self.state.get("last_tx_id")
-        if not tx_id:
-            self.run_preflight()
-            tx_id = self.state.get("last_tx_id")
-        if not tx_id:
+        if not tx_id or not (self._last_preflight or {}).get("manifest"):
             return
         res = self.engine.execute_transfer(tx_id, operator_ack_phrase=ack_phrase or None)
         self._apply_transfer_result(res)
 
     def _apply_rollback_result(self, res: dict[str, Any]) -> None:
-        self.view_recovery.lbl_status.setText(res["transaction"]["state"])
+        tx = res["transaction"]
+        self.view_recovery.set_result(tx["state"])
+        if tx["transaction_id"] == self.view_transfer_ws.receipt_transaction.get("transaction_id"):
+            self.view_transfer_ws.update_receipt(res)
+        self._invalidate_preflight()
         self.refresh_audit()
         self.refresh_transactions()
         self._refresh_overview()
 
+    def confirm_rollback(self, tx_id: str | None) -> None:
+        if not tx_id or self._busy:
+            return
+        tx = self.engine.get_transaction(tx_id)
+        if not tx or tx["state"] != "COMMITTED_VERIFIED":
+            return
+        if self._confirm("rollback_title", "rollback_confirm", target=Path(tx["target_path"]).name):
+            self.start_rollback(tx_id)
+
+    def _confirm(self, title: str, message: str, **kwargs: object) -> bool:
+        box = QMessageBox(QMessageBox.Icon.Question, t(title, self.lang), t(message, self.lang, **kwargs), parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        confirm = box.addButton(t("confirm", self.lang), QMessageBox.ButtonRole.AcceptRole)
+        cancel = box.addButton(t("cancel", self.lang), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel)
+        box.exec()
+        return box.clickedButton() is confirm
+
+    def _show_operation_error(self, error: str, key: str = "operation_failed") -> None:
+        detail = error.casefold()
+        if key == "operation_failed":
+            if "k29" in detail and ("changed" in detail or "modified" in detail):
+                key = "changed_target"
+            elif ("backup" in detail or "journal" in detail) and ("missing" in detail or "hash" in detail):
+                key = "missing_recovery"
+            elif "k14" in detail:
+                key = "stale_target"
+            elif "lock" in detail or "sharing violation" in detail:
+                key = "busy_target"
+        message = error if key == "localized" else t(key, self.lang)
+        self.statusBar().showMessage(message)
+        if self.isVisible():
+            box = QMessageBox(QMessageBox.Icon.Warning, t("app_name", self.lang), message, parent=self)
+            box.setTextFormat(Qt.TextFormat.PlainText)
+            if key != "localized":
+                box.setDetailedText(error)
+            box.addButton(t("close", self.lang), QMessageBox.ButtonRole.RejectRole)
+            box.exec()
+
     def start_rollback(self, tx_id: str) -> None:
-        self._run_async(self.engine.rollback_transaction, self._apply_rollback_result, tx_id)
+        self._run_async(self.engine.rollback_transaction, self._apply_rollback_result, tx_id, cancellable=False)
 
     def run_rollback(self, tx_id: str) -> None:
         res = self.engine.rollback_transaction(tx_id)

@@ -8,13 +8,15 @@ import os
 import shutil
 import socket
 import sqlite3
+import tempfile
 import uuid
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, BinaryIO, Callable, Iterator
 
 from .excel_writer import PreserveUpdateError, generate_excel_workbook, preserve_and_update_excel
+from .locking import local_write_path, open_exclusive, validate_installation
 from .. import CONTRACT_VERSION, __version__
 from ..core.canonical import (
     cjson_r2,
@@ -38,12 +40,12 @@ from ..core.readers import (
 GENESIS_HASH = "0" * 64
 
 
-class TargetLockError(RuntimeError):
-    """Raised when an exclusive target lock is held or cannot be acquired (K26)."""
-
-
 class TransactionError(RuntimeError):
     """Raised on transaction gate failure, state violation, or integrity breach."""
+
+
+class TargetLockError(TransactionError):
+    """Raised when an exclusive target lock is held or cannot be acquired (K26)."""
 
 
 def _utc_now() -> str:
@@ -51,14 +53,51 @@ def _utc_now() -> str:
 
 
 def _compute_lock_path(target_path: Path) -> Path:
-    return target_path.with_name(f".{target_path.name}.reconcilia.lock")
+    return target_path.with_name(f".{target_path.name}.reconcilia-v1.lock")
+
+
+def _target_fingerprint(path: Path) -> str:
+    return sha256_file(path) if path.is_file() else sha256_utf8("NEW_TARGET")
+
+
+def _restore_target(path: Path, backup: Path | None, previous: str, written: str) -> None:
+    if _target_fingerprint(path) != written:
+        raise TransactionError("K29: Target changed. Preserve the workbook and contact recovery support.")
+    if previous == written:
+        return
+    if previous == sha256_utf8("NEW_TARGET"):
+        path.unlink()
+    else:
+        if backup is None or not backup.is_file() or sha256_file(backup) != previous:
+            raise TransactionError("K29: Verified backup is missing or changed. Contact recovery support.")
+        with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".reconcilia-undo", delete=False) as stream:
+            staged = Path(stream.name)
+            try:
+                with backup.open("rb") as source:
+                    shutil.copyfileobj(source, stream)
+                stream.flush()
+                os.fsync(stream.fileno())
+            except BaseException:
+                stream.close()
+                staged.unlink(missing_ok=True)
+                raise
+        try:
+            if sha256_file(staged) != previous or _target_fingerprint(path) != written:
+                raise TransactionError("K29: Backup or target changed during restoration.")
+            os.replace(staged, path)
+        finally:
+            staged.unlink(missing_ok=True)
+    if _target_fingerprint(path) != previous:
+        raise TransactionError("K29: Restored workbook fingerprint could not be verified.")
 
 
 class ReconciliaTxEngine:
-    """Offline transactional coordinator backed by SQLite WAL + atomic lockfiles."""
+    """Offline transactional coordinator backed by local SQLite WAL and OS locks."""
 
     def __init__(self, workspace_dir: str | Path) -> None:
-        self.workspace_dir = Path(workspace_dir)
+        self.workspace_dir = local_write_path(Path(workspace_dir))
+        self.installation_id = validate_installation(self.workspace_dir)
+        self._target_handles: dict[str, tuple[Path, BinaryIO]] = {}
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
         self.backups_dir = self.workspace_dir / "backups"
         self.staging_dir = self.workspace_dir / "staging"
@@ -69,6 +108,7 @@ class ReconciliaTxEngine:
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
+        validate_installation(self.workspace_dir)
         conn = sqlite3.connect(self.db_path, timeout=15.0)
         try:
             conn.execute("PRAGMA journal_mode=WAL;")
@@ -151,8 +191,11 @@ class ReconciliaTxEngine:
         transaction_id: str | None = None,
         control_statuses: dict[str, str] | None = None,
         metrics: dict[str, Any] | None = None,
+        connection: sqlite3.Connection | None = None,
     ) -> dict[str, Any]:
-        with self._connect() as conn:
+        with (self._connect() if connection is None else nullcontext(connection)) as conn:
+            if connection is None:
+                conn.execute("BEGIN IMMEDIATE")
             row = conn.execute("SELECT event_hash FROM audit_events ORDER BY seq DESC LIMIT 1").fetchone()
             prev_hash = row[0] if row else GENESIS_HASH
             ts = _utc_now()
@@ -240,8 +283,8 @@ class ReconciliaTxEngine:
             ).fetchone()
         return json.loads(row[0]) if row else None
 
-    def _save_transaction(self, tx: dict[str, Any]) -> None:
-        with self._connect() as conn:
+    def _save_transaction(self, tx: dict[str, Any], connection: sqlite3.Connection | None = None) -> None:
+        with (self._connect() if connection is None else nullcontext(connection)) as conn:
             conn.execute(
                 """
                 INSERT INTO transactions(transaction_id, target_path, state, created_at_utc, updated_at_utc, payload_json)
@@ -262,53 +305,30 @@ class ReconciliaTxEngine:
             )
 
     def acquire_lock(self, target_path: Path, ttl_minutes: int = 120) -> tuple[Path, str]:
-        lock_path = _compute_lock_path(target_path)
+        # K28 still validates the legacy policy field. Time never grants entry.
+        _ = ttl_minutes
+        try:
+            validate_installation(self.workspace_dir)
+            target = local_write_path(target_path)
+            for legacy in (target.with_suffix(target.suffix + ".aplock"),
+                           target.with_name(f".{target.name}.reconcilia.lock")):
+                if os.path.lexists(legacy):
+                    raise OSError("A legacy lock requires operator review.")
+            if os.path.lexists(target.with_name(f"~${target.name}")):
+                raise OSError("Excel reports an active workbook owner. Close the target and retry.")
+            lock_path = local_write_path(_compute_lock_path(target))
+            handle = open_exclusive(lock_path)
+        except OSError as exc:
+            raise TargetLockError(f"K26: Target unavailable for an exclusive local write. {exc}") from exc
         token = str(uuid.uuid4())
-        now_dt = dt.datetime.now(dt.timezone.utc)
-        payload = {
-            "lock_token": token,
-            "owner_user": getpass.getuser(),
-            "owner_host": socket.gethostname(),
-            "owner_pid": os.getpid(),
-            "acquired_at_utc": now_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
-            "expires_at_utc": (now_dt + dt.timedelta(minutes=ttl_minutes)).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        }
-
-        for _ in range(2):
-            try:
-                fd = os.open(lock_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                try:
-                    os.write(fd, json.dumps(payload, ensure_ascii=False).encode("utf-8"))
-                finally:
-                    os.close(fd)
-                return lock_path, token
-            except FileExistsError:
-                try:
-                    existing = json.loads(lock_path.read_text(encoding="utf-8"))
-                    exp_s = existing.get("expires_at_utc", "")
-                    exp_dt = dt.datetime.fromisoformat(exp_s.replace("Z", "+00:00"))
-                    if now_dt > exp_dt:
-                        lock_path.unlink(missing_ok=True)
-                        continue
-                    raise TargetLockError(
-                        f"Target locked by {existing.get('owner_user')}@{existing.get('owner_host')} "
-                        f"(PID {existing.get('owner_pid')}, token {existing.get('lock_token')})"
-                    )
-                except TargetLockError:
-                    raise
-                except Exception as exc:
-                    raise TargetLockError(f"Lock file {lock_path} exists and is held.") from exc
-        raise TargetLockError(f"Failed to acquire lock on {target_path}")
+        self._target_handles[token] = (lock_path, handle)
+        return lock_path, token
 
     def release_lock(self, lock_path: Path, token: str) -> None:
-        if not lock_path.exists():
-            return
-        try:
-            existing = json.loads(lock_path.read_text(encoding="utf-8"))
-            if existing.get("lock_token") == token:
-                lock_path.unlink(missing_ok=True)
-        except Exception:
-            pass
+        ownership = self._target_handles.get(token)
+        if ownership and ownership[0] == lock_path:
+            _, handle = self._target_handles.pop(token)
+            handle.close()
 
     def inspect_source(self, source_path: str | Path, sheet_name: str | None = None) -> dict[str, Any]:
         p = Path(source_path).resolve()
@@ -451,6 +471,11 @@ class ReconciliaTxEngine:
         declared_types = {c["col_index"]: c["declared_type"] for c in tgt_schema_cols if c.get("declared_type")}
         eff_policy = {**DEFAULT_POLICY, **(policy or {})}
 
+        try:
+            local_write_path(tgt_p)
+        except OSError:
+            target_read_only = True
+
         ctx = {
             "phase": "preflight",
             "edition": "studio",
@@ -590,6 +615,8 @@ class ReconciliaTxEngine:
             raise TransactionError(f"Unknown transaction_id: {transaction_id}")
         if tx["state"] == "PREFLIGHT_BLOCKED":
             raise TransactionError("Cannot commit PREFLIGHT_BLOCKED transaction (K16).")
+        if tx["state"] not in {"PREFLIGHT_PASSED", "PREFLIGHT_WARN"}:
+            raise TransactionError("K16: Run a fresh preflight before transferring again.")
         manifest_id = tx.get("manifest_id")
         if not manifest_id:
             raise TransactionError("ApprovalManifest missing for transaction (K16).")
@@ -621,21 +648,20 @@ class ReconciliaTxEngine:
             tx["error_message"] = err_msg
             self._save_transaction(tx)
 
-        set_state("APPROVED")
-        self._append_audit_event(
-            "APPROVAL",
-            "SUCCESS",
-            f"Operator approved manifest {manifest['manifest_hash'][:16]}",
-            transaction_id=transaction_id,
-        )
-
-        lock_path: Path | None = None
-        lock_token: str | None = None
+        lock_path, lock_token = self.acquire_lock(tgt_p, ttl_minutes=int(eff_policy["KILIT_DAKIKA"]))
         backup_path: Path | None = None
-        target_existed_before = tgt_p.exists()
+        written_file_hash: str | None = None
+        rec_meta: dict[str, Any] | None = None
 
         try:
-            lock_path, lock_token = self.acquire_lock(tgt_p, ttl_minutes=int(eff_policy["KILIT_DAKIKA"]))
+            current = self.get_transaction(transaction_id)
+            if not current or current["state"] != tx["state"]:
+                raise TransactionError("K16: Approval was consumed. Run a fresh preflight.")
+            self._append_audit_event(
+                "APPROVAL", "SUCCESS", f"Operator approved manifest {manifest['manifest_hash'][:16]}",
+                transaction_id=transaction_id,
+            )
+            target_existed_before = tgt_p.exists()
             set_state("LOCK_ACQUIRED")
             self._append_audit_event(
                 "LOCK_ACQUIRED",
@@ -677,10 +703,10 @@ class ReconciliaTxEngine:
             target_existing_rows = 0
 
             amount_cols = plan.get("control_roles", {}).get("amount_cols", [])
+            target_pre_hash = _target_fingerprint(tgt_p)
+            if target_pre_hash != manifest.get("target_pre_hash"):
+                raise TransactionError("K14 TOCTOU blocked: target workbook changed after preflight approval.")
             if target_existed_before:
-                target_pre_hash = sha256_file(tgt_p)
-                if target_pre_hash != manifest.get("target_pre_hash"):
-                    raise TransactionError("K14 TOCTOU blocked: target workbook changed after preflight approval.")
                 backup_path = self.backups_dir / f"{tx['transaction_id']}_{tgt_p.name}"
                 shutil.copy2(tgt_p, backup_path)
                 backup_sha = sha256_file(backup_path)
@@ -817,6 +843,8 @@ class ReconciliaTxEngine:
             set_state("COMMITTING")
             if fault_injector:
                 fault_injector("before_write")
+            if _target_fingerprint(tgt_p) != target_pre_hash:
+                raise TransactionError("K14 TOCTOU blocked: target workbook changed before write.")
 
             if studio_mode == "generate":
                 export_res = generate_excel_workbook(
@@ -840,6 +868,12 @@ class ReconciliaTxEngine:
                 )
             else:
                 raise TransactionError(f"Unsupported studio_mode: {studio_mode!r}")
+
+            written_file_hash = sha256_file(tgt_p)
+            rec_meta["written_content_hash"] = written_file_hash
+            with self._connect() as conn:
+                conn.execute("UPDATE recovery_journals SET payload_json = ? WHERE journal_id = ?",
+                             (json.dumps(rec_meta), journal_id))
 
             if cancel_check and cancel_check():
                 raise TransactionError("Transaction cancelled after write; rolling back cleanly.")
@@ -925,11 +959,25 @@ class ReconciliaTxEngine:
                 fault_injector("before_final_commit_record")
 
             post_file_hash = sha256_file(tgt_p)
+            if post_file_hash != written_file_hash:
+                raise TransactionError("K30: Target changed during post-write verification.")
             rec_meta["state"] = "COMMITTED_VERIFIED"
             rec_meta["written_range"] = f"rows {export_res.start_row}..{export_res.start_row + export_res.written_rows - 1}"
             rec_meta["written_content_hash"] = post_file_hash
             rec_meta["updated_at_utc"] = _utc_now()
+            reconciliation = {
+                "pre_totals": {str(col): str(value) for col, value in target_pre_sums.items()},
+                "post_totals": {str(col): str(value) for col, value in target_post_sums.items()},
+            }
+            tx.update(
+                state="COMMITTED_VERIFIED", updated_at_utc=_utc_now(), error_code=None, error_message=None,
+                written_rows=export_res.written_rows, written_start_row=export_res.start_row,
+                post_commit_hash=post_file_hash, target_pre_hash=target_pre_hash,
+                backup_path=str(backup_path) if backup_path else None, target_existed_before=target_existed_before,
+                reconciliation=reconciliation,
+            )
             with self._connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
                 conn.execute(
                     "UPDATE recovery_journals SET state = ?, updated_at_utc = ?, payload_json = ? WHERE journal_id = ?",
                     ("COMMITTED_VERIFIED", _utc_now(), json.dumps(rec_meta), journal_id),
@@ -960,25 +1008,25 @@ class ReconciliaTxEngine:
                     ),
                 )
 
-            tx["written_rows"] = export_res.written_rows
-            tx["written_start_row"] = export_res.start_row
-            tx["post_commit_hash"] = post_file_hash
-            tx["target_pre_hash"] = target_pre_hash
-            tx["backup_path"] = str(backup_path) if backup_path else None
-            tx["target_existed_before"] = target_existed_before
-            set_state("COMMITTED_VERIFIED")
-            ev = self._append_audit_event(
-                "COMMIT_VERIFIED",
-                "SUCCESS",
-                f"Committed {export_res.written_rows} rows to {tgt_p.name} ({rec_meta['written_range']})",
-                transaction_id=transaction_id,
-                control_statuses=critical_post,
-                metrics={"written_rows": export_res.written_rows, "written_sha256": export_res.written_content_hash},
-            )
+                self._save_transaction(tx, conn)
+                ev = self._append_audit_event(
+                    "COMMIT_VERIFIED",
+                    "SUCCESS",
+                    f"Committed {export_res.written_rows} rows ({rec_meta['written_range']})",
+                    transaction_id=transaction_id,
+                    control_statuses=critical_post,
+                    metrics={"written_rows": export_res.written_rows, "written_sha256": post_file_hash,
+                             "reconciliation": reconciliation},
+                    connection=conn,
+                )
             return {"transaction": tx, "audit_event": ev, "recovery_journal": rec_meta, "post_controls": post_eval}
 
         except Exception as exc:
             err_msg = str(exc)
+            if rec_meta is None:
+                if tx["state"] in {"LOCK_ACQUIRED", "BACKUP_VERIFIED"}:
+                    set_state("FAILED_SAFE", type(exc).__name__, err_msg)
+                raise
             set_state("ROLLBACK_IN_PROGRESS", type(exc).__name__, err_msg)
             self._append_audit_event(
                 "COMMIT_FAILED",
@@ -987,12 +1035,7 @@ class ReconciliaTxEngine:
                 transaction_id=transaction_id,
             )
             try:
-                if target_existed_before and backup_path and backup_path.is_file():
-                    shutil.copy2(backup_path, tgt_p)
-                    if sha256_file(tgt_p) != sha256_file(backup_path):
-                        raise TransactionError("Rollback verification hash mismatch.")
-                elif not target_existed_before and tgt_p.exists():
-                    tgt_p.unlink()
+                _restore_target(tgt_p, backup_path, target_pre_hash, written_file_hash or target_pre_hash)
                 set_state("ROLLED_BACK_VERIFIED", type(exc).__name__, err_msg)
                 self._append_audit_event(
                     "ROLLBACK_VERIFIED",
@@ -1010,8 +1053,7 @@ class ReconciliaTxEngine:
                 )
             raise TransactionError(f"Transfer failed and rolled back ({tx['state']}): {err_msg}") from exc
         finally:
-            if lock_path and lock_token:
-                self.release_lock(lock_path, lock_token)
+            self.release_lock(lock_path, lock_token)
 
     def rollback_transaction(self, transaction_id: str) -> dict[str, Any]:
         """Explicit user rollback checking K29 target fingerprint before restoring backup."""
@@ -1022,10 +1064,14 @@ class ReconciliaTxEngine:
             raise TransactionError(f"Transaction state {tx['state']} cannot be rolled back via normal undo.")
 
         tgt_p = Path(tx["target_path"]).resolve()
-        expected_hash = tx.get("post_commit_hash")
-        if tgt_p.is_file() and expected_hash:
-            actual_hash = sha256_file(tgt_p)
-            if actual_hash != expected_hash:
+        lock_path, lock_token = self.acquire_lock(tgt_p)
+        try:
+            tx = self.get_transaction(transaction_id)
+            if not tx or tx["state"] != "COMMITTED_VERIFIED":
+                raise TransactionError("Transaction is no longer eligible for undo.")
+            expected_hash = tx.get("post_commit_hash")
+            previous = tx.get("target_pre_hash")
+            if not expected_hash or not previous or not tgt_p.is_file() or sha256_file(tgt_p) != expected_hash:
                 self._append_audit_event(
                     "RECOVERY_EXECUTED",
                     "BLOCKED",
@@ -1033,30 +1079,28 @@ class ReconciliaTxEngine:
                     transaction_id=transaction_id,
                     control_statuses={"K29": "BLOCK"},
                 )
-                raise TransactionError("K29 blocked rollback: target file modified after commit.")
-
-        lock_path, lock_token = self.acquire_lock(tgt_p)
-        try:
+                raise TransactionError("K29 blocked rollback: target file modified after commit or evidence missing.")
             backup_path_s = tx.get("backup_path")
-            if tx.get("target_existed_before") and backup_path_s:
-                bp = Path(backup_path_s)
-                if not bp.is_file():
-                    raise TransactionError("Backup file missing; cannot restore target.")
-                shutil.copy2(bp, tgt_p)
-            elif not tx.get("target_existed_before") and tgt_p.exists():
-                tgt_p.unlink()
+            backup = Path(backup_path_s) if backup_path_s else None
+            if previous != sha256_utf8("NEW_TARGET") and (
+                backup is None or not backup.is_file() or sha256_file(backup) != previous
+            ):
+                raise TransactionError("K29 blocked rollback: verified backup is missing or changed.")
 
-            tx["state"] = "ROLLED_BACK_VERIFIED"
+            tx["state"] = "ROLLBACK_IN_PROGRESS"
             tx["updated_at_utc"] = _utc_now()
             self._save_transaction(tx)
+            _restore_target(tgt_p, backup, previous, expected_hash)
+            tx["state"] = "ROLLED_BACK_VERIFIED"
+            tx["updated_at_utc"] = _utc_now()
             with self._connect() as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                self._save_transaction(tx, conn)
                 conn.execute("UPDATE active_transfers SET undone = 1 WHERE transaction_id = ?", (transaction_id,))
-            ev = self._append_audit_event(
-                "ROLLBACK_VERIFIED",
-                "SUCCESS",
-                f"Rolled back transaction {transaction_id} cleanly.",
-                transaction_id=transaction_id,
-            )
+                ev = self._append_audit_event(
+                    "ROLLBACK_VERIFIED", "SUCCESS", f"Verified undo of {transaction_id}.",
+                    transaction_id=transaction_id, connection=conn,
+                )
             return {"transaction": tx, "audit_event": ev}
         finally:
             self.release_lock(lock_path, lock_token)
@@ -1114,33 +1158,41 @@ class ReconciliaTxEngine:
                 continue
 
             bp_s = rec.get("backup_path")
-            b_sha = rec.get("backup_sha256")
             lock_path, lock_token = self.acquire_lock(tgt_p)
             try:
-                if bp_s:
-                    bp = Path(bp_s)
-                    if not bp.is_file() or (b_sha and sha256_file(bp) != b_sha):
-                        tx["state"] = "UNCERTAIN_REQUIRES_RECOVERY"
-                        tx["error_code"] = "BACKUP_INTEGRITY_FAILED"
-                        tx["error_message"] = "Backup file missing or SHA-256 mismatch during recovery."
-                        tx["updated_at_utc"] = _utc_now()
-                        self._save_transaction(tx)
-                        self._append_audit_event("RECOVERY_EXECUTED", "FAILED", f"Recovery failed for {tx_id}: backup hash mismatch", transaction_id=tx_id)
-                        outcomes.append(tx)
-                        continue
-                    shutil.copy2(bp, tgt_p)
-                elif rec.get("target_pre_hash") == sha256_utf8("NEW_TARGET") and tgt_p.exists():
-                    tgt_p.unlink()
+                latest = self.get_transaction(tx_id)
+                if not latest or latest["state"] != tx["state"]:
+                    continue
+                previous = rec.get("target_pre_hash")
+                written = rec.get("written_content_hash")
+                try:
+                    if not previous or (bp_s and rec.get("backup_sha256") != previous):
+                        raise TransactionError("Recovery journal lacks a matching backup fingerprint.")
+                    if _target_fingerprint(tgt_p) != previous:
+                        if not written:
+                            raise TransactionError("Written fingerprint is missing. Preserve the target for manual recovery.")
+                        _restore_target(tgt_p, Path(bp_s) if bp_s else None, previous, written)
+                except (OSError, TransactionError) as exc:
+                    tx.update(state="UNCERTAIN_REQUIRES_RECOVERY", error_code="RECOVERY_EVIDENCE_FAILED",
+                              error_message=str(exc), updated_at_utc=_utc_now())
+                    self._save_transaction(tx)
+                    self._append_audit_event("RECOVERY_EXECUTED", "FAILED", f"Recovery blocked for {tx_id}", transaction_id=tx_id)
+                    outcomes.append(tx)
+                    continue
 
                 tx["state"] = "ROLLED_BACK_VERIFIED"
                 tx["updated_at_utc"] = _utc_now()
-                self._save_transaction(tx)
                 rec["state"] = "ROLLED_BACK_VERIFIED"
                 rec["updated_at_utc"] = _utc_now()
                 with self._connect() as conn:
+                    conn.execute("BEGIN IMMEDIATE")
+                    self._save_transaction(tx, conn)
                     conn.execute("UPDATE recovery_journals SET state = ?, updated_at_utc = ?, payload_json = ? WHERE journal_id = ?", ("ROLLED_BACK_VERIFIED", _utc_now(), json.dumps(rec), journal_id))
                     conn.execute("UPDATE active_transfers SET undone = 1 WHERE transaction_id = ?", (tx_id,))
-                self._append_audit_event("RECOVERY_EXECUTED", "SUCCESS", f"Recovered interrupted tx {tx_id} cleanly.", transaction_id=tx_id)
+                    self._append_audit_event(
+                        "RECOVERY_EXECUTED", "SUCCESS", f"Recovered interrupted transfer {tx_id}.",
+                        transaction_id=tx_id, connection=conn,
+                    )
                 outcomes.append(tx)
             finally:
                 self.release_lock(lock_path, lock_token)

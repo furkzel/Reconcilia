@@ -12,6 +12,8 @@ from ..models import MatrixTableModel
 class AuditView(QWidget):
     def __init__(self, on_refresh_audit: Any, on_verify_chain: Any, parent: QWidget | None = None) -> None:
         super().__init__(parent)
+        self.lang = "tr"
+        self._events: list[dict[str, Any]] = []
         self.model = MatrixTableModel()
         root = QVBoxLayout(self)
 
@@ -34,11 +36,14 @@ class AuditView(QWidget):
         self.retranslate_ui("tr")
 
     def retranslate_ui(self, lang: str) -> None:
+        self.lang = lang
         self.btn_refresh.setText(t("btn_refresh", lang))
         self.btn_verify.setText(t("btn_verify_audit", lang))
+        self.set_events(self._events)
 
     def set_events(self, events: list[dict[str, Any]]) -> None:
-        headers = ["Timestamp (UTC)", "Event", "Outcome", "Tx ID", "Summary", "Event Hash"]
+        self._events = events
+        headers = [t(key, self.lang) for key in ("timestamp_utc", "event", "outcome", "transaction_id", "summary", "event_hash")]
         rows = [
             [
                 ev.get("timestamp_utc", ""),
@@ -54,4 +59,4 @@ class AuditView(QWidget):
         self.tbl_audit.resizeColumnsToContents()
 
     def set_verify_result(self, valid: bool, msg: str, count: int) -> None:
-        self.lbl_chain.setText(f"{msg} ({count} events)")
+        self.lbl_chain.setText(f"{msg} ({count})")

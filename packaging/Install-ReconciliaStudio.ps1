@@ -85,4 +85,4 @@ if ($InstallBase -and (Test-Path $EnvCheck)) {
     Copy-Item -Force $EnvCheck (Join-Path $InstallBase "Check-ReconciliaEnvironment.ps1")
 }
 
-Write-Host "Reconcilia Studio v2.0 RC3 installed cleanly offline (hash-verified, existing .reconcilia workspace preserved) into $TargetVenv"
+Write-Host "Reconcilia Studio v2.0 RC4 installed cleanly offline (hash-verified, existing .reconcilia workspace preserved) into $TargetVenv"

@@ -1,6 +1,34 @@
 Attribute VB_Name = "M16_Bellek"
 Option Explicit
 
+Private Declare PtrSafe Function CreateFileW Lib "kernel32" (ByVal fileName As LongPtr, ByVal access As Long, _
+    ByVal shareMode As Long, ByVal security As LongPtr, ByVal disposition As Long, ByVal flags As Long, _
+    ByVal templateFile As LongPtr) As LongPtr
+Private Declare PtrSafe Function CloseHandle Lib "kernel32" (ByVal handle As LongPtr) As Long
+Private Declare PtrSafe Function GetDriveTypeW Lib "kernel32" (ByVal root As LongPtr) As Long
+Private Declare PtrSafe Function GetLongPathNameW Lib "kernel32" (ByVal shortPath As LongPtr, _
+    ByVal longPath As LongPtr, ByVal bufferSize As Long) As Long
+Private Declare PtrSafe Function GetFileAttributesW Lib "kernel32" (ByVal path As LongPtr) As Long
+Private Type WinFileInfo
+    Attributes As Long
+    CreationLow As Long
+    CreationHigh As Long
+    AccessLow As Long
+    AccessHigh As Long
+    WriteLow As Long
+    WriteHigh As Long
+    Volume As Long
+    SizeHigh As Long
+    SizeLow As Long
+    Links As Long
+    IndexHigh As Long
+    IndexLow As Long
+End Type
+Private Declare PtrSafe Function GetFileInformationByHandle Lib "kernel32" (ByVal handle As LongPtr, _
+    ByRef fileInfo As WinFileInfo) As Long
+Private g_HedefKilitleri As Sozluk
+
+
 ' ============================================================
 ' AKTARIM PANELI  v1.1  -  M16_Bellek  (DURUM, BILDIRIM, KILIT)
 '
@@ -336,93 +364,88 @@ End Sub
 ' ------------------------------------------------------------
 '  ANA DOSYA KILIDI (M12)
 ' ------------------------------------------------------------
-Private Function KilitYolu(ByVal wb As Workbook) As String
-    KilitYolu = ""
+
+Private Function KilitYolunuDogrula(ByVal wb As Workbook) As String
+    Dim yol As String, kisaYol As String, tamYol As String, yolParcasi As String
+    Dim ayirac As Long, uzunluk As Long, nitelik As Long, tur As Variant
+    Dim targetHandle As LongPtr, info As WinFileInfo, readInfo As Long
     If wb Is Nothing Then Exit Function
-    If wb.Path = "" Then Exit Function
-    If InStr(wb.FullName, "://") > 0 Then Exit Function
-    KilitYolu = wb.FullName & KILIT_UZANTI
+    If wb.ReadOnly Or Len(wb.Path) = 0 Then Exit Function
+    kisaYol = wb.FullName
+    If Mid$(kisaYol, 2, 2) <> ":\" Then Exit Function
+    If GetDriveTypeW(StrPtr(Left$(kisaYol, 3))) <> 3 Then Exit Function
+    tamYol = String$(32768, vbNullChar)
+    uzunluk = GetLongPathNameW(StrPtr(kisaYol), StrPtr(tamYol), Len(tamYol))
+    If uzunluk = 0 Or uzunluk >= Len(tamYol) Then Exit Function
+    tamYol = Left$(tamYol, uzunluk)
+    For Each tur In Array("onedrive", "sharepoint", "dropbox", "google drive", "icloud")
+        If InStr(1, tamYol, CStr(tur), vbTextCompare) > 0 Then Exit Function
+    Next tur
+    yolParcasi = tamYol
+    Do
+        nitelik = GetFileAttributesW(StrPtr(yolParcasi))
+        If nitelik = -1 Or (nitelik And &H400) <> 0 Then Exit Function
+        ayirac = InStrRev(yolParcasi, "\")
+        If ayirac <= 3 Then Exit Do
+        yolParcasi = Left$(yolParcasi, ayirac - 1)
+    Loop
+    targetHandle = CreateFileW(StrPtr(tamYol), 0, 7, 0, 3, &H80, 0)
+    If targetHandle = -1 Then Exit Function
+    readInfo = GetFileInformationByHandle(targetHandle, info)
+    CloseHandle targetHandle
+    If readInfo = 0 Or info.Links <> 1 Then Exit Function
+    ayirac = InStrRev(tamYol, "\")
+    yol = Left$(tamYol, ayirac) & "." & Mid$(tamYol, ayirac + 1)
+    If GetFileAttributesW(StrPtr(tamYol & KILIT_UZANTI)) <> -1 Then Exit Function
+    If GetFileAttributesW(StrPtr(yol & ".reconcilia.lock")) <> -1 Then Exit Function
+    yol = yol & ".reconcilia-v1.lock"
+    nitelik = GetFileAttributesW(StrPtr(yol))
+    If nitelik <> -1 And (nitelik And &H400) <> 0 Then Exit Function
+    KilitYolunuDogrula = yol
 End Function
 
-
-Private Function Makine() As String
-    On Error Resume Next
-    Makine = Environ$("COMPUTERNAME")
-    If Makine = "" Then Makine = Environ$("HOSTNAME")
-    On Error GoTo 0
+Private Function HedefKilidiAc(ByVal wb As Workbook) As LongPtr
+    Dim yol As String
+    HedefKilidiAc = -1
+    yol = KilitYolunuDogrula(wb)
+    If yol <> "" Then HedefKilidiAc = CreateFileW(StrPtr(yol), &HC0000000, 0, 0, 4, &H80, 0)
 End Function
 
-
-' Kilit baskasinda ve tazeyse True; sahip/zaman doldurulur.
 Public Function KilitBaskasinda(ByVal wb As Workbook, ByRef sahip As String, ByRef zaman As String) As Boolean
-
-    Dim yol As String, satir As String
-    Dim f As Integer
-    Dim yas As Double
-
+    Dim handle As LongPtr
+    zaman = ""
+    sahip = "Baska oturum, erisim engeli veya dogrulanamayan konum"
+    KilitBaskasinda = True
+    On Error GoTo Son
+    handle = HedefKilidiAc(wb)
+    If handle = -1 Then Exit Function
+    CloseHandle handle
     KilitBaskasinda = False
     sahip = ""
-    zaman = ""
-    yol = KilitYolu(wb)
-    If yol = "" Then Exit Function
-    On Error GoTo Cikis
-    If Dir(yol) = "" Then Exit Function
-    yas = (Now - FileDateTime(yol)) * 1440
-    f = FreeFile
-    Open yol For Input As #f
-    If Not EOF(f) Then Line Input #f, satir
-    sahip = satir
-    If Not EOF(f) Then Line Input #f, satir
-    If satir <> "" Then sahip = sahip & " @ " & satir
-    If Not EOF(f) Then Line Input #f, satir
-    zaman = satir
-    Close #f
-    If yas > Esik(ekKilitDakika) Then Exit Function
-    If StrComp(Trim$(sahip), Trim$(KullaniciAdi() & " @ " & Makine()), vbTextCompare) = 0 Then Exit Function
-    KilitBaskasinda = True
-    Exit Function
-Cikis:
-    On Error Resume Next
-    If f > 0 Then Close #f
-
+Son:
 End Function
 
-
-' Kilidi yazar. Donus: "" = alindi; aksi halde neden (aktarim durmaz).
 Public Function KilitAl(ByVal wb As Workbook) As String
-
-    Dim yol As String
-    Dim f As Integer
-
-    yol = KilitYolu(wb)
-    If yol = "" Then
-        KilitAl = "kilit kurulamadi (kaydedilmemis ya da bulut yolu)"
-        Exit Function
-    End If
+    Dim handle As LongPtr
+    KilitAl = "Hedef kilitli, salt okunur veya yerel konumu dogrulanamadi."
     On Error GoTo Hata
-    f = FreeFile
-    Open yol For Output As #f
-    Print #f, KullaniciAdi()
-    Print #f, Makine()
-    Print #f, Format$(Now, "yyyy-mm-dd hh:nn:ss")
-    Print #f, ThisWorkbook.Name
-    Close #f
+    If g_HedefKilitleri Is Nothing Then Set g_HedefKilitleri = New Sozluk
+    If g_HedefKilitleri.Exists(wb.FullName) Then Exit Function
+    handle = HedefKilidiAc(wb)
+    If handle = -1 Then Exit Function
+    g_HedefKilitleri.Add wb.FullName, handle
     KilitAl = ""
     Exit Function
 Hata:
-    KilitAl = "kilit dosyasi yazilamadi (" & Err.Description & ")"
-    On Error Resume Next
-    If f > 0 Then Close #f
-
+    If handle <> 0 And handle <> -1 Then CloseHandle handle
 End Function
 
-
 Public Sub KilitBirak(ByVal wb As Workbook)
-    Dim yol As String, sahip As String, zaman As String
-    yol = KilitYolu(wb)
-    If yol = "" Then Exit Sub
-    On Error Resume Next
-    If KilitBaskasinda(wb, sahip, zaman) Then Exit Sub
-    If Dir(yol) <> "" Then Kill yol
-    On Error GoTo 0
+    Dim handle As LongPtr, yol As String
+    If g_HedefKilitleri Is Nothing Or wb Is Nothing Then Exit Sub
+    yol = wb.FullName
+    If Not g_HedefKilitleri.Exists(yol) Then Exit Sub
+    handle = g_HedefKilitleri.Item(yol)
+    CloseHandle handle
+    g_HedefKilitleri.Remove yol
 End Sub

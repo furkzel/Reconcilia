@@ -8,13 +8,13 @@
     "component": {
       "type": "application",
       "name": "reconcilia",
-      "version": "2.0.0rc1",
+      "version": "2.0.0rc4",
       "description": "Reconcilia — Actuarial Data Operations (Excel Native VBA + Python Studio Desktop)"
     }
   },
   "components": [
-    { "type": "library", "name": "reconcilia-studio", "version": "2.0.0rc1", "purl": "pkg:pypi/reconcilia-studio@2.0.0rc1" },
-    { "type": "application", "name": "reconcilia-excel-vba", "version": "2.0.0rc1", "description": "Zero-dependency standalone native VBA engine (M01-M19)" },
+    { "type": "library", "name": "reconcilia-studio", "version": "2.0.0rc4", "purl": "pkg:pypi/reconcilia-studio@2.0.0rc4" },
+    { "type": "application", "name": "reconcilia-excel-vba", "version": "2.0.0rc4", "description": "Zero-dependency standalone native VBA engine (M01-M19)" },
     { "type": "library", "name": "polars", "version": "2.2.0", "purl": "pkg:pypi/polars@2.2.0", "hashes": [{ "alg": "SHA-256", "content": "892770de126ceb0233e7dee9084c69bd49dd3c8939f90c4a53eb7b5dc735d60f" }], "licenses": [{ "license": { "id": "MIT" } }] },
     { "type": "library", "name": "polars-runtime-32", "version": "2.2.0", "purl": "pkg:pypi/polars-runtime-32@2.2.0", "hashes": [{ "alg": "SHA-256", "content": "3f2d5e0a7d9e03aef11d382b36dc94246ab481b183ec3607a5d92c587f58dacf" }], "licenses": [{ "license": { "id": "MIT" } }] },
     { "type": "library", "name": "fastexcel", "version": "0.21.0", "purl": "pkg:pypi/fastexcel@0.21.0", "hashes": [{ "alg": "SHA-256", "content": "e1db4666a0790b48c76bb5a43cda06ffecebb22706f9ac6b3f07bcb0e7336134" }], "licenses": [{ "license": { "id": "MIT" } }] },

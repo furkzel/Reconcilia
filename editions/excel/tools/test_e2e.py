@@ -420,6 +420,7 @@ def run_main(panel_path: Path, work: Path):
         check("scorecard K7 after transfer", "✓" in str(pnl.Cells(15, KARNE).Value) and "FARK 0,00" in str(pnl.Cells(KARNE_NOT, KARNE).Value),
               str(pnl.Cells(15, KARNE).Value) + " | " + str(pnl.Cells(KARNE_NOT, KARNE).Value))
         den = wbP.Worksheets("Denetim")
+        check("Denetim: populated trend chart", den.ChartObjects().Count >= 1)
         check("Denetim sheet refreshed", den.Cells(6, 2).Value == 1 and den.Cells(6, 4).Value == 1,
               f"{den.Cells(6, 2).Value!r} {den.Cells(6, 4).Value!r}")
         check("Denetim: K8 statistics", (den.Cells(18, 4).Value or 0) >= 1, repr(den.Cells(18, 4).Value))

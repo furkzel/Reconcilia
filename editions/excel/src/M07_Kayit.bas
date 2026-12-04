@@ -45,8 +45,12 @@ Public Sub GeriAl()
     Dim yeniSonSatir As Long
     Dim hataMetni As String
     Dim kilitSahip As String, kilitZaman As String, kilitNotu As String
-    Dim kilitAlindi As Boolean
+    Dim kilitli As Collection, hedefAnahtarlari As Sozluk, kilitliWb As Workbook
+    Dim txIds() As String, kapanan() As Boolean, beklenenIz() As String
+    Dim diskWb As Workbook, diskWs As Worksheet, diskYol As String
+    Dim yazBasladi As Boolean, b As Long, dogrulama As String
 
+    If Not ExcelYazmayaHazir() Then Exit Sub
     Set pnl = PanelSayfasi()
     GecmisSayfasiHazirla
     Set gec = ThisWorkbook.Worksheets(SAYFA_GECMIS)
@@ -147,9 +151,9 @@ Public Sub GeriAl()
                     Else
                         ' PARMAK IZI: aktarimdan sonra satir eklendi/silindi mi?
                         kayitliImza = Trim$(GuvenliMetin(v(i, G_IMZA)))
-                        If kayitliImza = "?" Then
-                            sorun = sorun & "- Gecersiz parmak izi: " & sutunHarf & vbNewLine
-                        ElseIf kayitliImza <> IMZA_YOK Then
+                        If kayitliImza = "?" Or kayitliImza = IMZA_YOK Or kayitliImza = "" Then
+                            sorun = sorun & "- Gecersiz veya eksik parmak izi: " & sutunHarf & vbNewLine
+                        Else
                             If AralikImzasi(hedefWs, gNo, ilkS, sonS, (Left$(kayitliImza, 2) = "F;"), ImzaSurumu(kayitliImza)) <> kayitliImza Then
                                 imzaFarki = imzaFarki & "   " & sutunHarf & " (" & GuvenliMetin(v(i, G_KAYNAK_SUTUN)) & _
                                             ") satir " & ilkS & " - " & sonS & vbNewLine
@@ -209,26 +213,50 @@ Public Sub GeriAl()
               IIf(baskasi, "DIKKAT: Bu aktarimi BASKA bir kullanici yapti." & vbNewLine, "") & vbNewLine & _
               "Temizlenecek alanlar:" & vbNewLine & metin & vbNewLine & _
               "Bu hucreler SILINECEK (yedegi olanlar eski haline donecek)." & vbNewLine & _
+              "Hedefler ve panel bekleyen degisiklikleriyle kaydedilir." & vbNewLine & _
               "Devam edilsin mi?", vbYesNo + vbExclamation + vbDefaultButton2, "Geri Al") <> vbYes Then
         Exit Sub
     End If
 
     ' --- 2. ASAMA: kilitle, temizle / geri yukle ---
-    If KilitBaskasinda(sonHedefWb, kilitSahip, kilitZaman) Then
-        MsgBox "GERI ALMA DURDURULDU - ANA DOSYA KILITLI: " & kilitSahip & " (" & kilitZaman & ").", vbCritical, "Geri Al"
-        Exit Sub
-    End If
-    kilitNotu = KilitAl(sonHedefWb)
-    If kilitNotu <> "" Then
-        MsgBox "GERI ALMA DURDURULDU - kilit alinamadi: " & kilitNotu & " (K26).", vbCritical, "Geri Al"
-        Exit Sub
-    End If
-    kilitAlindi = True
-
     EkranKilitle
+    On Error GoTo Hata
+    Set kilitli = New Collection
+    Set hedefAnahtarlari = New Sozluk
+    ReDim txIds(1 To secilenSay)
+    ReDim kapanan(1 To secilenSay)
+    ReDim beklenenIz(1 To secilenSay)
+
+    For t = 1 To secilenSay
+        Set hedefWb = hedefler(t).Parent
+        If Not hedefAnahtarlari.Exists(hedefWb.FullName) Then
+            kilitNotu = KilitAl(hedefWb)
+            If kilitNotu <> "" Then Err.Raise vbObjectError + 1130, , kilitNotu
+            kilitli.Add hedefWb
+            hedefAnahtarlari.Item(hedefWb.FullName) = True
+            dogrulama = BekleyenKurtarmaNotu(hedefWb.FullName)
+            If dogrulama <> "" Then Err.Raise vbObjectError + 1131, , dogrulama
+        End If
+        i = secilen(t)
+        ilkS = GuvenliSayi(v(i, G_ILK))
+        sonS = GuvenliSayi(v(i, G_SON))
+        kayitliImza = Trim$(GuvenliMetin(v(i, G_IMZA)))
+        If AralikImzasi(hedefler(t), sutunlar(t), ilkS, sonS, (Left$(kayitliImza, 2) = "F;"), _
+                        ImzaSurumu(kayitliImza)) <> kayitliImza Then
+            Err.Raise vbObjectError + 1132, , "Hedef parmak izi onaydan sonra degisti."
+        End If
+    Next t
+
+    For b = 1 To kilitli.Count
+        Set kilitliWb = kilitli.Item(b)
+        txIds(b) = YeniGuid()
+        GunlukKaydet txIds(b), kilitliWb.FullName, "ROLLBACK_IN_PROGRESS", "undo;batch=" & sonParti
+    Next b
+    KitabiKaliciKaydet ThisWorkbook
+
     HesapDurdur
     SayfaAc gec
-    On Error GoTo Hata
+    yazBasladi = True
 
     ' Ters sirada: ayni hucreye birden fazla kayit dokunduysa en son
     ' yazilan once geri alinir. Yedek ancak hedef ve Gecmis islendiginde temizlenir.
@@ -249,7 +277,6 @@ Public Sub GeriAl()
 
         gec.Cells(i + 1, G_DURUM).Value = DURUM_GERI_ALINDI
         gec.Cells(i + 1, G_GERI_ALMA_TARIHI).Value = Now
-        If yedekRef <> "" Then YedekTemizle yedekRef, sonS - ilkS + 1
         temizlenen = temizlenen + 1
         If enKucukIlk = 0 Or ilkS < enKucukIlk Then enKucukIlk = ilkS
         If sonS > enBuyukSon Then enBuyukSon = sonS
@@ -258,11 +285,33 @@ Public Sub GeriAl()
     SayfaKilitle gec
     If Not sonHedefWs Is Nothing Then yeniSonSatir = SonDoluSatir(sonHedefWs)
     HesapAc
-    EkranAc
-    If kilitAlindi Then
-        KilitBirak sonHedefWb
-        kilitAlindi = False
-    End If
+    For t = 1 To secilenSay
+        i = secilen(t)
+        ilkS = GuvenliSayi(v(i, G_ILK))
+        sonS = GuvenliSayi(v(i, G_SON))
+        beklenenIz(t) = AralikSha256(hedefler(t), sutunlar(t), ilkS, sonS, True)
+        If Len(beklenenIz(t)) <> 64 Then Err.Raise vbObjectError + 1133, , "Geri alma izi hesaplanamadi."
+    Next t
+    For b = 1 To kilitli.Count
+        Set kilitliWb = kilitli.Item(b)
+        KitabiKaliciKaydet kilitliWb
+        Set diskWb = DiskKopyasiniAc(kilitliWb, txIds(b), diskYol)
+        For t = 1 To secilenSay
+            Set hedefWb = hedefler(t).Parent
+            If hedefWb Is kilitliWb Then
+                i = secilen(t)
+                ilkS = GuvenliSayi(v(i, G_ILK))
+                sonS = GuvenliSayi(v(i, G_SON))
+                Set diskWs = diskWb.Worksheets(hedefler(t).Name)
+                If AralikSha256(diskWs, sutunlar(t), ilkS, sonS, True) <> beklenenIz(t) Then
+                    Err.Raise vbObjectError + 1134, , "Geri alma diskteki hedef aralikta dogrulanamadi."
+                End If
+            End If
+        Next t
+        DiskKopyasiniKapat diskWb, diskYol
+        Set diskWb = Nothing
+        diskYol = ""
+    Next b
     For k = 1 To MAX_BLOK
         OnayManifestosuSil k
     Next k
@@ -276,6 +325,17 @@ Public Sub GeriAl()
             "", "", DosyaAdiGuvenli(sonHedefWb), SayfaAdiGuvenli(sonHedefWs)
 
     DenetimSessiz
+    K29DenetimZinciriDogrula dogrulama, t, kilitNotu
+    If dogrulama = "BLOCK" Or dogrulama = "ERROR" Then Err.Raise vbObjectError + 1135, , kilitNotu
+    For b = 1 To kilitli.Count
+        Set kilitliWb = kilitli.Item(b)
+        GunlukKaydet txIds(b), kilitliWb.FullName, "ROLLED_BACK_VERIFIED", "undo;batch=" & sonParti, True
+        kapanan(b) = True
+    Next b
+    For Each kilitliWb In kilitli
+        KilitBirak kilitliWb
+    Next kilitliWb
+    EkranAc
 
     Bildir BS_OK, "Geri Al", "Geri alma tamamlandi." & vbNewLine & vbNewLine & _
            "Geri alinan sutun        : " & temizlenen & IIf(geriYuklenen > 0, "  (" & geriYuklenen & " tanesi yedekten geri yuklendi)", "") & vbNewLine & _
@@ -287,22 +347,32 @@ Public Sub GeriAl()
            "2. Yazim baslangici 'Geri alinan araliga' (bosalan yere yazar)." & vbNewLine & _
            "3. Tum sutunlar icin AKTAR; yalnizca bazi sutunlar icin" & vbNewLine & _
            "   ISLEM = SEC yapip 'Secili Sutun Yamasi'." & vbNewLine & vbNewLine & _
-           "HATIRLATMA: Ana dosyayi ve paneli kaydet."
+           "Geri alma diskte dogrulandi ve denetim kaydi saklandi."
     Exit Sub
 
 Hata:
     hataMetni = Err.Number & " - " & Err.Description
     On Error Resume Next
+    DiskKopyasiniKapat diskWb, diskYol
     SayfaKilitle gec
-    If kilitAlindi Then KilitBirak sonHedefWb
     HesapAc
-    EkranAc
     OlayYaz "HATA", 0, sonParti, 0, "Geri alma sirasinda hata: " & hataMetni, "Gecmis'teki DURUM sutununa bak"
+    If Not kilitli Is Nothing Then
+        For b = 1 To kilitli.Count
+            Set kilitliWb = kilitli.Item(b)
+            If txIds(b) <> "" And Not kapanan(b) Then
+                GunlukKaydet txIds(b), kilitliWb.FullName, _
+                             IIf(yazBasladi, "UNCERTAIN_REQUIRES_RECOVERY", "FAILED_SAFE"), hataMetni, Not yazBasladi
+            End If
+            KilitBirak kilitliWb
+        Next b
+    End If
+    EkranAc
     On Error GoTo 0
     MsgBox "GERI ALMA SIRASINDA HATA" & vbNewLine & vbNewLine & _
            "Hata : " & hataMetni & vbNewLine & vbNewLine & _
-           "Gecmis sayfasindaki DURUM sutununa bakip hangi kayitlarin" & vbNewLine & _
-           "geri alindigini gorebilirsin.", vbCritical, "Hata"
+           IIf(yazBasladi, "Kurtarma gerekli. Ana dosyalari ve islem kanitlarini koruyun.", _
+               "Hedef dosyalara yazilmadi."), vbCritical, "Hata"
 
 End Sub
 
@@ -351,7 +421,6 @@ Public Function GeriAlAktarimSessiz(ByVal aktarimNo As Long, ByRef sebep As Stri
             End If
             gec.Cells(i + 1, G_DURUM).Value = DURUM_GERI_ALINDI
             gec.Cells(i + 1, G_GERI_ALMA_TARIHI).Value = Now
-            If yedekRef <> "" Then YedekTemizle yedekRef, sonS - ilkS + 1
             geriSay = geriSay + 1
         End If
     Next i

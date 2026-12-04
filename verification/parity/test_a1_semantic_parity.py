@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import tempfile
 import unittest
@@ -12,16 +11,15 @@ from pathlib import Path
 from reconcilia_studio.core import analytics as st_an
 from reconcilia_studio.core.readers import df_to_headers_rows, read_dataset_df
 from verification.oracle import analytics as or_an
+from verification.parity.native_inputs import REPO_ROOT, candidate_workbook, excel_python
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-EXCEL_PYTHON = REPO_ROOT / ".local" / ".venv-excel" / "Scripts" / "python.exe"
+EXCEL_PYTHON = excel_python()
 
 
 def _resolve_xlsm() -> Path | None:
-    env_p = os.environ.get("RECONCILIA_XLSM", "").strip()
-    if env_p:
-        p = Path(env_p)
-        return p if p.is_file() else None
+    candidate = candidate_workbook()
+    if candidate:
+        return candidate
     candidates = [
         p for p in (
             REPO_ROOT / ".local" / "build" / "Reconcilia_Excel_v2.0.xlsm",
@@ -36,7 +34,7 @@ def _resolve_xlsm() -> Path | None:
 
 _EXCEL_A1_PROBE = r'''
 import datetime as dt
-import json, sys, tempfile
+import json, shutil, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(r"''' + str(REPO_ROOT / "editions" / "excel" / "tools") + r'''")))
 import xlauto
@@ -45,6 +43,8 @@ req = json.loads(sys.stdin.read())
 xlsm_copy_dir = Path(tempfile.mkdtemp(prefix="a1_parity_"))
 src_path = xlsm_copy_dir / "src.xlsx"
 tgt_path = xlsm_copy_dir / "tgt.xlsx"
+panel_copy = xlsm_copy_dir / "Reconcilia_A1_Parity_Test.xlsm"
+shutil.copy2(req["xlsm"], panel_copy)
 
 with xlauto.ExcelSession() as s:
     wb_src = s.xl.Workbooks.Add()
@@ -79,7 +79,7 @@ with xlauto.ExcelSession() as s:
         ws_t.Cells(1, j).Value = h
     wb_tgt.SaveAs(str(tgt_path), 51)
 
-    wb = s.xl.Workbooks.Open(req["xlsm"])
+    wb = s.xl.Workbooks.Open(str(panel_copy))
     try:
         pnl = wb.Worksheets("Panel")
         pnl.Cells(10, 3).Value = wb_src.Name

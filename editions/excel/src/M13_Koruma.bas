@@ -54,6 +54,8 @@ Public Sub KorumalariUygula()
                 ElseIf ws.Name = SAYFA_ANALIZ Then
                     ws.Range(ws.Cells(AN_ILK_ALAN, AN_DEGER_SUTUN), ws.Cells(AN_SON_ALAN, AN_DEGER_SUTUN)).Locked = False
                 ElseIf ws.Name = SAYFA_RAPOR Or ws.Name = SAYFA_GECMIS Then
+                    ws.UsedRange.Rows(1).WrapText = True
+                    ws.Rows(1).RowHeight = 32
                     If ws.AutoFilterMode Then ws.AutoFilterMode = False
                     ws.UsedRange.AutoFilter
                     ws.Activate
@@ -61,6 +63,17 @@ Public Sub KorumalariUygula()
                     ActiveWindow.SplitRow = 1
                     ActiveWindow.SplitColumn = 0
                     ActiveWindow.FreezePanes = True
+                ElseIf ws.Name = SAYFA_PROFIL Or ws.Name = SAYFA_SET Then
+                    ws.UsedRange.Rows(1).WrapText = True
+                    ws.Rows(1).RowHeight = 30
+                    ws.Activate
+                    ActiveWindow.FreezePanes = False
+                    ActiveWindow.SplitRow = 1
+                    ActiveWindow.SplitColumn = 1
+                    ActiveWindow.FreezePanes = True
+                ElseIf ws.Name = SAYFA_DENETIM Then
+                    ws.Activate
+                    ActiveWindow.DisplayGridlines = False
                 End If
                 ws.Protect UserInterfaceOnly:=True, AllowFiltering:=True
         End Select
@@ -90,7 +103,7 @@ End Sub
 Public Sub BaskiAyarlari()
 
     Dim ws As Worksheet
-    Dim son As Long, sonSut As Long
+    Dim son As Long, sonSut As Long, k As Long, blokSon As Long
 
     On Error Resume Next
     For Each ws In ThisWorkbook.Worksheets
@@ -103,14 +116,25 @@ Public Sub BaskiAyarlari()
                 .RightHeader = "&D"
                 Select Case ws.Name
                     Case SAYFA_PANEL
-                        son = SATIR_DURUM
-                        If BlokSonSatir(ws, 1) > son Then son = BlokSonSatir(ws, 1)
+                        son = BASLIK_SATIR
+                        For k = 1 To BlokSayisi(ws)
+                            If Not BlokGizliMi(ws, k) Then
+                                blokSon = BlokSonSatir(ws, k)
+                                If blokSon > son Then son = blokSon
+                            End If
+                        Next k
                         sonSut = BlokSayisi(ws) * BLOK_GENISLIK
                         If sonSut < BLOK_GENISLIK Then sonSut = BLOK_GENISLIK
                         .Orientation = xlLandscape
                         .PrintArea = ws.Range(ws.Cells(SATIR_BLOK_BASLIK, 1), ws.Cells(son, sonSut)).Address
                         .FitToPagesWide = 1
-                        .FitToPagesTall = 1
+                        .FitToPagesTall = False
+                    Case SAYFA_KONTROLLER
+                        .Orientation = xlLandscape
+                        .PrintArea = "$B$2:$I$35"
+                        .PrintTitleRows = "$2:$5"
+                        .FitToPagesWide = 1
+                        .FitToPagesTall = False
                     Case SAYFA_RAPOR, SAYFA_GECMIS, SAYFA_PROFIL, SAYFA_SET
                         .Orientation = xlLandscape
                         .PrintTitleRows = "$1:$1"

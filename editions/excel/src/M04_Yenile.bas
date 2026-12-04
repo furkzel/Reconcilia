@@ -1836,6 +1836,7 @@ Cikis:
     SayfaKilitle pnl
     EkranAc
     If hedefSatir >= SABIT_ILK And hedefSatir <= SABIT_SON Then
+        If pnl.Rows(hedefSatir).Hidden Then PanelGelismisGoster pnl, True
         On Error Resume Next
         Application.Goto pnl.Cells(hedefSatir, c + OFS_SABIT_DEGER)
         On Error GoTo 0

@@ -47,6 +47,9 @@ split
 str$
 timer
 timevalue
+timeserial
+getsetting
+savesetting
 trim$
 typename
 ubound
@@ -147,9 +150,12 @@ sgn
 space$
 sqr
 strcomp
+strptr
 string$
 vbtextcompare
 vbbinarycompare
+vbnullchar
+xlnormalload
 vbokonly
 weekday
 year

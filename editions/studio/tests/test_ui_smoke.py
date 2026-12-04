@@ -1,4 +1,4 @@
-"""Headless PySide6-Essentials UI smoke tests verifying 5+1 navigation, Light/Dark, TR/EN, Set Library & full flow."""
+"""Headless Qt smoke test for navigation, languages, themes and the transaction lifecycle."""
 from __future__ import annotations
 
 import os
@@ -22,7 +22,7 @@ def _wait_workers(win: MainWindow, app: QApplication, timeout: float = 10.0) -> 
     app.processEvents()
 
 
-def test_ui_rc3_navigation_themes_tr_en_and_end_to_end_flow(tmp_path: Path) -> None:
+def test_ui_navigation_themes_languages_and_end_to_end_flow(tmp_path: Path) -> None:
     app = QApplication.instance() or QApplication([])
     src = tmp_path / "ui_src.xlsx"
     tgt = tmp_path / "ui_tgt.xlsx"
@@ -49,6 +49,9 @@ def test_ui_rc3_navigation_themes_tr_en_and_end_to_end_flow(tmp_path: Path) -> N
     win.set_language("en")
     assert "Overview" in win.nav_rail.item(0).text()
     assert win.btn_cancel.text() == "Cancel"
+    win.set_language("fr-FR")
+    assert win.nav_rail.item(0).text() == "Vue d’ensemble"
+    assert win.btn_help.text() == "Aide"
     win.set_language("tr")
     assert "Genel" in win.nav_rail.item(0).text()
     assert win.btn_cancel.text() == "İptal"
@@ -92,7 +95,7 @@ def test_ui_rc3_navigation_themes_tr_en_and_end_to_end_flow(tmp_path: Path) -> N
 
     # Save & activate a Transfer Set
     win.save_current_set("Monthly_AXA")
-    assert "Monthly_AXA" in win.lbl_active_set.text()
+    assert "Monthly_AXA" in win.lbl_active_set.toolTip()
 
     # K28 invalid tolerance blocks preflight when tolerance > 0.01
     win.view_filters.ed_filter_col.clear()
@@ -110,8 +113,9 @@ def test_ui_rc3_navigation_themes_tr_en_and_end_to_end_flow(tmp_path: Path) -> N
 
     win.run_transfer("ONAYLIYORUM")
     assert tgt.is_file()
-    assert "COMMITTED_VERIFIED" in win.view_transfer.lbl_tx_state.text()
-    assert "COMMITTED_VERIFIED" in win.view_transfer_ws.lbl_rcpt_rec.text()
+    assert win.view_transfer_ws.receipt_transaction["state"] == "COMMITTED_VERIFIED"
+    assert win.view_transfer_ws.lbl_rcpt_rec.text() == "Doğrulanmış aktarım"
+    assert win.view_transfer_ws._receipt_report()["reconciliation_control"]["status"] == "NOT_APPLICABLE"
 
     win.verify_audit()
     assert win.view_audit.model.rowCount() >= 4
@@ -142,6 +146,7 @@ def test_ui_rc3_navigation_themes_tr_en_and_end_to_end_flow(tmp_path: Path) -> N
     assert not win.btn_cancel.isEnabled()
 
     win.run_rollback(win.state["last_tx_id"])
-    assert "ROLLED_BACK_VERIFIED" in win.view_recovery.lbl_status.text()
+    assert win.view_recovery.lbl_status.toolTip() == "ROLLED_BACK_VERIFIED"
+    assert win.view_recovery.lbl_status.text() == "Geri alma doğrulandı"
     win.close()
     app.processEvents()

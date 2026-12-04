@@ -18,15 +18,15 @@ from reconcilia_studio.core.sets import (
     check_set_compatibility,
     make_transfer_set,
 )
+from verification.parity.native_inputs import REPO_ROOT, candidate_workbook, excel_python
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-EXCEL_PYTHON = REPO_ROOT / ".local" / ".venv-excel" / "Scripts" / "python.exe"
+EXCEL_PYTHON = excel_python()
 RC3_XLSM = REPO_ROOT / ".local" / "build" / "Reconcilia_Excel_v2.0_RC3.xlsm"
 FALLBACK_XLSM = REPO_ROOT / ".local" / "build" / "Reconcilia_Excel_v2.0.xlsm"
 
 
 def _xlsm_path() -> Path:
-    return RC3_XLSM if RC3_XLSM.is_file() else FALLBACK_XLSM
+    return candidate_workbook() or (RC3_XLSM if RC3_XLSM.is_file() else FALLBACK_XLSM)
 
 
 _COM_INTERCHANGE_SCRIPT = r'''
@@ -135,7 +135,7 @@ print(json.dumps(out))
 '''
 
 
-@pytest.mark.skipif(not EXCEL_PYTHON.is_file() or not _xlsm_path().is_file(), reason="Excel COM or RC3 xlsm unavailable")
+@pytest.mark.skipif(not EXCEL_PYTHON.is_file() or not _xlsm_path().is_file(), reason="Excel COM or built .xlsm unavailable")
 def test_set_interchange_14_scenarios(tmp_path: Path) -> None:
     wb_copy = tmp_path / "Reconcilia_Interchange_Test.xlsm"
     shutil.copy2(_xlsm_path(), wb_copy)

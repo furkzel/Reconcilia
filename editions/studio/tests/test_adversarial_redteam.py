@@ -157,7 +157,7 @@ def test_cancellation_before_and_during_commit_rolls_back(tmp_path: Path) -> Non
     with pytest.raises(TransactionError, match="cancelled"):
         eng.execute_transfer(pre1["transaction"]["transaction_id"], cancel_check=lambda: True)
     assert not tgt.exists()
-    assert eng.get_transaction(pre1["transaction"]["transaction_id"])["state"] == "ROLLED_BACK_VERIFIED"
+    assert eng.get_transaction(pre1["transaction"]["transaction_id"])["state"] == "FAILED_SAFE"
 
     # Cancel right after write -> must unlink generated target & mark ROLLED_BACK_VERIFIED
     calls = 0

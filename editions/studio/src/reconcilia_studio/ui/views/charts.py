@@ -33,9 +33,8 @@ class ReconciliaChartWidget(QWidget):
         self.update()
 
     def set_language(self, lang: str) -> None:
-        self.lang = "en" if str(lang).lower().startswith("en") else "tr"
-        if self.mode == "empty" and not self.empty_message:
-            self.update()
+        self.lang = lang
+        self.update()
 
     def set_empty(self, title: str = "", message: str = "") -> None:
         self.mode = "empty"
@@ -88,25 +87,26 @@ class ReconciliaChartWidget(QWidget):
 
     def apply_analytics_result(self, res: dict[str, Any]) -> None:
         tid = str(res.get("template_id") or "")
+        title = f"{tid} · {t(f'chart_{tid}', self.lang)}" if tid in {f"A{number}" for number in range(1, 10)} else tid
         cols = [str(c.get("name", "")) for c in (res.get("columns") or [])]
         rows = list(res.get("rows") or [])
         if not rows:
-            self.set_empty(f"{tid}" if tid else "")
+            self.set_empty(title)
             return
         if tid == "A1":
             items = [(str(r[0]), float(r[2])) for r in rows[:12] if len(r) > 2 and r[2] is not None]
-            self.set_bar_data("A1 · Column Completeness (%)", [k for k, _ in items], [v for _, v in items])
+            self.set_bar_data(title, [k for k, _ in items], [v for _, v in items])
             return
         if tid == "A2":
             self.set_line_data(
-                "A2 · Monthly Sum Trend",
+                title,
                 [str(r[0]) for r in rows],
                 [float(r[2]) if r[2] is not None else 0.0 for r in rows],
             )
             return
         if tid == "A3":
             items = [(str(r[0]), float(r[-1])) for r in rows[:12] if r and r[-1] is not None]
-            self.set_bar_data("A3 · Category Total Breakdown", [k for k, _ in items], [v for _, v in items])
+            self.set_bar_data(title, [k for k, _ in items], [v for _, v in items])
             return
         if tid == "A4":
             devs = [i for i in range(1, len(cols))]
@@ -117,19 +117,19 @@ class ReconciliaChartWidget(QWidget):
                 for d in devs:
                     raw = r[d] if d < len(r) else None
                     mat[(o, d)] = None if raw is None else float(raw)
-            self.set_heatmap_data("A4 · Cumulative Development Triangle (unobserved blank)", origins, devs, mat)
+            self.set_heatmap_data(title, origins, devs, mat)
             return
         if tid == "A5":
             items = [(str(r[0]), float(r[1])) for r in rows if len(r) > 1 and r[1] is not None]
-            self.set_bar_data("A5 · Reporting Delay Distribution", [k for k, _ in items], [v for _, v in items])
+            self.set_bar_data(title, [k for k, _ in items], [v for _, v in items])
             return
         if tid == "A6":
             items = [(str(r[1]), float(r[2])) for r in rows[:12] if len(r) > 2 and r[2] is not None]
-            self.set_bar_data("A6 · Top-N Large Losses", [k for k, _ in items], [v for _, v in items])
+            self.set_bar_data(title, [k for k, _ in items], [v for _, v in items])
             return
         if tid == "A7":
-            items = [(f"Panel {r[0]}", float(r[2])) for r in rows if len(r) > 2 and r[2] is not None]
-            self.set_bar_data("A7 · Batch Source Sum Impact", [k for k, _ in items], [v for _, v in items])
+            items = [(f'{t("set_panel", self.lang)} {r[0]}', float(r[2])) for r in rows if len(r) > 2 and r[2] is not None]
+            self.set_bar_data(title, [k for k, _ in items], [v for _, v in items])
             return
         if tid == "A8":
             items = []
@@ -137,11 +137,11 @@ class ReconciliaChartWidget(QWidget):
                 total = sum(int(x) for x in r[1:] if x is not None)
                 if total > 0:
                     items.append((str(r[0]), float(total)))
-            self.set_bar_data("A8 · Control WARN/BLOCK Findings", [k for k, _ in items[:12]], [v for _, v in items[:12]])
+            self.set_bar_data(title, [k for k, _ in items[:12]], [v for _, v in items[:12]])
             return
         if tid == "A9":
             self.set_line_data(
-                "A9 · Monthly Amount Sum",
+                title,
                 [str(r[0]) for r in rows],
                 [float(r[4]) if len(r) > 4 and r[4] is not None else 0.0 for r in rows],
             )

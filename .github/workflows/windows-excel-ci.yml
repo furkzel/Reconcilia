@@ -6,9 +6,10 @@ on:
   workflow_dispatch:
     inputs:
       verify_signing:
-        description: 'Run Verify-ReleaseSignatures.ps1 against built RC3 bundle'
+        description: 'Verify the signed candidate bundle staged at .local/dist/signed-candidate'
         required: true
-        default: 'false'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -37,7 +38,22 @@ jobs:
         shell: pwsh
         run: |
           $env:PYTHONPATH = "$PWD/editions/studio/src;$PWD"
-          & .\.local\.ci-venv\Scripts\python.exe -B editions/excel/tools/build.py --new .local/build/Reconcilia_Excel_v2.0_RC3.xlsm
-          & .\.local\.ci-venv\Scripts\python.exe -B editions/excel/tools/test_enterprise.py --panel .local/build/Reconcilia_Excel_v2.0_RC3.xlsm
-          & .\.local\.ci-venv\Scripts\python.exe -B editions/excel/tools/test_e2e.py --panel .local/build/Reconcilia_Excel_v2.0_RC3.xlsm
-          & .\.local\.ci-venv\Scripts\python.exe -B -m pytest -p no:cacheprovider verification/parity -v
+          $env:RECONCILIA_EXCEL_PYTHON = (Resolve-Path .local/.ci-venv/Scripts/python.exe).Path
+          $nativeWorkbook = Join-Path $PWD '.local/build/Reconcilia_Excel_Native_Candidate.xlsm'
+          & $env:RECONCILIA_EXCEL_PYTHON -B editions/excel/tools/build.py --new $nativeWorkbook
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:RECONCILIA_XLSM = (Resolve-Path $nativeWorkbook).Path
+          foreach ($suite in 'test_enterprise.py', 'test_e2e.py', 'test_controls_integrity.py') {
+            & $env:RECONCILIA_EXCEL_PYTHON -B (Join-Path editions/excel/tools $suite) --panel $env:RECONCILIA_XLSM
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          & $env:RECONCILIA_EXCEL_PYTHON -B -m pytest -p no:cacheprovider verification/parity -v
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify signatures for the staged candidate
+        if: inputs.verify_signing
+        shell: pwsh
+        run: |
+          $bundle = '.local/dist/signed-candidate'
+          $manifest = Get-Content (Join-Path $bundle 'release_manifest.json') -Raw | ConvertFrom-Json
+          if ($manifest.git_commit -ne (git rev-parse HEAD)) { throw 'Staged bundle does not match the workflow commit.' }
+          & ./tools/Verify-ReleaseSignatures.ps1 -BundleDir $bundle

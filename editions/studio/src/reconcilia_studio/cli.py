@@ -13,7 +13,7 @@ from typing import Any
 from .core import analytics as an_mod
 from .core.profiles import ProfileStore, build_mapping_plan, make_company_profile, suggest_column_mappings
 from .core.readers import df_to_headers_rows, read_dataset_df
-from .i18n import normalize_lang, t
+from .i18n import SUPPORTED_LANGS, normalize_lang, t
 from .tx.engine import ReconciliaTxEngine, TransactionError
 
 
@@ -50,7 +50,7 @@ def _load_or_build_plan(args: argparse.Namespace, src_path: Path, tgt_path: Path
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="reconcilia-studio", description="Reconcilia Studio CLI")
-    ap.add_argument("--lang", default="tr", choices=["tr", "en"])
+    ap.add_argument("--lang", choices=SUPPORTED_LANGS)
     ap.add_argument("--workspace", default=".reconcilia", help="Transaction & ledger directory")
     ap.add_argument("--json", action="store_true", help="Machine-readable JSON output")
 
@@ -112,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "gui":
         from .ui.app import launch_gui
-        return launch_gui(workspace=args.workspace, lang=lang)
+        return launch_gui(workspace=args.workspace, lang=args.lang)
 
     if args.cmd == "inspect":
         out = engine.inspect_source(args.source, args.source_sheet)

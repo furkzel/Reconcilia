@@ -133,6 +133,7 @@ Private Type AktarimPlani
     soyBoyut As Double
     soyZaman As String
     kilitNotu As String             ' M12
+    paraBirimi As String            ' K18: validated ISO code for the receipt
     txId As String                  ' islem gunlugu kimligi
     ' Metrikler ve kalite skoru (-1 = uygulanamaz)
     mTamlik As Double
@@ -169,7 +170,9 @@ Public Sub Aktar()
     Dim liste As String
     Dim partiNo As Long, basarili As Long
     Dim sonuc As AktarimSonucu
+    Dim sonSeviye As String, belirsiz As Boolean
 
+    If Not ExcelYazmayaHazir() Then Exit Sub
     Set pnl = PanelSayfasi()
     If Not PanelHazirMi(pnl) Then Exit Sub
     adet = BlokSayisi(pnl)
@@ -215,6 +218,9 @@ Public Sub Aktar()
         ' ekrani zaten var. Yalnizca iptal / engel sonrasi karar sorulur.
         If sonuc = asTamam Then
             basarili = basarili + 1
+        ElseIf sonuc = asBelirsiz Then
+            belirsiz = True
+            Exit For
         ElseIf i < secilenSayi Then
             If MsgBox("PANEL " & k & IIf(sonuc = asIptal, " aktarilmadi (iptal).", " aktarilamadi (ENGEL / hata).") & _
                       vbNewLine & vbNewLine & "Kalan panellere (" & (secilenSayi - i) & ") devam edilsin mi?", _
@@ -228,13 +234,20 @@ Public Sub Aktar()
         DenetimSessiz
     End If
 
-    Bildir BS_OK, "Aktarim", "SIRALI AKTARIM BITTI" & vbNewLine & vbNewLine & _
+    sonSeviye = BS_ENGEL
+    If basarili = secilenSayi Then
+        sonSeviye = BS_OK
+    ElseIf basarili > 0 And Not belirsiz Then
+        sonSeviye = BS_DIKKAT
+    End If
+    Bildir sonSeviye, "Aktarim", IIf(belirsiz, "KURTARMA GEREKLI", "SIRALI AKTARIM SONUCU") & vbNewLine & vbNewLine & _
            "Parti no           : " & partiNo & vbNewLine & _
            "Secilen panel      : " & secilenSayi & vbNewLine & _
            "Aktarilan panel    : " & basarili & vbNewLine & vbNewLine & _
            "TUTAR MUTABAKATI" & vbNewLine & _
            IIf(g_MutabakatOzet = "", "   (aktarim yok)" & vbNewLine, Sigdir(g_MutabakatOzet, 500)) & vbNewLine & _
-           "HATIRLATMA: Ana dosyayi SIMDI kaydet, sonra bu paneli de kaydet." & vbNewLine & vbNewLine & _
+           IIf(belirsiz, "Ana dosyayi ve islem kanitlarini koruyun; yeni aktarima baslamayin.", _
+               "Yalnizca dogrulanmis aktarimlar yukaridaki sayiya dahildir.") & vbNewLine & vbNewLine & _
            "Hepsini birden geri almak icin 'Geri Al' calistirip" & vbNewLine & _
            "'parti' secenegini sec." & vbNewLine & vbNewLine & _
            "Yonetici ozeti: Denetim sayfasi (guncellendi)."
@@ -249,6 +262,7 @@ Public Sub AktarSecili()
 
     Dim pnl As Worksheet
 
+    If Not ExcelYazmayaHazir() Then Exit Sub
     Set pnl = PanelSayfasi()
     If Not PanelHazirMi(pnl) Then Exit Sub
     g_MutabakatOzet = ""
@@ -821,9 +835,25 @@ Private Function AktarIc(ByVal k As Long, ByVal sadeceIsaretli As Boolean, _
         EngelBildir p
         Exit Function
     End If
-    K30Kaydet p, 26, "COMMIT", "PASS", 0, "Ozel kilit alindi (.aplock)"
-    K30Kaydet p, 16, "COMMIT", "PASS", 0, "Kilit ve manifesto onaylandi"
     kilitAlindi = True
+    kurtarma = BekleyenKurtarmaNotu(p.hedefWb.FullName)
+    If kurtarma <> "" Then
+        K30Kaydet p, 16, "COMMIT", "BLOCK", 1, kurtarma
+        KEkle p, 1, True, kurtarma
+        EngelBildir p
+        KilitBirak p.hedefWb
+        Exit Function
+    End If
+    If HedefOnIziHesapla(p) <> p.hedefOnIzi Or PolitikaOzetiIzi() <> p.politikaIzi Then
+        KEkle p, 14, True, "Hedef veya politika onaydan sonra degisti. On Kontrol'u yeniden calistirin."
+        K30Kaydet p, 14, "COMMIT", "BLOCK", 1, "Kilit altinda onaylanan hedef veya politika izi degisti"
+        K30Kaydet p, 16, "COMMIT", "BLOCK", 1, "Onay yenilenmeli"
+        EngelBildir p
+        KilitBirak p.hedefWb
+        Exit Function
+    End If
+    K30Kaydet p, 26, "COMMIT", "PASS", 0, "Windows hedef kilidi alindi"
+    K30Kaydet p, 16, "COMMIT", "PASS", 0, "Kilit ve manifesto onaylandi"
     p.txId = YeniGuid()
     yazSonuc = Yaz(p)
     If kilitAlindi Then
@@ -831,7 +861,6 @@ Private Function AktarIc(ByVal k As Long, ByVal sadeceIsaretli As Boolean, _
         kilitAlindi = False
     End If
     If yazSonuc = asTamam Then
-        OnayManifestosuSil p.k
         If p.partiNo > 0 Then g_PartiHedefOnayAnahtar = p.hedefWb.FullName & "|" & CStr(p.hedefWs.Name)
     End If
     AktarIc = yazSonuc
@@ -1756,7 +1785,7 @@ Private Sub K18Kontrol(ByRef p As AktarimPlani)
         Exit Sub
     End If
 
-    If Not K18ParaBirimiUygunMu(p.kv(ccyJ), p.uygun, p.n, kDurum, bulguSay, kKanit) Then
+    If Not K18ParaBirimiUygunMu(p.kv(ccyJ), p.uygun, p.n, kDurum, bulguSay, kKanit, p.paraBirimi) Then
         KEkle p, 5, True, "PARA BIRIMI POLITIKASI ENGELLENDI (K18): " & kKanit
         K30Kaydet p, 18, p.aktifFaz, "BLOCK", bulguSay, kKanit
     Else
@@ -2278,6 +2307,7 @@ Private Function OnayAl(ByRef p As AktarimPlani) As Boolean
     ozet = ozet & vbNewLine & vbNewLine
     ozet = ozet & "Aylik dosya : " & Left$(p.kaynakTanim, 70) & vbNewLine
     ozet = ozet & "Ana dosya   : " & Left$(p.hedefTanim, 70) & vbNewLine
+    ozet = ozet & "Onaylarsaniz hedef ve panel, bekleyen degisiklikleriyle kaydedilir." & vbNewLine
     If p.yama Then
         ozet = ozet & "Kapsam      : SECILI SUTUN YAMASI (uzerine yazar)" & vbNewLine
     ElseIf p.sadeceIsaretli Then
@@ -2358,6 +2388,8 @@ Private Function Yaz(ByRef p As AktarimPlani) As AktarimSonucu
     Dim k24Tuttu As Boolean, k30Tuttu As Boolean
     Dim xOrig As Variant, tmpDbl As Double
     Dim k29D As String, k29B As Long, k29K As String
+    Dim diskWb As Workbook, diskWs As Worksheet, diskYol As String
+    Dim diskeYazmaBasladi As Boolean, paraBirimiEtiketi As String
 
     Yaz = asHata
     On Error GoTo YazHata
@@ -2598,23 +2630,8 @@ Private Function Yaz(ByRef p As AktarimPlani) As AktarimSonucu
             Exit For
         End If
     Next j
-    If k30Tuttu Then
-        If p.hedefWb.Saved Then
-            K30Kaydet p, 30, "COMMIT", "PASS", 0, "Geri okuma dogrulandi; hedef diske kaydedildi"
-        Else
-            K30Kaydet p, 30, "COMMIT", "WARN", 1, "Hafizada geri okuma dogrulandi; hedef dosya henuz diske kaydedilmedi"
-        End If
-    End If
-
     p.mMutabakat = IIf(hepsiTuttu And k13Tuttu And k24Tuttu And k30Tuttu, 1, 0)
     KaliteHesapla p
-
-    If tutarVar Then
-        g_MutabakatOzet = g_MutabakatOzet & "   PANEL " & p.k & ": " & IIf(hepsiTuttu, "TUTUYOR (", "FARK VAR (") & _
-                          TutarMetni(CDbl(kaynakToplam)) & " / " & TutarMetni(CDbl(yazilanToplam)) & ")" & vbNewLine
-    Else
-        g_MutabakatOzet = g_MutabakatOzet & "   PANEL " & p.k & ": tutar sutunu secilmemis" & vbNewLine
-    End If
 
     If p.tutarJ > 0 Then
         raporIlk = p.baslangic(p.tutarJ)
@@ -2639,12 +2656,12 @@ Private Function Yaz(ByRef p As AktarimPlani) As AktarimSonucu
         GunlukKaydet p.txId, p.hedefWb.FullName, "ROLLBACK_IN_PROGRESS", "reconcile_mismatch;aktarim=" & aktarimNo
         geriOk = GeriAlAktarimSessiz(aktarimNo, geriSebep)
         If geriOk Then
-            GunlukKaydet p.txId, p.hedefWb.FullName, "ROLLED_BACK_VERIFIED", "aktarimNo=" & aktarimNo
+            GunlukKaydet p.txId, p.hedefWb.FullName, "UNCERTAIN_REQUIRES_RECOVERY", "Hafizada geri alma; diskte dogrulanmadi."
             KarneYaz p.pnl, p.k, p.kDurum, TR("4 AKTAR: mutabakat uyu#smad#i, GER#I ALINDI  (") & Format$(Now, "dd.mm hh:nn") & ")", p.kalite
-            Yaz = asGeriAlindi
+            Yaz = asBelirsiz
             Bildir BS_ENGEL, "Mutabakat", "MUTABAKAT TUTMADI - AKTARIM OTOMATIK GERI ALINDI (PANEL " & p.k & ")" & vbNewLine & vbNewLine & _
                    mutabakatMetni & vbNewLine & IIf(k13Metni <> "", "K13: " & k13Metni & vbNewLine, "") & vbNewLine & _
-                   "Yazilan hucreler geri alindi ve Gecmis'e islendi."
+                   "Hafizadaki duzeltme diskte dogrulanmadi. Kayitlari koruyun ve kurtarma sorumlusuna basvurun."
         Else
             GunlukKaydet p.txId, p.hedefWb.FullName, "UNCERTAIN_REQUIRES_RECOVERY", geriSebep
             KarneYaz p.pnl, p.k, p.kDurum, TR("4 AKTAR: BEL#IRS#IZ DURUM (kurtarma gerekli)"), p.kalite
@@ -2681,14 +2698,46 @@ Private Function Yaz(ByRef p As AktarimPlani) As AktarimSonucu
                 p.kaynakWb.Name, CStr(p.kaynakWs.Name), p.hedefWb.Name, CStr(p.hedefWs.Name)
     End If
 
-    GunlukKaydet p.txId, p.hedefWb.FullName, "COMMITTED_VERIFIED", "aktarimNo=" & aktarimNo
+    ' Persist backup cells and the journal's in-flight state before target Save.
+    KitabiKaliciKaydet ThisWorkbook
+    diskeYazmaBasladi = True
+    KitabiKaliciKaydet p.hedefWb
+    Set diskWb = DiskKopyasiniAc(p.hedefWb, p.txId, diskYol)
+    Set diskWs = diskWb.Worksheets(p.hedefWs.Name)
+    For j = 1 To p.adet
+        k30Imza = IIf(p.formul(j), "F;", "V;") & "SHA256=" & _
+                   AralikSha256(diskWs, p.hedefNo(j), p.baslangic(j), p.baslangic(j) + n - 1, p.formul(j))
+        If Right$(k30Imza, 1) = "?" Or k30Imza <> yazImzalar(j) Then
+            Err.Raise vbObjectError + 1127, , "Diske kaydedilen aralik beklenen icerikle eslesmiyor."
+        End If
+    Next j
+    DiskKopyasiniKapat diskWb, diskYol
+    Set diskWb = Nothing
+    diskYol = ""
+    K30Kaydet p, 30, "COMMIT", "PASS", 0, "Diskten acilan hedef kopyasinda yazilan araliklarin SHA-256 izleri eslesti."
     K30KarneAktar p
     K29DenetimZinciriDogrula k29D, k29B, k29K
     K30Kaydet p, 29, "AUDIT", k29D, k29B, k29K
+    If k29D = "BLOCK" Or k29D = "ERROR" Then Err.Raise vbObjectError + 1128, , "Denetim zinciri dogrulanamadi."
+    OnayManifestosuSil p.k
     KontrolSonuclariniIsle p
     KontrolKataloguYaz
+    GunlukKaydet p.txId, p.hedefWb.FullName, "COMMITTED_VERIFIED", _
+                 "aktarimNo=" & aktarimNo & ";ranges_sha256=" & Sha256Utf8(Join(yazImzalar, vbLf)), True
     Yaz = asTamam
+    On Error Resume Next    ' The verified outcome survives presentation failures.
 
+    If tutarVar Then
+        If p.paraBirimi = "" Then
+            paraBirimiEtiketi = " (para birimi belirtilmedi)"
+        Else
+            paraBirimiEtiketi = " " & p.paraBirimi
+        End If
+        g_MutabakatOzet = g_MutabakatOzet & "PANEL " & p.k & " | " & SayiMetni(n) & " satir | fark " & _
+                          TutarMetni(CDbl(kaynakToplam - yazilanToplam)) & paraBirimiEtiketi & vbNewLine
+    Else
+        g_MutabakatOzet = g_MutabakatOzet & "PANEL " & p.k & " | " & SayiMetni(n) & " satir | tutar sutunu secilmemis" & vbNewLine
+    End If
     If p.toplam = 1 Then
         Bildir BS_OK, "Aktarim", "PANEL " & p.k & IIf(p.yama, " YAMASI", "") & " aktarildi." & vbNewLine & vbNewLine & _
                "Parti no        : " & p.partiNo & vbNewLine & _
@@ -2699,30 +2748,33 @@ Private Function Yaz(ByRef p As AktarimPlani) As AktarimSonucu
                "Ana dosya       : " & Left$(p.hedefTanim, 70) & vbNewLine & vbNewLine & _
                "TUTAR MUTABAKATI" & vbNewLine & _
                IIf(tutarVar, _
-                   "   Kaynaktan okunan   : " & TutarMetni(CDbl(kaynakToplam)) & vbNewLine & _
-                   "   Hedefe yazilan     : " & TutarMetni(CDbl(yazilanToplam)) & vbNewLine & _
+                   "   Kaynaktan okunan   : " & TutarMetni(CDbl(kaynakToplam)) & paraBirimiEtiketi & vbNewLine & _
+                   "   Hedefe yazilan     : " & TutarMetni(CDbl(yazilanToplam)) & paraBirimiEtiketi & vbNewLine & _
                    "   Hedef onceki toplam: " & TutarMetni(CDbl(hedefOnceki)) & vbNewLine & _
                    "   Hedef yeni toplam  : " & TutarMetni(CDbl(hedefYeni)) & vbNewLine & _
-                   "   FARK               : " & TutarMetni(CDbl(kaynakToplam - yazilanToplam)) & _
+                   "   FARK               : " & TutarMetni(CDbl(kaynakToplam - yazilanToplam)) & paraBirimiEtiketi & _
                    IIf(tutarTuttu, "   (TUTUYOR)", "   (FARK VAR)") & vbNewLine, _
                    "   (tutar sutunu secilmemis)" & vbNewLine) & vbNewLine & _
-               "HATIRLATMA: Ana dosyayi SIMDI kaydet, sonra bu paneli de kaydet." & vbNewLine & _
-               "Ikisi birlikte kaydedilmezse Gecmis kaydi ile dosyanin" & vbNewLine & _
-               "gercek durumu birbirinden ayrisir."
+               "Hedef kaydedildi, diskten dogrulandi ve denetim kaydi saklandi."
     End If
+    On Error GoTo 0
     Exit Function
 
 YazHata:
     hataMsg = Err.Number & " - " & Err.Description
     On Error Resume Next
+    DiskKopyasiniKapat diskWb, diskYol
     HesapAc
     DurumCubugu ""
-    If yazBasladi And logYazildi Then
+    If diskeYazmaBasladi Then
+        GunlukKaydet p.txId, p.hedefWb.FullName, "UNCERTAIN_REQUIRES_RECOVERY", hataMsg
+        Yaz = asBelirsiz
+    ElseIf yazBasladi And logYazildi Then
         GunlukKaydet p.txId, p.hedefWb.FullName, "ROLLBACK_IN_PROGRESS", hataMsg
         geriOk = GeriAlAktarimSessiz(aktarimNo, geriSebep)
         If geriOk Then
-            GunlukKaydet p.txId, p.hedefWb.FullName, "ROLLED_BACK_VERIFIED", hataMsg
-            Yaz = asGeriAlindi
+            GunlukKaydet p.txId, p.hedefWb.FullName, "UNCERTAIN_REQUIRES_RECOVERY", hataMsg & "; hafizada geri alindi"
+            Yaz = asBelirsiz
         Else
             GunlukKaydet p.txId, p.hedefWb.FullName, "UNCERTAIN_REQUIRES_RECOVERY", hataMsg & "; " & geriSebep
             Yaz = asBelirsiz
@@ -2743,7 +2795,7 @@ YazHata:
     On Error GoTo 0
     Bildir BS_ENGEL, "Hata", "YAZMA SIRASINDA HATA - PANEL " & p.k & vbNewLine & vbNewLine & _
            "Hata : " & hataMsg & vbNewLine & vbNewLine & _
-           IIf(Yaz = asGeriAlindi, "Otomatik geri alma tamamlandi.", "Ana dosyayi ve Rapor'u kontrol edin.")
+           IIf(Yaz = asBelirsiz, "Kurtarma gerekli. Ana dosyayi, Rapor'u ve islem kanitlarini koruyun.", "Hedefe yazilmadi.")
 
 End Function
 
@@ -3873,7 +3925,7 @@ End Function
 
 Private Sub K14Kontrol(ByRef p As AktarimPlani)
 
-    Dim anahtar As String, onceki As String, hIzi As String
+    Dim anahtar As String, onceki As String
     Dim parcalar() As String
 
     SoyBilgisi p
@@ -3883,8 +3935,7 @@ Private Sub K14Kontrol(ByRef p As AktarimPlani)
     End If
     p.planIzi = PlanIziHesapla(p)
     p.kaynakIzi = KaynakIziHesapla(p)
-    hIzi = HedefKayitIzi(p.hedefWs, p.hedefNo, p.gercekAdet, p.enKucukBas, p.enBuyukBas + p.n - 1, p.formul)
-    p.hedefOnIzi = Sha256Utf8(SonDoluSatir(p.hedefWs) & "|" & p.enKucukBas & "|" & p.enBuyukBas & "|" & p.eklenecekSatir & "|" & hIzi)
+    p.hedefOnIzi = HedefOnIziHesapla(p)
     p.politikaIzi = PolitikaOzetiIzi()
     anahtar = "OKIZ|" & p.k
     If p.kuru Then
@@ -3905,6 +3956,14 @@ Private Sub K14Kontrol(ByRef p As AktarimPlani)
     KTamam p, 14
 
 End Sub
+
+
+Private Function HedefOnIziHesapla(ByRef p As AktarimPlani) As String
+    Dim hIzi As String
+    hIzi = HedefKayitIzi(p.hedefWs, p.hedefNo, p.gercekAdet, p.enKucukBas, p.enBuyukBas + p.n - 1, p.formul)
+    HedefOnIziHesapla = Sha256Utf8(SonDoluSatir(p.hedefWs) & "|" & p.enKucukBas & "|" & p.enBuyukBas & "|" & _
+                                  p.eklenecekSatir & "|" & hIzi)
+End Function
 
 
 ' ------------------------------------------------------------

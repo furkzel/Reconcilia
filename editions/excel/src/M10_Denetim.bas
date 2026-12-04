@@ -40,20 +40,20 @@ Private Const LST_KARNE As Long = 344          ' Listeler<k>: 1..K_SAYI durum, +
 ' Hucre/sekil icin Turkce ad
 Public Function KontrolAdi(ByVal n As Long) As String
     Select Case n
-        Case 1: KontrolAdi = TR("Dosya, ba#sl#ik & hedef")
-        Case 2: KontrolAdi = TR("M#ukerrer aktar#im")
-        Case 3: KontrolAdi = TR("Son sat#ir & kuyruk")
-        Case 4: KontrolAdi = TR("Zorunlu (ye#sil) s#utun")
-        Case 5: KontrolAdi = TR("Veri tipi & sabit de#ger")
-        Case 6: KontrolAdi = TR("Bi#cim & kod korumas#i")
-        Case 7: KontrolAdi = TR("Tutar & mutabakat")
-        Case 8: KontrolAdi = TR("Hasar / ihbar tarihi")
-        Case 9: KontrolAdi = TR("Anahtar tekilli#gi")
-        Case 10: KontrolAdi = TR("D#onem tutarl#il#i#g#i")
-        Case 11: KontrolAdi = TR("Makull#uk & ayk#ir#i de#ger")
-        Case 12: KontrolAdi = TR("#Sema & kod kaymas#i")
-        Case 13: KontrolAdi = TR("Katmanl#i mutabakat")
-        Case 14: KontrolAdi = TR("Kaynak b#ut#unl#u#g#u & soy")
+        Case 1: KontrolAdi = ExcelMetni("Dosya, ba#sl#ik & hedef", "Workbooks and target", "Classeurs et cible")
+        Case 2: KontrolAdi = ExcelMetni("M#ukerrer aktar#im", "Duplicate transfer", "Transfert en double")
+        Case 3: KontrolAdi = ExcelMetni("Son sat#ir & kuyruk", "End of source data", "Fin des donn#ees source")
+        Case 4: KontrolAdi = ExcelMetni("Zorunlu (ye#sil) s#utun", "Required columns", "Colonnes obligatoires")
+        Case 5: KontrolAdi = ExcelMetni("Veri tipi & sabit de#ger", "Types and fixed values", "Types et valeurs fixes")
+        Case 6: KontrolAdi = ExcelMetni("Bi#cim & kod korumas#i", "Formats and identifiers", "Formats et identifiants")
+        Case 7: KontrolAdi = ExcelMetni("Tutar & mutabakat", "Amount reconciliation", "Rapprochement des montants")
+        Case 8: KontrolAdi = ExcelMetni("Hasar / ihbar tarihi", "Claim / report dates", "Dates de sinistre et de d#eclaration")
+        Case 9: KontrolAdi = ExcelMetni("Anahtar tekilli#gi", "Unique keys", "Unicit#e des cl#es")
+        Case 10: KontrolAdi = ExcelMetni("D#onem tutarl#il#i#g#i", "Period consistency", "Coh#erence de la p#eriode")
+        Case 11: KontrolAdi = ExcelMetni("Makull#uk & ayk#ir#i de#ger", "Plausibility and outliers", "Plausibilit#e et valeurs atypiques")
+        Case 12: KontrolAdi = ExcelMetni("#Sema & kod kaymas#i", "Schema and code drift", "Variations de sch#ema et de codes")
+        Case 13: KontrolAdi = ExcelMetni("Katmanl#i mutabakat", "Segment reconciliation", "Rapprochement par segment")
+        Case 14: KontrolAdi = ExcelMetni("Kaynak b#ut#unl#u#g#u & soy", "Source integrity and lineage", "Int#egrit#e et tra#cabilit#e source")
     End Select
 End Function
 
@@ -114,7 +114,7 @@ Public Sub KarneCiz(ByVal pnl As Worksheet, ByVal k As Long)
 
     c = BlokSutun(k) + OFS_KARNE
     With pnl.Cells(KARNE_BASLIK, c)
-        .Value = TR("KONTROL NOKTALARI")
+        .Value = ExcelMetni("KONTROL NOKTALARI", "CONTROL CHECKS", "POINTS DE CONTR#OLE")
         .Font.Bold = True
         .Font.Color = Palet(prZemin)
         .Interior.Color = Palet(prBlokBaslik)
@@ -123,24 +123,7 @@ Public Sub KarneCiz(ByVal pnl As Worksheet, ByVal k As Long)
     End With
     On Error Resume Next
     pnl.Cells(KARNE_BASLIK, c).ClearComments
-    pnl.Cells(KARNE_BASLIK, c).AddComment _
-        "AKTUERYAL KONTROL NOKTALARI" & vbLf & _
-        "K1 dosya, baslik, salt okunur, hedef aralik" & vbLf & _
-        "K2 mukerrer aktarim" & vbLf & _
-        "K3 son satir / toplam satiri" & vbLf & _
-        "K4 zorunlu (yesil) sutun ve bos hucre" & vbLf & _
-        "K5 veri tipi ve sabit deger tipi" & vbLf & _
-        "K6 bastaki sifir, uzun numara, formul metni, #####" & vbLf & _
-        "K7 tutar butunlugu ve 4'lu mutabakat" & vbLf & _
-        "K8 hasar / ihbar tarih mantigi" & vbLf & _
-        "K9 anahtar tekilligi, birebir kopya satir" & vbLf & _
-        "K10 donem sonu ve makul tarih araligi" & vbLf & _
-        "K11 z-skor, buyuk hasar, Benford" & vbLf & _
-        "K12 sema ve kirilim kodu kaymasi" & vbLf & _
-        "K13 kirilim bazinda adet ve tutar mutabakati" & vbLf & _
-        "K14 On Kontrol -> Aktar kaynak izi ve soy" & vbLf & vbLf & _
-        "K1, K4, K5: YENILE ve eslestirmede canli." & vbLf & _
-        "Hepsi: 3 On Kontrol ve 4 AKTAR."
+    pnl.Cells(KARNE_BASLIK, c).AddComment TR("H#izl#i #ozet. Faz, durum ve kan#it i#cin Kontroller'i a#c#in (K01#-K30).")
     pnl.Cells(KARNE_BASLIK, c).Comment.Visible = False
     pnl.Cells(KARNE_BASLIK, c).Comment.Shape.TextFrame.AutoSize = True
     On Error GoTo 0
@@ -177,6 +160,17 @@ Public Sub KarneYaz(ByVal pnl As Worksheet, ByVal k As Long, durum() As String, 
 End Sub
 
 
+Public Sub KarneGorunumunuYenile(ByVal pnl As Worksheet, ByVal k As Long)
+    Dim durum() As String, notMetni As String
+    If Not SayfaVarMi(SAYFA_LISTE_ONEK & k) Then
+        KarneCiz pnl, k
+        Exit Sub
+    End If
+    notMetni = KarneOku(k, durum)
+    KarneHucreleri pnl, k, durum, notMetni, KarneKalite(k)
+End Sub
+
+
 Private Sub KarneHucreleri(ByVal pnl As Worksheet, ByVal k As Long, durum() As String, ByVal notMetni As String, _
                            ByVal kalite As Double)
 
@@ -184,7 +178,6 @@ Private Sub KarneHucreleri(ByVal pnl As Worksheet, ByVal k As Long, durum() As S
     Dim isaret As String
     Dim zemin As Long, yazi As Long
     Dim dahil As Boolean
-    Dim ok As Long, dikkat As Long, engel As Long, bekleyen As Long
 
     c = BlokSutun(k) + OFS_KARNE
     dahil = DahilMi(pnl, k)
@@ -200,43 +193,28 @@ Private Sub KarneHucreleri(ByVal pnl As Worksheet, ByVal k As Long, durum() As S
             zemin = Palet(prZemin)
             yazi = Palet(prPasifMetin)
         End If
-        Select Case durum(n)
-            Case KD_OK:       ok = ok + 1
-            Case KD_DIKKAT:   dikkat = dikkat + 1
-            Case KD_ENGEL:    engel = engel + 1
-            Case KD_BEKLIYOR: bekleyen = bekleyen + 1
-        End Select
         With pnl.Cells(KARNE_ILK + n - 1, c)
-            .Value = isaret & "   K" & n & "   " & KontrolAdi(n) & IIf(dahil, DurumEki(durum(n)), "")
+            .Value = isaret & "  K" & n & "  " & KontrolAdi(n)
             .Interior.Color = zemin
             .Font.Color = yazi
             .Font.Bold = (dahil And (durum(n) = KD_DIKKAT Or durum(n) = KD_ENGEL))
             .Font.Size = YZ_GOVDE
             .IndentLevel = 1
+            .ShrinkToFit = True
+            .HorizontalAlignment = xlLeft
             .Borders(xlEdgeBottom).LineStyle = xlContinuous
             .Borders(xlEdgeBottom).Weight = xlHairline
             .Borders(xlEdgeBottom).Color = Palet(prCizgi)
         End With
     Next n
 
-    ' --- Baslik rozeti (PN-03): "11 OK . 2 ! . 0 X" (gliflerle) ---
     With pnl.Cells(KARNE_BASLIK, c)
-        If dahil Then
-            .Value = TR("KONTROL NOKTALARI   ") & ok & " " & ChrW(10003) & "  " & ChrW(183) & "  " & dikkat & " !  " & _
-                     ChrW(183) & "  " & engel & " " & ChrW(10005) & IIf(bekleyen > 0, "  " & ChrW(183) & "  " & bekleyen & " " & ChrW(9675), "")
-            If engel > 0 Then
-                .Interior.Color = Palet(prEngelZemin): .Font.Color = Palet(prEngel)
-            ElseIf dikkat > 0 Or bekleyen > 0 Then
-                .Interior.Color = Palet(prDikkatZemin): .Font.Color = Palet(prDikkat)
-            Else
-                .Interior.Color = Palet(prOkZemin): .Font.Color = Palet(prOk)
-            End If
-        Else
-            .Value = TR("KONTROL NOKTALARI   #-  aktar#ima dahil de#gil")
-            .Interior.Color = Palet(prYuzey): .Font.Color = Palet(prPasifMetin)
-        End If
+        .Value = ExcelMetni("KONTROL NOKTALARI", "CONTROL CHECKS", "POINTS DE CONTR#OLE")
+        .Interior.Color = Palet(prTabloBaslik)
+        .Font.Color = Palet(prMetin)
         .Font.Bold = True
         .Font.Size = YZ_GOVDE
+        .ShrinkToFit = True
     End With
 
     ' --- Veri kalitesi skoru (DN-06) ---
@@ -246,44 +224,28 @@ Private Sub KarneHucreleri(ByVal pnl As Worksheet, ByVal k As Long, durum() As S
         .Font.Bold = True
         .Interior.Color = Palet(prZemin)
         If kalite < 0 Or Not dahil Then
-            .Value = TR("Veri kalitesi   #-   (#On Kontrol ile hesaplan#ir)")
+            .Value = ExcelMetni("Veri kalitesi bekliyor", "Data quality pending", "Qualit#e des donn#ees en attente")
             .Font.Color = Palet(prPasifMetin)
             .Font.Bold = False
         Else
-            .Value = TR("Veri kalitesi   ") & Format$(kalite, "0") & " / 100" & _
-                     IIf(kalite >= Esik(ekKaliteHedef), "   " & ChrW(10003), TR("   hedef ") & Format$(Esik(ekKaliteHedef), "0"))
+            .Value = ExcelMetni("Veri kalitesi ", "Data quality ", "Qualit#e ") & Format$(kalite, "0") & " / 100" & _
+                     IIf(kalite >= Esik(ekKaliteHedef), "   " & ChrW(10003), _
+                         ExcelMetni("  hedef ", "  threshold ", "  seuil ") & Format$(Esik(ekKaliteHedef), "0"))
             .Font.Color = IIf(kalite >= Esik(ekKaliteHedef), Palet(prOk), Palet(prDikkat))
         End If
+        .ShrinkToFit = True
     End With
 
     With pnl.Cells(KARNE_NOT, c)
         .Value = HucreMetni(notMetni)
         .WrapText = True
-        .EntireRow.RowHeight = 28
         .Font.Italic = True
         .Font.Size = YZ_DIPNOT
         .Font.Color = Palet(prIkincilMetin)
         .IndentLevel = 1
     End With
-    With pnl.Cells(KARNE_NOT + 1, c)
-        .Value = "K15-K30 kapsam -> Kontroller sekmesi"
-        .Font.Size = YZ_DIPNOT
-        .Font.Bold = True
-        .Font.Color = Palet(prVurgu)
-        .Interior.Color = Palet(prVurguZemin)
-        .IndentLevel = 1
-    End With
-
+    pnl.Cells(KARNE_NOT + 1, c).Clear
 End Sub
-
-
-Private Function DurumEki(ByVal d As String) As String
-    Select Case d
-        Case KD_ENGEL:  DurumEki = TR("  #*  ENGEL")
-        Case KD_YOK:    DurumEki = TR("  #*  yok")
-        Case Else:      DurumEki = ""
-    End Select
-End Function
 
 
 ' Listeler'de saklanan son karne (Listeler bossa hepsi "-")
@@ -388,7 +350,7 @@ Public Sub HazirlikGuncelle(ByVal pnl As Worksheet)
     For k = 1 To BlokSayisi(pnl)
         If Not BlokGizliMi(pnl, k) And DahilMi(pnl, k) Then
             dahil = dahil + 1
-            Select Case HazirlikDurumu(k)
+            Select Case OnKontrolHazirlik(k)
                 Case KD_ENGEL:    engel = engel + 1
                 Case KD_BEKLIYOR: bekleyen = bekleyen + 1
                 Case KD_DIKKAT:   dikkat = dikkat + 1
@@ -398,14 +360,22 @@ Public Sub HazirlikGuncelle(ByVal pnl As Worksheet)
     Next k
 
     ' BT-07: tek satir, durum zemini + ayni anlamda koyu metin
-    If dahil = 0 Then
-        metin = TR("HAZIRLIK   aktar#ima dahil panel yok  #*  'Bu paneli aktar' = Evet")
+    If ThisWorkbook.ReadOnly Then
+        metin = ExcelMetni("Panel salt okunur", "Panel is read-only", "Panneau en lecture seule")
+        engel = engel + 1
+    ElseIf dahil = 0 Then
+        metin = ExcelMetni("Aktar#im i#cin bir panel se#cin", "Select a panel for transfer", "S#electionnez un panneau #a transf#erer")
     Else
-        metin = TR("HAZIRLIK   ") & (hazir + dikkat) & " / " & dahil & TR(" panel haz#ir")
-        If dikkat > 0 Then metin = metin & "   " & ChrW(183) & "   " & dikkat & TR(" d#ikkatli (!)")
-        If bekleyen > 0 Then metin = metin & "   " & ChrW(183) & "   " & bekleyen & TR(" #On Kontrol bekliyor")
-        If engel > 0 Then metin = metin & "   " & ChrW(183) & "   " & engel & " ENGEL (" & ChrW(10005) & ")"
-        If engel = 0 And bekleyen = 0 Then metin = metin & "   " & ChrW(183) & TR("   4 AKTAR'a haz#ir")
+        metin = ExcelMetni("#On kontrol ", "Preflight ", "Pr#econtr#ole ") & (hazir + dikkat) & " / " & dahil
+        If engel > 0 Then
+            metin = metin & TR("  #*  ") & engel & ExcelMetni(" engel", " blocked", " bloqu#e(s)")
+        ElseIf bekleyen > 0 Then
+            metin = metin & TR("  #*  ") & bekleyen & ExcelMetni(" bekliyor", " pending", " en attente")
+        ElseIf dikkat > 0 Then
+            metin = metin & TR("  #*  ") & dikkat & ExcelMetni(" uyar#i", " with warnings", " avec alertes")
+        Else
+            metin = metin & TR("  #*  ") & ExcelMetni("Sonu#clar#i inceleyin", "Review results", "Examinez les r#esultats")
+        End If
     End If
 
     On Error Resume Next
@@ -431,6 +401,50 @@ Public Sub HazirlikGuncelle(ByVal pnl As Worksheet)
     On Error GoTo 0
 
 End Sub
+
+
+' K16 is recorded after the full preflight and manifest, including blockers
+' beyond the quick mapping card. A commit result is a receipt, not a new approval.
+Private Function OnKontrolHazirlik(ByVal k As Long) As String
+    Dim run As String, manifest As String, runParts() As String, parts() As String
+    Dim durum As String, faz As String, bulgu As Long, kanit As String, tx As String, sonucRun As String, zaman As String
+    Dim onayZamani As Date, dakika As Long
+
+    OnKontrolHazirlik = KD_BEKLIYOR
+    If BellekOku("KSTALE|" & k) <> "" Then Exit Function
+    run = BellekOku("KRUN|" & k)
+    If run = "" Then
+        If HazirlikDurumu(k) = KD_ENGEL Then OnKontrolHazirlik = KD_ENGEL
+        Exit Function
+    End If
+    runParts = Split(run, vbTab)
+    If Not KontrolSonucOku(k, "K16", durum, faz, bulgu, kanit, tx, sonucRun, zaman) Then Exit Function
+    If sonucRun <> runParts(0) Then Exit Function
+    If durum = "BLOCK" Or durum = "ERROR" Then
+        OnKontrolHazirlik = KD_ENGEL
+        Exit Function
+    End If
+    If durum <> "PASS" Or faz <> "PREFLIGHT" Then Exit Function
+    If KontrolSonucOku(k, "K29", durum, faz, bulgu, kanit, tx, sonucRun, zaman) Then
+        If sonucRun = runParts(0) And (durum = "BLOCK" Or durum = "ERROR") Then
+            OnKontrolHazirlik = KD_ENGEL
+            Exit Function
+        End If
+    End If
+    manifest = BellekOku("MAN|" & k)
+    If manifest = "" Then Exit Function
+    parts = Split(manifest, vbTab)
+    If UBound(parts) <> 5 Then Exit Function
+    zaman = parts(5)
+    If Len(zaman) <> 19 Then Exit Function
+    On Error GoTo Cikis
+    onayZamani = DateSerial(CInt(Left$(zaman, 4)), CInt(Mid$(zaman, 6, 2)), CInt(Mid$(zaman, 9, 2))) + _
+                 TimeSerial(CInt(Mid$(zaman, 12, 2)), CInt(Mid$(zaman, 15, 2)), CInt(Right$(zaman, 2)))
+    dakika = DateDiff("n", onayZamani, Now)
+    If dakika < 0 Or dakika > 720 Then Exit Function
+    OnKontrolHazirlik = HazirlikDurumu(k)
+Cikis:
+End Function
 
 
 ' Bir panelin hazirlik durumu: KD_ENGEL / KD_BEKLIYOR / KD_DIKKAT / KD_OK
@@ -491,25 +505,26 @@ Public Sub HazirlikGoster()
 
     Dim pnl As Worksheet
     Dim k As Long
-    Dim metin As String, notMetni As String
-    Dim durum() As String
+    Dim metin As String, etiket As String
 
     Set pnl = PanelSayfasi()
     If Not PanelHazirMi(pnl) Then Exit Sub
 
     For k = 1 To BlokSayisi(pnl)
         If Not BlokGizliMi(pnl, k) Then
-            notMetni = KarneOku(k, durum)
+            Select Case OnKontrolHazirlik(k)
+                Case KD_ENGEL: etiket = TR("Engel var. Kontroller'i a#c#in.")
+                Case KD_DIKKAT: etiket = TR("#On kontrol tamamland#i. Uyar#ilar#i inceleyin.")
+                Case KD_OK: etiket = TR("#On kontrol tamamland#i. Sonu#clar#i inceleyin.")
+                Case Else: etiket = TR("G#uncel bir #on kontrol gerekiyor.")
+            End Select
             metin = metin & "PANEL " & k & IIf(DahilMi(pnl, k), " (dahil)", " (dahil degil)") & "  " & _
                     Left$(AyarMetni(pnl, k, SATIR_KAYNAK_DOSYA), 30) & vbNewLine & _
-                    "   " & HazirlikEtiketi(k) & vbNewLine & _
-                    "   " & Replace(KarneSatiri(durum), vbNewLine, vbNewLine & "   ") & vbNewLine
+                    "   " & etiket & vbNewLine
         End If
     Next k
 
-    MsgBox "AKTARIM HAZIRLIGI" & vbNewLine & vbNewLine & Sigdir(metin, 800) & vbNewLine & _
-           "OK = gecti, DIKKAT = okunup onaylanir, ENGEL = aktarim yapilamaz," & vbNewLine & _
-           "- = On Kontrol bekliyor, YOK = bu panelde uygulanmaz.", vbInformation, "Hazirlik"
+    MsgBox Sigdir(metin, 900), vbInformation, TR("Aktar#im haz#irl#g#i")
 
 End Sub
 
@@ -665,6 +680,7 @@ Private Sub DenetimYaz()
     On Error Resume Next
     ws.Cells.ClearOutline
     On Error GoTo 0
+    ws.UsedRange.UnMerge
     ws.UsedRange.Clear
     ws.Cells.Font.Name = PANEL_YAZI_TIPI
     ws.Cells.Font.Size = YZ_GOVDE
@@ -716,6 +732,8 @@ Private Sub DenetimYaz()
     TabloBasligiBicim ws.Range(ws.Cells(r, 2), ws.Cells(r, 7))
     ws.Range(ws.Cells(r, 2), ws.Cells(r, 3)).Merge
     ws.Range(ws.Cells(r, 4), ws.Cells(r, 6)).HorizontalAlignment = xlRight
+    ws.Range(ws.Cells(r, 2), ws.Cells(r, 7)).WrapText = True
+    ws.Rows(r).RowHeight = 29
     For n = 1 To K_SAYI
         r = r + 1
         ws.Range(ws.Cells(r, 2), ws.Cells(r, 3)).Merge
@@ -780,6 +798,8 @@ Private Sub DenetimYaz()
     r = rSurec + 10
     BaslikSatiri ws, r, Array("TARIH", TR("KAYNAK (ayl#ik)"), "HEDEF (ana dosya)", "PANEL", "PARTI", _
                               TR("AKTARIM NO"), TR("SATIR"), "AYLIK TOPLAM", "MUTABAKAT", "DURUM", TR("KAL#ITE"), TR("KULLANICI"))
+    ws.Range(ws.Cells(r, 2), ws.Cells(r, 13)).WrapText = True
+    ws.Rows(r).RowHeight = 29
     ws.Range(ws.Cells(r, 5), ws.Cells(r, 9)).HorizontalAlignment = xlRight
     If son >= 2 Then
         For i = UBound(v, 1) To 1 Step -1
@@ -815,7 +835,7 @@ Private Sub DenetimYaz()
     End If
     If sayac = 0 Then ws.Cells(r + 1, 2).Value = TR("Hen#uz aktar#im yok.")
 
-    DenetimTrend ws, ilkAy, aylikSatir, aylikTutar, rK, rK + K_SAYI, (toplamAktarim > 0)
+    DenetimTrend ws, ilkAy, aylikSatir, aylikTutar, rK, rK + K_SAYI
     With ws.PageSetup
         .PaperSize = xlPaperA4
         .Orientation = xlLandscape
@@ -834,9 +854,21 @@ Private Sub DenetimYaz()
 End Sub
 
 
+Public Sub KontrollerAc()
+    EkranKilitle
+    On Error GoTo Cikis
+    KontrolKataloguYaz
+    ThisWorkbook.Worksheets(SAYFA_KONTROLLER).Activate
+    ActiveWindow.ScrollRow = 1
+    ActiveWindow.ScrollColumn = 1
+Cikis:
+    EkranAc
+End Sub
+
+
 Public Sub KontrolKataloguYaz(Optional ByVal kEngel As Sozluk = Nothing, Optional ByVal kDikkat As Sozluk = Nothing, _
                               Optional ByVal kSon As Sozluk = Nothing, Optional ByVal hasRuns As Boolean = False)
-    Dim ws As Worksheet, r As Long, n As Long, eskiAktif As Object
+    Dim ws As Worksheet, pnl As Worksheet, r As Long, n As Long, eskiAktif As Object
     Dim kodlar As Variant, adlar As Variant, fazlar As Variant, onemler As Variant, aciklamalar As Variant
     Dim stDurum As String, sembol As String, fg As Long, bg As Long, bulguSay As Long
     Dim aktifK As Long, kanitMetni As String, aciklamaMetni As String, stFaz As String
@@ -851,11 +883,15 @@ Public Sub KontrolKataloguYaz(Optional ByVal kEngel As Sozluk = Nothing, Optiona
     On Error GoTo 0
     Set ws = SayfaOlustur(SAYFA_KONTROLLER)
     SayfaAc ws
+    ws.UsedRange.UnMerge
     ws.UsedRange.Clear
     ws.Cells.Font.Name = PANEL_YAZI_TIPI
     ws.Cells.Font.Size = YZ_GOVDE
     ws.Cells.Font.Color = Palet(prMetin)
 
+    ws.Range("B2:I2").Merge
+    ws.Range("B3:I3").Merge
+    ws.Range("B4:I4").Merge
     ws.Cells(2, 2).Value = "K01-K30 KONTROL KATALOGU VE CANLI DURUM"
     ws.Cells(2, 2).Font.Size = YZ_BASLIK
     ws.Cells(2, 2).Font.Bold = True
@@ -865,6 +901,8 @@ Public Sub KontrolKataloguYaz(Optional ByVal kEngel As Sozluk = Nothing, Optiona
     ws.Cells(3, 2).Font.Color = Palet(prIkincilMetin)
 
     aktifK = AktifBlok()
+    Set pnl = PanelSayfasi()
+    If Not eskiAktif Is pnl And g_SonAktifBlok > 0 Then aktifK = g_SonAktifBlok
     If aktifK < 1 Or aktifK > MAX_BLOK Then aktifK = 1
 
     runHam = BellekOku("KRUN|" & aktifK)
@@ -893,6 +931,10 @@ Public Sub KontrolKataloguYaz(Optional ByVal kEngel As Sozluk = Nothing, Optiona
     End If
     ws.Cells(4, 2).Font.Size = YZ_DIPNOT
     ws.Cells(4, 2).Font.Bold = True
+    ws.Range("B3:I4").WrapText = True
+    ws.Rows(2).RowHeight = 22
+    ws.Rows(3).RowHeight = 17
+    ws.Rows(4).RowHeight = 28
 
     r = 5
     ws.Cells(r, 2).Value = "KOD"
@@ -939,7 +981,7 @@ Public Sub KontrolKataloguYaz(Optional ByVal kEngel As Sozluk = Nothing, Optiona
         "Tutar sutunlarinda kesin Decimal ayristirma ve hata/boolean/tarih reddi", "Harici referans kod tablosu capraz dogrulamasi (Studio motoru)", _
         "DDE/WEBSERVICE/dis baglanti formulu reddi ve tetikleyici kacisi", "Anlik goruntu / artimli donem cakismasi (Studio motoru)", _
         "Police baslangic/bitis ve odeme tarihi genisletilmis kronolojisi", "Yazilan kayitlarin R2-CELL-v1 SHA-256 geri okuma esitligi (COMMIT)", _
-        "Gozlem ufku ve donem kapsami denetimi", "Hedef dosya depolama sinifi (.aplock destekli yerel/SMB) ve salt-okunur kapisi", _
+        "Gozlem ufku ve donem kapsami denetimi", "Windows hedef kilidi, dogrulanmis yerel depolama ve salt-okunur kapisi", _
         "Excel 1.048.576 satir kapasite siniri kontrolu", "Esik/politika guvenlik sinirlari ([0, 0.01] tolerans vb.) kontrolu", _
         "Rapor denetim hash zinciri (AUDIT_HEAD) ve Geri Al parmak izi butunlugu", "Yazim sonrasi hedef aralik SHA-256 geri okuma ve kayit durumu (COMMIT)")
 
@@ -1030,18 +1072,26 @@ Public Sub KontrolKataloguYaz(Optional ByVal kEngel As Sozluk = Nothing, Optiona
     Next n
 
     ws.Columns(1).ColumnWidth = 2
-    ws.Columns(2).ColumnWidth = 8
-    ws.Columns(3).ColumnWidth = 28
+    ws.Columns(2).ColumnWidth = 7
+    ws.Columns(3).ColumnWidth = 24
     ws.Columns(4).ColumnWidth = 12
-    ws.Columns(5).ColumnWidth = 10
+    ws.Columns(5).ColumnWidth = 8
     ws.Columns(6).ColumnWidth = 18
-    ws.Columns(7).ColumnWidth = 8
-    ws.Columns(8).ColumnWidth = 38
-    ws.Columns(9).ColumnWidth = 30
+    ws.Columns(7).ColumnWidth = 7
+    ws.Columns(8).ColumnWidth = 31
+    ws.Columns(9).ColumnWidth = 29
+    With ws.Range("B5:I35")
+        .WrapText = True
+        .VerticalAlignment = xlCenter
+        .Rows.AutoFit
+    End With
     ws.Tab.Color = Palet(prVurgu)
     On Error Resume Next
     ws.Activate
+    ActiveWindow.DisplayGridlines = False
+    ActiveWindow.Zoom = 90
     ActiveWindow.FreezePanes = False
+    ActiveWindow.SplitColumn = 0
     ActiveWindow.SplitRow = 5
     ActiveWindow.FreezePanes = True
     If Not eskiAktif Is Nothing Then
@@ -1049,6 +1099,7 @@ Public Sub KontrolKataloguYaz(Optional ByVal kEngel As Sozluk = Nothing, Optiona
     End If
     On Error GoTo 0
     SayfaKilitle ws
+    If Not pnl Is Nothing Then HazirlikGuncelle pnl
 End Sub
 
 
@@ -1146,12 +1197,24 @@ Private Sub BaslikSatiri(ByVal ws As Worksheet, ByVal r As Long, ByVal basliklar
 End Sub
 
 Private Sub DenetimTrend(ByVal ws As Worksheet, ByVal ilkAy As Date, satir() As Double, tutar() As Double, _
-                         ByVal ustSatir As Long, ByVal altSatir As Long, Optional ByVal veriVar As Boolean = True)
+                         ByVal ustSatir As Long, ByVal altSatir As Long)
     Dim i As Long, r As Long, c As Long, grafik As ChartObject
+    Dim veriVar As Boolean
     r = DN_TREND_SATIR: c = DN_TREND_SUTUN
     For i = ws.ChartObjects.Count To 1 Step -1
         If ws.ChartObjects(i).Name = DN_TREND_GRAFIK Then ws.ChartObjects(i).Delete
     Next i
+    For i = 0 To DN_TREND_AY - 1
+        If satir(i) > 0 Then veriVar = True
+    Next i
+    If Not veriVar Then
+        With ws.Range(ws.Cells(ustSatir, DN_TREND_GRAFIK_SUTUN), ws.Cells(ustSatir, 13))
+            .Merge
+            .Value = TR("Son 12 ayda etkin aktar#im yok.")
+            .Font.Color = Palet(prIkincilMetin)
+        End With
+        Exit Sub
+    End If
     ws.Cells(r, c).Value = "AY"
     ws.Cells(r, c + 1).Value = TR("Aktar#ilan sat#ir")
     ws.Cells(r, c + 2).Value = TR("Tutar")
@@ -1174,13 +1237,8 @@ Private Sub DenetimTrend(ByVal ws As Worksheet, ByVal ilkAy As Date, satir() As 
         .SeriesCollection(2).Format.Line.ForeColor.RGB = Palet(prIkincilMetin)
         .SeriesCollection(2).Format.Line.Weight = 2
         .HasTitle = True
-        If veriVar Then
-            .ChartTitle.Text = TR("Son 12 ay  #*  etkin aktar#imlar (s#utun: sat#ir, #cizgi: tutar)")
-            .Legend.Position = xlLegendPositionBottom
-        Else
-            .ChartTitle.Text = TR("Son 12 ay  #*  hen#uz aktar#im verisi yok")
-            .HasLegend = False
-        End If
+        .ChartTitle.Text = TR("Son 12 ay  #*  etkin aktar#imlar (s#utun: sat#ir, #cizgi: tutar)")
+        .Legend.Position = xlLegendPositionBottom
         .ChartTitle.Font.Size = YZ_GOVDE
         .ChartTitle.Font.Bold = True
         .ChartArea.Font.Name = PANEL_YAZI_TIPI

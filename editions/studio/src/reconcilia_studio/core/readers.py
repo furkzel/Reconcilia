@@ -230,6 +230,21 @@ def read_dataset_df(path: str | Path, sheet_name: str | None = None) -> tuple[pl
     return df, chosen
 
 
+def read_dataset_headers(path: str | Path, sheet_name: str | None = None) -> list[str]:
+    """Return the reader's sheet column names without materializing data rows."""
+    p = Path(path)
+    if p.suffix.lower() == ".csv":
+        return list(pl.read_csv(p, n_rows=0).columns)
+    if p.suffix.lower() == ".parquet":
+        return list(pl.read_parquet_schema(p))
+    reader = fastexcel.read_excel(p)
+    names = reader.sheet_names
+    if not names:
+        return []
+    sheet = reader.load_sheet(sheet_name if sheet_name else names[0], n_rows=0)
+    return [column.name for column in sheet.available_columns()]
+
+
 def df_to_headers_rows(df: pl.DataFrame, limit: int | None = None) -> tuple[list[str], list[list[Any]]]:
     headers = [str(c) for c in df.columns]
     sliced = df.head(limit) if limit is not None else df

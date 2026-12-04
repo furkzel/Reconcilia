@@ -285,7 +285,8 @@ End Function
 
 
 Public Function K18ParaBirimiUygunMu(ByRef kol As Variant, ByRef uygun() As Long, ByVal n As Long, _
-                                     ByRef durum As String, ByRef bulguSay As Long, ByRef kanit As String) As Boolean
+                                     ByRef durum As String, ByRef bulguSay As Long, ByRef kanit As String, _
+                                     Optional ByRef paraBirimi As String = "") As Boolean
     Dim i As Long, c As Long, dolu As Long, gecersiz As Long, cLen As Long, ch As Long
     Dim kodOk As Boolean
     Dim s As String, ilkKod As String, farkliListe As String, bozukListe As String
@@ -294,6 +295,7 @@ Public Function K18ParaBirimiUygunMu(ByRef kol As Variant, ByRef uygun() As Long
     K18ParaBirimiUygunMu = True
     bulguSay = 0
     kanit = ""
+    paraBirimi = ""
     If n <= 0 Then
         durum = "NOT_APPLICABLE"
         kanit = "Satir yok"
@@ -343,6 +345,7 @@ Public Function K18ParaBirimiUygunMu(ByRef kol As Variant, ByRef uygun() As Long
         If benzersiz.Count > 1 Then kanit = kanit & "Karisik para birimleri: " & Left$(farkliListe, Len(farkliListe) - 2)
     Else
         durum = "PASS"
+        paraBirimi = ilkKod
         kanit = "Tek gecerli para birimi: " & ilkKod & " (" & dolu & " satir)"
     End If
 End Function

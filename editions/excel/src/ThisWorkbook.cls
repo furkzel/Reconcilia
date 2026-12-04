@@ -15,6 +15,7 @@ Private Sub Workbook_Open()
     On Error GoTo Hata
     UygulamaDurumunuOnar
     KorumalariUygula
+    PanelDiliGuncelle
     KisayollariKur True
     Exit Sub
 Hata:
@@ -38,6 +39,15 @@ Private Sub Workbook_BeforeClose(Cancel As Boolean)
     KisayollariKur False
 End Sub
 
+Private Sub Workbook_SheetActivate(ByVal Sh As Object)
+    If Sh.Name <> SAYFA_KONTROLLER Then Exit Sub
+    EkranKilitle
+    On Error GoTo Cikis
+    KontrolKataloguYaz
+Cikis:
+    EkranAc
+End Sub
+
 ' Analiz istek karti ve Ayarlar degisiklik gecersizleme (sayfalarin kendi kod modulu yok)
 Private Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)
     Dim k As Long
@@ -50,6 +60,7 @@ Private Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)
             BellekYaz "OKIZ|" & k, ""
             OnayManifestosuSil k
         Next k
+        If SayfaVarMi(SAYFA_PANEL) Then HazirlikGuncelle PanelSayfasi()
     End If
     Exit Sub
 Hata:

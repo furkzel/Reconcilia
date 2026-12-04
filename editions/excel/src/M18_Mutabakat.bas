@@ -2,6 +2,21 @@ Attribute VB_Name = "M18_Mutabakat"
 Option Explicit
 Option Private Module
 
+Private Type GunlukUtcSaat
+    Yil As Integer
+    Ay As Integer
+    HaftaninGunu As Integer
+    Gun As Integer
+    Saat As Integer
+    Dakika As Integer
+    Saniye As Integer
+    Milisaniye As Integer
+End Type
+
+Private Declare PtrSafe Function CopyFileDiskten Lib "kernel32" Alias "CopyFileW" ( _
+    ByVal kaynak As LongPtr, ByVal hedef As LongPtr, ByVal varsaDurdur As Long) As Long
+Private Declare PtrSafe Sub GunlukUtcOku Lib "kernel32" Alias "GetSystemTime" (ByRef zaman As GunlukUtcSaat)
+
 ' ============================================================
 ' RECONCILIA v2.0  -  M18_Mutabakat
 ' Exact Decimal reconciliation, K24 record-level verification,
@@ -204,44 +219,136 @@ Public Sub OnayManifestosuSil(ByVal k As Long, Optional ByVal anahtarOnek As Str
 End Sub
 
 
-' Durable transaction journal stored in Bellek + optional local sidecar JSON
+Public Sub KitabiKaliciKaydet(ByVal wb As Workbook)
+    If wb.ReadOnly Or wb.Path = "" Then Err.Raise vbObjectError + 1121, , "Workbook is read-only or unsaved."
+    wb.Save
+    If Not wb.Saved Then Err.Raise vbObjectError + 1122, , "Excel did not complete the workbook save."
+End Sub
+
+
+' The open workbook is a memory view. Verify a new read-only view of the
+' bytes Excel actually saved, with macros and external link updates disabled.
+Public Function DiskKopyasiniAc(ByVal wb As Workbook, ByVal txId As String, ByRef kopya As String) As Workbook
+    Dim aday As String, guvenlik As Long, hata As String
+    Dim nokta As Long
+
+    nokta = InStrRev(wb.Name, ".")
+    If nokta = 0 Then Err.Raise vbObjectError + 1123, , "Workbook extension could not be verified."
+    aday = GunlukKlasoru(wb.FullName) & "\verify-" & txId & Mid$(wb.Name, nokta)
+    If CopyFileDiskten(StrPtr(wb.FullName), StrPtr(aday), 1) = 0 Then
+        Err.Raise vbObjectError + 1124, , "Saved workbook could not be read back."
+    End If
+    kopya = aday
+    guvenlik = Application.AutomationSecurity
+    On Error GoTo Hata
+    Application.AutomationSecurity = 3    ' msoAutomationSecurityForceDisable
+    Set DiskKopyasiniAc = Application.Workbooks.Open(kopya, UpdateLinks:=0, ReadOnly:=True, _
+                                IgnoreReadOnlyRecommended:=True, AddToMru:=False, CorruptLoad:=xlNormalLoad)
+    Application.AutomationSecurity = guvenlik
+    Exit Function
+Hata:
+    hata = Err.Description
+    Application.AutomationSecurity = guvenlik
+    Err.Raise vbObjectError + 1125, , "Saved workbook could not be opened for verification: " & hata
+End Function
+
+
+Public Sub DiskKopyasiniKapat(ByVal gorunum As Workbook, ByVal kopya As String)
+    If Not gorunum Is Nothing Then gorunum.Close SaveChanges:=False
+    If kopya <> "" Then Kill kopya
+End Sub
+
+
+' A target marker survives an Excel crash even if Bellek was never saved.
+' Keep it until the target, panel audit and terminal sidecar are all durable.
 Public Sub GunlukKaydet(ByVal txId As String, ByVal hedefYol As String, ByVal durum As String, _
-                        ByVal detay As String)
+                        ByVal detay As String, Optional ByVal paneliKaydet As Boolean = False)
     Dim zaman As String
-    zaman = Format$(Now, "yyyy-mm-dd hh:nn:ss")
+    Dim aktifYol As String, kilitliDurum As Boolean
+
+    zaman = GunlukUtcMetni()
+    aktifYol = GunlukAktifYolu(hedefYol)
+    kilitliDurum = (durum = "COMMITTING" Or durum = "ROLLBACK_IN_PROGRESS" Or durum = "UNCERTAIN_REQUIRES_RECOVERY")
+    If kilitliDurum Then GunlukDosyasiYaz aktifYol, txId & vbTab & durum & vbTab & zaman
     BellekYaz "TX|" & txId, durum & vbTab & hedefYol & vbTab & zaman & vbTab & detay
-    If durum = "COMMITTING" Or durum = "ROLLBACK_IN_PROGRESS" Or durum = "UNCERTAIN_REQUIRES_RECOVERY" Then
+    If kilitliDurum Then
         BellekYaz "TX_ACTIVE|" & BH(hedefYol), txId & vbTab & durum & vbTab & zaman
     ElseIf durum = "COMMITTED_VERIFIED" Or durum = "ROLLED_BACK_VERIFIED" Or durum = "FAILED_SAFE" Then
         BellekYaz "TX_ACTIVE|" & BH(hedefYol), ""
     End If
-    SidecarGunlukYaz txId, hedefYol, durum, zaman, detay
+    If paneliKaydet Then KitabiKaliciKaydet ThisWorkbook
+    GunlukDosyasiYaz GunlukKlasoru(hedefYol) & "\" & txId & ".json", _
+        "{""schema_version"":1,""tx_id"":""" & txId & """,""state"":""" & durum & """,""updated_at"":""" & zaman & _
+        """,""detail"":""" & GunlukJsonMetni(detay) & """}"
+    If paneliKaydet Or durum = "FAILED_SAFE" Then
+        If Dir$(aktifYol) <> "" Then Kill aktifYol
+    End If
 End Sub
+
+
+Private Function GunlukUtcMetni() As String
+    Dim zaman As GunlukUtcSaat
+    GunlukUtcOku zaman
+    GunlukUtcMetni = Format$(DateSerial(zaman.Yil, zaman.Ay, zaman.Gun), "yyyy-mm-dd") & "T" & _
+                     Format$(TimeSerial(zaman.Saat, zaman.Dakika, zaman.Saniye), "hh:nn:ss") & "Z"
+End Function
 
 
 Public Function BekleyenKurtarmaNotu(ByVal hedefYol As String) As String
     Dim v As String
+    If hedefYol = "" Or InStr(hedefYol, "://") > 0 Then Exit Function
+    On Error GoTo Hata
     v = BellekOku("TX_ACTIVE|" & BH(hedefYol))
-    If v <> "" Then BekleyenKurtarmaNotu = v
+    If v <> "" Then
+        BekleyenKurtarmaNotu = v
+    ElseIf Dir$(GunlukAktifYolu(hedefYol)) <> "" Then
+        BekleyenKurtarmaNotu = "Diskte bekleyen kurtarma kaydi var. Recovery incelemesi gerekli."
+    End If
+    Exit Function
+Hata:
+    BekleyenKurtarmaNotu = "Diskteki kurtarma kaydi denetlenemedi."
 End Function
 
 
-Private Sub SidecarGunlukYaz(ByVal txId As String, ByVal hedefYol As String, ByVal durum As String, _
-                             ByVal zaman As String, ByVal detay As String)
-    Dim klasor As String, dosya As String
+Private Function GunlukKlasoru(ByVal hedefYol As String) As String
+    GunlukKlasoru = Left$(hedefYol, InStrRev(hedefYol, "\")) & ".reconcilia-journal"
+End Function
+
+
+Private Function GunlukAktifYolu(ByVal hedefYol As String) As String
+    GunlukAktifYolu = GunlukKlasoru(hedefYol) & "\" & Sha256Utf8(LCase$(hedefYol)) & ".active"
+End Function
+
+
+Private Sub GunlukDosyasiYaz(ByVal dosya As String, ByVal metin As String)
+    Dim klasor As String, hata As String
     Dim f As Integer
-    If hedefYol = "" Or InStr(hedefYol, "://") > 0 Then Exit Sub
-    On Error GoTo Cikis
-    klasor = Left$(hedefYol, InStrRev(hedefYol, "\")) & ".reconcilia-journal"
+    On Error GoTo Hata
+    klasor = Left$(dosya, InStrRev(dosya, "\") - 1)
     If Dir(klasor, 16) = "" Then MkDir klasor
-    dosya = klasor & "\" & txId & ".json"
     f = FreeFile
-    Open dosya For Output As #f
-    Print #f, "{""tx_id"":""" & txId & """,""state"":""" & durum & """,""updated_at"":""" & zaman & _
-              """,""detail"":""" & Replace(Replace(detay, "\", "\\"), """", "'") & """}"
+    Open dosya For Output Lock Read Write As #f
+    Print #f, metin
     Close #f
     Exit Sub
-Cikis:
+Hata:
+    hata = Err.Description
     On Error Resume Next
     If f > 0 Then Close #f
+    On Error GoTo 0
+    Err.Raise vbObjectError + 1126, , "Transaction journal could not be saved: " & hata
 End Sub
+
+
+Private Function GunlukJsonMetni(ByVal metin As String) As String
+    Dim i As Long, harf As String, kod As Long
+    For i = 1 To Len(metin)
+        harf = Mid$(metin, i, 1)
+        kod = AscW(harf) And &HFFFF&
+        Select Case kod
+            Case 34, 92: GunlukJsonMetni = GunlukJsonMetni & "\" & harf
+            Case 32 To 126: GunlukJsonMetni = GunlukJsonMetni & harf
+            Case Else: GunlukJsonMetni = GunlukJsonMetni & "\u" & Right$("0000" & Hex$(kod), 4)
+        End Select
+    Next i
+End Function

@@ -109,7 +109,8 @@ def main():
             audit = wb.Worksheets('Denetim')
             assert isinstance(audit.Cells(6, 2).Value, (int, float)), 'numeric KPI'
             assert audit.PageSetup.FitToPagesWide == 1
-            assert audit.ChartObjects().Count >= 1
+            assert audit.ChartObjects().Count == 0, 'empty audit has no trend chart'
+            assert 'etkin' in audit.Cells(10, 8).Value, 'empty trend explains missing data'
             session.run(wb, 'KorumalariUygula')
             for name in ('Panel', 'Rapor', 'Gecmis', 'Denetim', 'Profiller', 'Setler', 'Ayarlar', 'Analiz'):
                 assert wb.Worksheets(name).ProtectContents, name

@@ -10,6 +10,7 @@ from typing import Any
 
 from .canonical import bh, normalize
 from .profiles import ProfileStore
+from ..tx.locking import local_write_path
 
 TRANSFER_SET_FORMAT = "reconcilia-transfer-set-v2"
 TRANSFER_SET_SCHEMA_VERSION = "2.0.0"
@@ -422,7 +423,7 @@ class TransferSetManager:
         if not obj:
             raise SetValidationError(f"Set '{set_name}' not found.")
         clean = validate_set_payload(obj)
-        p = Path(dest_path)
+        p = local_write_path(Path(dest_path))
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
         return p

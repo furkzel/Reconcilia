@@ -86,7 +86,7 @@ Private Function EsikAdi(ByVal ek As EsikKod) As String
         Case ekTamlikHedef:       EsikAdi = TR("Taml#ik hedefi (%)")
         Case ekKaliteHedef:       EsikAdi = TR("Veri kalitesi skoru hedefi (0-100)")
         Case ekYedekParti:        EsikAdi = TR("Yede#gi saklanan son parti")
-        Case ekKilitDakika:       EsikAdi = TR("Ana dosya kilidi bayatl#ik s#uresi (dk)")
+        Case ekKilitDakika:       EsikAdi = TR("Eski kilit s#uresi (uyumluluk)")
         Case ekMutabakatSutun:    EsikAdi = TR("Mutabakat yap#ilan en fazla tutar s#utunu")
         Case ekMutabakatTolerans: EsikAdi = TR("Mutabakat tolerans#i (para birimi)")
         Case ekDosyaMB:           EsikAdi = TR("Dosya boyutu uyar#is#i (MB)")
@@ -113,7 +113,7 @@ Private Function EsikAciklama(ByVal ek As EsikKod) As String
         Case ekYedekParti
             EsikAciklama = TR("Daha eski partilerin yede#gi silinir; o partiler geri al#inamaz.")
         Case ekKilitDakika
-            EsikAciklama = TR("Bu s#ureden eski kilit dosyas#i bayat say#il#ir.")
+            EsikAciklama = TR("Kay#itl#i ayar korunur. Windows hedef kilidinin s#ure a#s#im#i yoktur.")
         Case ekMutabakatSutun, ekMutabakatTolerans
             EsikAciklama = TR("Ana tutar + say#isal e#slenen s#utunlar; Currency ile kuru#s hassasiyetinde.")
         Case Else
@@ -277,6 +277,8 @@ Public Sub AyarlarSayfasiHazirla()
     ws.Cells(AYR_Z_ILK - 1, AYR_Z_SAYFA).Value = TR("ANA DOSYA SAYFASI (bo#s = hepsi)")
     ws.Cells(AYR_Z_ILK - 1, AYR_Z_SUTUN).Value = TR("S#UTUN BA#SLI#GI")
     TabloBasligiBicim ws.Range(ws.Cells(AYR_Z_ILK - 1, AYR_Z_SAYFA), ws.Cells(AYR_Z_ILK - 1, AYR_Z_SUTUN))
+    ws.Range(ws.Cells(AYR_Z_ILK - 1, AYR_Z_SAYFA), ws.Cells(AYR_Z_ILK - 1, AYR_Z_SUTUN)).WrapText = True
+    ws.Rows(AYR_Z_ILK - 1).RowHeight = 28
     With ws.Range(ws.Cells(AYR_Z_ILK, AYR_Z_SAYFA), ws.Cells(AYR_Z_SON, AYR_Z_SUTUN))
         .Locked = False
         .NumberFormat = "@"

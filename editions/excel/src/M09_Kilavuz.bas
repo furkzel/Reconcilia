@@ -31,6 +31,71 @@ Private g_KWs As Worksheet
 Private g_KSatir As Long
 Private g_KBolum As Long
 Private g_KBolumSay As Long         ' bolumler gosterim sirasiyla numaralanir
+Private g_ExcelDili As String
+
+
+Public Function ExcelDili() As String
+    If g_ExcelDili = "" Then
+        On Error Resume Next
+        g_ExcelDili = LCase$(GetSetting("ReconciliaExcel", "Preferences", "Language", "tr"))
+        On Error GoTo 0
+        If g_ExcelDili <> "en" And g_ExcelDili <> "fr" Then g_ExcelDili = "tr"
+    End If
+    ExcelDili = g_ExcelDili
+End Function
+
+
+' VBA sources remain ASCII for reliable round-trip through Excel's code page.
+Public Function ExcelMetni(ByVal turkce As String, ByVal ingilizce As String, ByVal fransizca As String) As String
+    Select Case ExcelDili()
+        Case "en": ExcelMetni = ingilizce
+        Case "fr": ExcelMetni = FransizcaHarfler(fransizca)
+        Case Else: ExcelMetni = TR(turkce)
+    End Select
+    If ExcelMetni = "" And turkce <> "" Then ExcelMetni = TR(turkce) & " [TR]"
+End Function
+
+
+Private Function FransizcaHarfler(ByVal metin As String) As String
+    metin = Replace(metin, "#e", ChrW(233))  ' e acute
+    metin = Replace(metin, "#E", ChrW(201))
+    metin = Replace(metin, "#b", ChrW(232))  ' e grave
+    metin = Replace(metin, "#B", ChrW(200))
+    metin = Replace(metin, "#q", ChrW(234))  ' e circumflex
+    metin = Replace(metin, "#a", ChrW(224))  ' a grave
+    metin = Replace(metin, "#d", ChrW(226))  ' a circumflex
+    metin = Replace(metin, "#c", ChrW(231))
+    metin = Replace(metin, "#i", ChrW(238))  ' i circumflex
+    metin = Replace(metin, "#o", ChrW(244))
+    metin = Replace(metin, "#O", ChrW(212))
+    metin = Replace(metin, "#v", ChrW(251))
+    FransizcaHarfler = Replace(metin, "#u", ChrW(249))  ' u grave
+End Function
+
+
+Public Sub ExcelDiliSec()
+    Dim dil As String, kayitEdildi As Boolean
+
+    dil = LCase$(Trim$(InputBox("T" & ChrW(252) & "rk" & ChrW(231) & "e (tr)  /  English (en)  /  Fran" & ChrW(231) & "ais (fr)", _
+                               "Dil / Language / Langue", ExcelDili())))
+    If dil = "" Then Exit Sub
+    If dil <> "tr" And dil <> "en" And dil <> "fr" Then
+        DurumCubugu "Dil / Language / Langue: tr / en / fr"
+        Exit Sub
+    End If
+    g_ExcelDili = dil
+    On Error Resume Next
+    Err.Clear
+    SaveSetting "ReconciliaExcel", "Preferences", "Language", dil
+    kayitEdildi = (Err.Number = 0)
+    On Error GoTo 0
+    PanelDiliGuncelle
+    KilavuzAc
+    If Not kayitEdildi Then
+        DurumCubugu ExcelMetni("Dil bu oturumda kullan#il#ir.", "Language applies for this session.", _
+                               "La langue s'applique #a cette session.")
+    End If
+End Sub
 
 
 ' ============================================================
@@ -61,7 +126,7 @@ Public Sub KilavuzKur()
     ws.Cells.Font.Size = YZ_GOVDE
     ws.Columns(1).ColumnWidth = 2
     ws.Columns(2).ColumnWidth = 4
-    ws.Columns(K_METIN).ColumnWidth = 125
+    ws.Columns(K_METIN).ColumnWidth = 105
     ws.Columns(4).ColumnWidth = 2
     ws.Columns(K_TUR).Hidden = True
     ws.Columns(K_NO).Hidden = True
@@ -70,7 +135,12 @@ Public Sub KilavuzKur()
     KBaslikAlani ws
     g_KSatir = 6
     g_KBolumSay = 0
-    KBolumleriYaz
+    If ExcelDili() = "tr" Then
+        KBolumleriYaz
+    Else
+        KOperaYardimYaz
+    End If
+    ws.Cells(1, K_TUR).Value = ExcelDili()
     KBitir ws
 
     ws.Activate
@@ -124,7 +194,7 @@ Private Sub KBaslikAlani(ByVal ws As Worksheet)
     ws.Rows(1).RowHeight = 10
 
     With ws.Cells(2, K_METIN)
-        .Value = TR("AKTARIM PANEL#I  #-  KULLANIM KILAVUZU")
+        .Value = ExcelMetni("Reconcilia Excel  #-  Kullan#im k#ilavuzu", "Reconcilia Excel user guide", "Guide de Reconcilia Excel")
         .Font.Size = YZ_BASLIK
         .Font.Bold = True
         .Font.Color = Palet(prMarka)
@@ -132,15 +202,16 @@ Private Sub KBaslikAlani(ByVal ws As Worksheet)
     ws.Rows(2).RowHeight = 34
 
     With ws.Cells(3, K_METIN)
-        .Value = TR("Ayl#ik hasar dosyalar#in#i (#odenen / muallak) birikimli ana dosyalara e#sleme ile aktaran ara#c" & _
-                    "   #*   S#ur#um " & SURUM)
+        .Value = ExcelMetni("Ayl#ik hasar aktar#im#i ve mutabakat", "Monthly claims transfer and reconciliation", _
+                            "Transfert mensuel et rapprochement des sinistres") & "  " & ChrW(183) & "  " & SURUM
         .Font.Italic = True
         .Font.Color = Palet(prIkincilMetin)
     End With
 
     With ws.Cells(4, K_METIN)
-        .Value = TR("Nas#il okunur: bir ba#sl#i#ga t#iklay#in; o b#ol#um a#c#il#ir, di#gerleri kapan#ir. Ayn#i ba#sl#i#ga " & _
-                    "tekrar t#iklay#inca kapan#ir. Makrolar kapal#iysa sol kenardaki + i#saretleriyle a#cabilirsiniz.")
+        .Value = ExcelMetni("A#cmak i#cin ba#sl#i#ga t#iklay#in. Makrolar kapal#iysa soldaki + i#saretlerini kullan#in.", _
+                            "Select a heading to expand it. Use the + signs on the left if macros are disabled.", _
+                            "Cliquez sur un titre pour l'ouvrir. Si les macros sont d#esactiv#ees, utilisez les signes + #a gauche.")
         .WrapText = True
         .VerticalAlignment = xlTop
         .Font.Color = Palet(prIkincilMetin)
@@ -149,9 +220,13 @@ Private Sub KBaslikAlani(ByVal ws As Worksheet)
     ws.Rows(5).RowHeight = 30
     ws.Rows(6).RowHeight = 8
 
-    KButon ws, TR("T#um#un#u a#c"), "KilavuzTumunuAc", ws.Cells(5, K_METIN).Left, ws.Cells(5, K_METIN).Top + 3, 120
-    KButon ws, TR("T#um#un#u kapat"), "KilavuzTumunuKapat", ws.Cells(5, K_METIN).Left + 130, ws.Cells(5, K_METIN).Top + 3, 120
-    KButon ws, TR("Panele d#on"), "KilavuzPaneleDon", ws.Cells(5, K_METIN).Left + 260, ws.Cells(5, K_METIN).Top + 3, 120
+    KButon ws, ExcelMetni("T#um#un#u a#c", "Expand all", "Tout d#evelopper"), _
+           "KilavuzTumunuAc", ws.Cells(5, K_METIN).Left, ws.Cells(5, K_METIN).Top + 3, 120
+    KButon ws, ExcelMetni("T#um#un#u kapat", "Collapse all", "Tout r#eduire"), _
+           "KilavuzTumunuKapat", ws.Cells(5, K_METIN).Left + 130, ws.Cells(5, K_METIN).Top + 3, 120
+    KButon ws, ExcelMetni("Panele d#on", "Back to panel", "Retour au panneau"), _
+           "KilavuzPaneleDon", ws.Cells(5, K_METIN).Left + 260, ws.Cells(5, K_METIN).Top + 3, 120
+    KButon ws, "Dil / Language / Langue", "ExcelDiliSec", ws.Cells(5, K_METIN).Left + 390, ws.Cells(5, K_METIN).Top + 3, 126
 
 End Sub
 
@@ -421,7 +496,7 @@ Public Sub KilavuzAc()
     If ws Is Nothing Then
         KilavuzKur
         Set ws = KVarOlanSayfa()
-    ElseIf Trim$(GuvenliMetin(ws.Cells(2, K_METIN).Value)) = "" Then
+    ElseIf Trim$(GuvenliMetin(ws.Cells(2, K_METIN).Value)) = "" Or ws.Cells(1, K_TUR).Value <> ExcelDili() Then
         KilavuzKur
     End If
 
@@ -569,38 +644,79 @@ Private Sub KBolumleriYaz()
 End Sub
 
 
+Private Sub KOperaYardimYaz()
+    KBolum 1, ExcelMetni("", "Quick start", "D#emarrage rapide")
+    KSatir "N", ExcelMetni("", "1. Load a saved set. Open and select the source and target workbooks and sheets. Select each panel to include, then Refresh.", _
+                           "1. Chargez un ensemble enregistr#e. Ouvrez et s#electionnez les classeurs et feuilles source et cible. Incluez les panneaux voulus, puis Actualiser.")
+    KSatir "N", ExcelMetni("", "2. Review the saved mapping. Use Map for new columns and confirm any suggestions you accept.", _
+                           "2. Relisez la correspondance enregistr#ee. Utilisez Associer pour les nouvelles colonnes et confirmez les suggestions retenues.")
+    KSatir "N", ExcelMetni("", "3. Run Preflight. Resolve blockers and review warnings and reconciliation before approving.", _
+                           "3. Lancez le pr#econtr#ole. Corrigez les blocages et examinez les alertes et le rapprochement avant validation.")
+    KSatir "N", ExcelMetni("", "4. Choose Transfer and confirm. Review the result and its reconciliation in the report.", _
+                           "4. Choisissez Transf#erer et confirmez. Consultez le r#esultat et le rapprochement dans le rapport.")
+
+    KBolum 2, ExcelMetni("", "Sets, panels and profiles", "Ensembles, panneaux et profils")
+    KSatir "P", ExcelMetni("", "A panel pairs the current source and target. A profile holds reusable column mappings. A set brings one or more panel configurations together for a recurring transfer.", _
+                           "Un panneau associe la source et la cible du mois. Un profil conserve les correspondances. Un ensemble regroupe un ou plusieurs panneaux pour un transfert r#ecurrent.")
+    KSatir "P", ExcelMetni("", "Use the set library to review saved sets and import or export .rset.json. Resolve conflicts by reviewing the incoming version before replacing a set. Choose the current files after loading.", _
+                           "Ouvrez la biblioth#bque pour consulter les ensembles et importer ou exporter les fichiers .rset.json. Examinez la version entrante avant de remplacer un ensemble. Choisissez les fichiers du mois apr#bs le chargement.")
+
+    KBolum 3, ExcelMetni("", "Mapping, filters and fixed values", "Correspondances, filtres et valeurs fixes")
+    KSatir "P", ExcelMetni("", "Open Advanced to see profiles, amount and date roles and more fixed-value rows. Use the destination column and value to supply data absent from the monthly file.", _
+                           "Ouvrez Avanc#e pour voir les profils, les r#oles de montant et de date, et les valeurs fixes suppl#ementaires. Indiquez la colonne cible et la valeur absente du fichier mensuel.")
+    KSatir "P", ExcelMetni("", "Filters accept exact values, alternatives separated by a comma, * and ? wildcards, comparisons such as >=100, and BOS / DOLU for empty or filled cells.", _
+                           "Les filtres acceptent les valeurs exactes, les alternatives s#epar#ees par une virgule, les jokers * et ?, les comparaisons comme >=100 et BOS / DOLU pour les cellules vides ou remplies.")
+    KSatir "P", ExcelMetni("", "To toggle inclusion or confirm a mapping suggestion, double-click its cell. Selected-column patching is in More, where supported. Review the affected columns and rows before approving.", _
+                           "Double-cliquez sur la cellule pour basculer l'inclusion ou confirmer une suggestion. La correction des colonnes s#electionn#ees se trouve dans Plus, si disponible. V#erifiez les lignes et colonnes concern#ees.")
+
+    KBolum 4, ExcelMetni("", "Controls and reconciliation", "Contr#oles et rapprochement")
+    KSatir "P", ExcelMetni("", "Open Controls for K01-K30, their phase, result and evidence. Checks can run before transfer, during commit, or during audit. NOT_RUN means no current execution. NOT_APPLICABLE means a check does not apply.", _
+                           "Ouvrez Contr#oles pour voir K01-K30, leur phase, leur r#esultat et les preuves. Les contr#oles interviennent avant l'#ecriture, #a la validation ou #a l'audit. NOT_RUN signifie sans ex#ecution actuelle. NOT_APPLICABLE indique un contr#ole non applicable.")
+    KSatir "P", ExcelMetni("", "Review counts and amounts in the transfer result. Rerun Preflight after changing files, mappings, filters, sets or policy. The transfer checks the current evidence again before writing.", _
+                           "V#erifiez les effectifs et montants du transfert. Relancez le pr#econtr#ole apr#bs un changement de fichiers, correspondances, filtres, ensemble ou politique. Le transfert rev#erifie les preuves avant l'#ecriture.")
+
+    KBolum 5, ExcelMetni("", "Undo and recovery", "Annulation et r#ecup#eration")
+    KSatir "P", ExcelMetni("", "Undo opens the confirmation for a recent safe transfer. If the target has changed or evidence is missing, keep the workbook and logs and contact the operator responsible for recovery.", _
+                           "Annuler le transfert ouvre la confirmation d'une op#eration r#ecente et r#eversible. Si la cible a chang#e ou si une preuve manque, conservez les fichiers et journaux et contactez le responsable de la r#ecup#eration.")
+    KSatir "D", ExcelMetni("", "If a write is incomplete or uncertain, stop and preserve the history and backups. Recovery uses those records to restore or verify the target.", _
+                           "Si l'#ecriture est incompl#bte ou incertaine, arr#qtez et conservez l'historique et les sauvegardes. La r#ecup#eration s'appuie sur ces #el#ements pour restaurer ou v#erifier la cible.")
+
+    KBolum 6, ExcelMetni("", "Analytics and manager review", "Analyses et suivi op#erationnel")
+    KSatir "M", ExcelMetni("", "A1 data profile, A2 month-on-month, A3 segment breakdown, A4 claims development triangle, A5 reporting lag.", _
+                           "A1 profil des donn#ees, A2 #evolution mensuelle, A3 ventilation par segment, A4 triangle de d#eveloppement, A5 d#elai de d#eclaration.")
+    KSatir "M", ExcelMetni("", "A6 large losses, A7 transfer impact, A8 control trends, A9 frequency and severity.", _
+                           "A6 sinistres graves, A7 impact du transfert, A8 tendances des contr#oles, A9 fr#equence et co#vt moyen.")
+    KSatir "P", ExcelMetni("", "Use Audit for transfer counts, reconciliation outcomes and timings. Use the report and history to trace individual operations. A blank analytical value denotes missing evidence.", _
+                           "Consultez Audit pour les volumes, les r#esultats de rapprochement et les dur#ees. Le rapport et l'historique retracent chaque op#eration. Une valeur d'analyse vide signale une donn#ee manquante.")
+
+    KBolum 7, ExcelMetni("", "Shared use and support", "Utilisation partag#ee et assistance")
+    KSatir "P", ExcelMetni("", "Use the approved workbook and paths in desktop Excel for Windows. Follow your organization's macro and installation policy. If the installation is read-only, busy or in maintenance, contact the installation operator before retrying.", _
+                           "Utilisez le classeur et les chemins approuv#es dans Excel pour Windows. Suivez la politique interne sur les macros et l'installation. En lecture seule, en cas d'occupation ou de maintenance, contactez le responsable de l'installation.")
+    KSatir "P", ExcelMetni("", "For support, record the edition and version, clock time, control code and last verified state. Use Diagnostics from More and share only the authorized, sanitized evidence.", _
+                           "Pour l'assistance, relevez l'#edition, la version, l'heure, le code de contr#ole et le dernier #etat v#erifi#e. Utilisez Diagnostic dans Plus et transmettez uniquement les preuves anonymis#ees autoris#ees.")
+    KSatir "I", ExcelMetni("", "Some Excel fields and existing technical messages are displayed in Turkish (TR). The stable worksheet names also stay in Turkish.", _
+                           "Certains champs Excel et messages techniques existants sont affich#es en turc (TR). Les noms stables des feuilles restent en turc.")
+End Sub
+
+
 Private Sub K01()
-    KBolum 1, "1 dakikada ba#sla"
-    KSatir "N", "1  Ayl#ik ve ana dosyay#i a#c#in; panelde dosya/sayfa se#cip 1 Yenile (Ctrl+Shift+1)."
-    KSatir "N", "2  2 E#sle#stir; mor #onerileri okuyup #cift t#iklay#in (onay)."
-    KSatir "N", "3  3 #On Kontrol: karne ve HAZIRLIK ye#sil / amber olana kadar k#irm#iz#i maddeleri giderin."
-    KSatir "N", "4  4 AKTAR; onay ekran#in#i okuyun; #once ana dosyay#i, sonra bu dosyay#i kaydedin."
-    KSatir "I", "#IPUCU: Mavi dolgulu buton s#iradaki ad#imd#ir. " & ChrW(10003) & " biten ad#im, soluk olan hen#uz s#iras#i gelmemi#s ad#imd#ir. ENGEL varken AKTAR soluk kal#ir."
-    KSatir "A", "Ekran#i 3 saniyede okumak"
-    KSatir "M", "Renk tek anlam ta#s#ir: YE#S#IL = ge#cti, AMBER = okuyup onaylay#in (D#IKKAT), KIRMIZI = aktar#im yap#ilamaz (ENGEL), MOR = onay bekleyen #oneri, MAV#I = s#iradaki ad#im."
-    KSatir "M", "Karne ba#sl#i#g#indaki rozet: ""11 " & ChrW(10003) & " #* 2 ! #* 0 " & ChrW(10005) & """. Alt#indaki sat#ir veri kalitesi skorudur (0#-100)."
-    KSatir "M", "Bildirim #seridi (HAZIRLIK'#in sa#g#i) son mesaj#i g#osterir; t#iklay#inca son 5 mesaj, bir t#iklama daha Rapor'daki kayd#i a#car. Karar gerektirmeyen hi#cbir mesaj ekran#i kilitlemez."
-    KSatir "A", "Bu ara#c ne yapar?"
-    KSatir "P", "Kapan#i#s d#oneminde her ay gelen hasar dosyalar#i (#odenen, muallak ...) birikimli ""ana dosya""lara eklenir. Ara#c her ayl#ik s#utunu ana dosyadaki do#gru s#utuna E#SLEYEREK kopyalar, #once 14 akt#uerya kontrol noktas#indan ge#cirir, yazd#iktan sonra tutar, adet ve k#ir#il#im mutabakat#iyla kan#itlar, her #seyi geri al#inabilir #sekilde kaydeder."
-    KSatir "M", "Analiz sayfas#i aktar#ilacak ya da aktar#ilm#i#s veriyi boyut, #ol#c#u ve filtreyle #ozetler (b#ol#um 15)."
-    KSatir "M", "Kontrol i#cin ana dosyaya filtre ya da ge#cici s#utun yazmaz; t#um kontroller aktar#imdan #ONCE ve kaynak #uzerinde yap#il#ir."
+    KBolum 1, "H#izl#i ba#slang#i#c"
+    KSatir "N", "1  Varsa Set Y#ukle ile kay#itl#i seti a#c#in. Kaynak ve hedef dosya ile sayfalar#i se#cin, panelleri aktar#ima dahil edin ve Yenile'ye bas#in."
+    KSatir "N", "2  Kay#itl#i e#slemeyi kontrol edin. Yeni s#utun varsa E#sle#stir'i kullan#in ve uygun #onerileri onaylay#in."
+    KSatir "N", "3  #On Kontrol'#u #cal#i#st#ir#in. Kontroller'de engelleri giderin, uyar#ilar#i ve mutabakat#i inceleyin."
+    KSatir "N", "4  Aktar'a bas#in ve onay ekran#in#i inceleyin. Sonucu ve sat#ir/tutar mutabakat#in#i Rapor'da kontrol edin."
+    KSatir "I", "Geli#smi#s'i a#carak profili, tutar ve tarih rollerini ve sabit de#gerlerin devam#in#i g#orebilirsiniz. Geri Al, do#grulanm#i#s son aktar#im i#cin bir onay a#car."
 End Sub
 
 
 Private Sub K02()
-    KBolum 2, "Kurulum ve ilk a#c#il#i#s"
+    KBolum 2, "Kurulum, bak#im ve ilk a#c#il#i#s"
     KSatir "A", "Gerekenler"
-    KSatir "M", "Excel (Windows #onerilir; Mac'te de #cal#i#s#ir). Makrolar#in etkin olmas#i (""#I#ceri#gi Etkinle#stir"")."
-    KSatir "M", "Ek bir kurulum, eklenti ya da ActiveX gerekmez. Ara#c Windows'a ait ""Scripting"" kitapl#i#g#in#i bile kullanmaz; Citrix ve kilitli bilgisayarlarda #cal#i#s#ir."
-    KSatir "A", "#Ilk kurulum / v33'ten y#ukseltme"
-    KSatir "N", "1)  Dosyan#in bir YEDE#G#IN#I al#in."
-    KSatir "N", "2)  Kod mod#ullerini y#ukleyin: geli#stirici tools\build.py ile otomatik y#ukler; elle y#uklemek i#cin README.md'deki ad#imlar."
-    KSatir "N", "3)  Alt+F8 > SifirdanKur > #Cal#i#st#ir. Rapor, Ge#cmi#s, Profiller ve Setler KORUNUR; eski #Ozet / Dosya Durumu / Pivot Kontrol sayfalar#i silinir; Panel yeni d#uzene ta#s#in#ir (ayarlar, sabit de#gerler ve e#sle#stirmeler korunur)."
-    KSatir "N", "4)  Dosyay#i kaydedin."
-    KSatir "I", "#IPUCU: Panel ekran#i bir #sekilde bozulursa Alt+F8 > PaneliYenidenKur. #I#cerik silinmeden ekran yeniden #cizilir."
+    KSatir "M", "Windows masa#ust#u Excel'de kurulu ve onayl#i .xlsm dosyas#in#i a#c#in. Kurumun makro ve imza politikas#in#i uygulay#in."
+    KSatir "M", "Kurulum veya y#ukseltmeyi yetkili operat#or yedek alarak yapar. Salt okunur, me#sgul veya bak#im durumunda i#slemi durdurun ve kurulum sorumlusuna ba#svurun."
     KSatir "A", "Dosyalar#i a#cman#in iki yolu"
-    KSatir "M", "Excel'de a#c#ip ""D#uzenlemeyi Etkinle#stir""e bas#in, sonra panelde men#uden se#cin."
-    KSatir "M", "Ya da dosyan#in TAM YOLUNU (\\sunucu\klasor\dosya.xlsx) Dosya h#ucresine yap#i#st#ir#in; ara#c dosyay#i kendisi a#car (Korumal#i G#or#un#um'e tak#ilmaz)."
+    KSatir "M", "Kurum politikas#ina uygun olarak Excel'de a#ct#i#g#in#iz dosyay#i panel men#us#unden se#cin."
+    KSatir "M", "Alternatif olarak Dosya h#ucresine yetkili dosyan#in tam yolunu girin ve Yenile'ye bas#in."
 End Sub
 
 
@@ -608,8 +724,8 @@ Private Sub K03()
     KBolum 3, "Panel ekran#in#i tan#iyal#im"
     KSatir "A", "#Ust #serit"
     KSatir "T", "Birincil | 1 Yenile  #>  2 E#sle#stir  #>  3 #On Kontrol  #>  4 AKTAR. Yaln#iz S#IRADAK#I ad#im mavi dolguludur; bitenlerde " & ChrW(10003) & " vard#ir. K#isayol: Ctrl+Shift+1 ... 4 (yaln#iz bu kitap etkinken)."
-    KSatir "T", "#Ikincil | Analiz, Denetim, Di#ger " & ChrW(9662) & " (+ Panel, Panel kald#ir, #Onceki/Sonraki panel, Set y#ukle/kaydet/sil, #Oneri onayla, Profil kaydet, Se#cili s#utun yamas#i, Tutar mutabakat#i, Ayarlar, K#ilavuz, Tan#i)."
-    KSatir "T", "Geri Al | Ayr#i grupta, en sa#gda, k#irm#iz#i #cer#cevelidir; iki a#samal#i onay korunur."
+    KSatir "T", "Di#ger | Panel se#cimi, panel ekleme/kald#irma, #oneri onay#i, profil kayd#i, se#cili s#utun yamas#i, mutabakat, Analiz, Denetim, Ayarlar ve Tan#i."
+    KSatir "T", "Geri Al | En sa#gdaki d#u#gme. Etkilenen kay#itlar#i okuyun ve onaylay#in."
     KSatir "T", "HAZIRLIK | ""2 / 3 panel haz#ir #* 1 d#ikkatli"": aktar#ima dahil panellerin #ozeti; t#iklay#inca panel panel tablo."
     KSatir "T", "Bildirim #seridi | Son mesaj (" & ChrW(10003) & " / ! / " & ChrW(10005) & "); t#iklay#inca son 5 mesaj."
     KSatir "A", "#Cift t#iklama k#isayollar#i"
@@ -618,8 +734,8 @@ Private Sub K03()
     KSatir "M", """Bu paneli aktar"" de#gerine #cift t#iklay#in: Evet / Hay#ir de#gi#sir, renk hemen d#oner."
     KSatir "M", "HEDEF HAR#ITASI'nda dolmayan bir s#utuna (#ozellikle k#irm#iz#i ""<< YES#IL, BO#STA"") #cift t#iklay#in: s#utun SAB#IT DE#GERLER'e eklenir ve DE#GER h#ucresine gidilir; yaln#izca de#geri yazars#in#iz."
     KSatir "A", "KONTROL NOKTALARI karnesi ve HAZIRLIK g#ostergesi"
-    KSatir "P", "Her panelin sa#g #ust k#o#sesindeki kart, 14 akt#uerya kontrol noktas#in#in (K1#-K14, b#ol#um 9) durumunu g#osterir: " & ChrW(10003) & " ge#cti, ! D#IKKAT, " & ChrW(10005) & " ENGEL, " & ChrW(9675) & " #On Kontrol bekliyor, #- uygulanmaz. K1, K4, K5 YEN#ILE ve e#sle#stirmede canl#i g#uncellenir; t#um#u 3 #On Kontrol ve 4 AKTAR ile dolar. Alt sat#ir son kontrol#un ne zaman ve neyle yap#ild#i#g#in#i yazar."
-    KSatir "P", "#Seritteki HAZIRLIK g#ostergesi aktar#ima dahil (Evet) panellerin kartlar#in#i #ozetler: ye#sil = 4 AKTAR'a haz#ir, amber = #On Kontrol bekleyen ya da D#IKKAT'li panel var, k#irm#iz#i = ENGEL. T#iklay#inca panel panel tablo a#c#il#ir."
+    KSatir "P", "Kontroller d#u#gmesi, K01#-K30 i#cin #cal#i#sma faz#in#i, g#uncel sonucu ve kan#it#i a#car. Panel kart#i h#izl#i e#sleme ve veri uyar#ilar#in#i g#osterir."
+    KSatir "P", "#On kontrol #seridi dahil olan panellerin g#uncel #on kontrol#un#u #ozetler. T#iklayarak her panelin neden bekledi#gini veya hangi sonucu incelemeniz gerekti#gini okuyun."
     KSatir "I", "#IPUCU: #Serit dondurulmu#stur; a#sa#g#i kayd#ir#inca kaybolmaz. Sa#ga kayd#ir#inca bir h#ucreye t#iklay#in, butonlar ekran#in soluna gelir."
     KSatir "A", "Panel blo#gu (her ayl#ik dosya i#cin bir blok, en fazla 10)"
     KSatir "T", "Bu paneli aktar | Evet (" & ChrW(9679) & ") olan paneller AKTAR'da s#irayla aktar#il#ir; Hay#ir (" & ChrW(9675) & ") paneller soluk g#or#un#ur ve alarm vermez."
@@ -656,8 +772,8 @@ Private Sub K04()
     KSatir "A", "3 #* AKTAR & GER#I AL"
     KSatir "N", "9)  Aktar#ilacak panellerde ""Bu paneli aktar"" = Evet."
     KSatir "N", "10)  AKTAR. Her panelin onay ekran#in#i okuyun; biti#ste mutabakat #ozeti g#or#un#ur."
-    KSatir "N", "11)  #Once ANA DOSYAYI, sonra PANEL DOSYASINI kaydedin."
-    KSatir "D", "D#IKKAT: Ana dosya ile panel dosyas#i birlikte kaydedilmelidir. Sadece ana dosya kaydedilirse Ge#cmi#s kayd#i kaybolur ve aktar#im Geri Al ile geri al#inamaz."
+    KSatir "N", "11)  Uygulama hedefi ve denetim kayd#in#i kilit alt#inda kaydeder. Sonu#c ekran#inda aktar#ilan sat#ir ve tutar#i kontrol edin."
+    KSatir "D", "Kay#it tamamlanmad#iysa veya kurtarma gerekiyorsa hedefi ve i#slem kan#itlar#in#i koruyun, kurulum sorumlusuna ba#svurun."
     KSatir "I", "#IPUCU: Ayn#i turdaki b#ut#un aktar#imlar tek bir ""parti"" numaras#i al#ir ve Geri Al ile birlikte geri al#inabilir."
 End Sub
 
@@ -758,9 +874,9 @@ Private Sub K11()
     KSatir "P", "Son aktar#im#i, son partiyi (ayn#i AKTAR turundaki b#ut#un paneller) ya da yaln#izca SE#C i#saretli s#utunlar#i geri al#ir."
     KSatir "A", "#Iki a#samal#i ve g#uvenli"
     KSatir "M", "1. a#sama: geri al#inacak HER kay#it denetlenir: ana dosya a#c#ik m#i, salt okunur mu, s#utun ba#sl#i#g#i aktar#imdaki gibi mi. Tek bir sorun varsa hi#cbir h#ucre silinmez."
-    KSatir "M", "PARMAK #IZ#I: her aktar#imda yaz#ilan aral#i#g#in k#isa bir #ozeti (dolu h#ucre say#is#i, toplam, ilk ve son de#ger) saklan#ir. Ana dosyaya sonradan sat#ir eklendiyse/silindiyse ya da h#ucreler de#gi#stiyse Geri Al bunu fark eder ve sizi uyar#ir."
+    KSatir "M", "Her aktar#imda yaz#ilan aral#i#g#in parmak izi saklan#ir. Hedef de#gi#smi#sse veya geri alma kan#it#i eksikse i#slem engellenir."
     KSatir "M", "2. a#sama: h#ucreler temizlenir; #uzerine yaz#ilm#i#s olanlar (yama) yedekten eski haline d#oner. Ge#cmi#s'te kay#itlar ""GER#I ALINDI"" olur."
-    KSatir "D", "D#IKKAT: Aktar#im ile geri alma aras#inda ana dosyada elle sat#ir veya s#utun ekleyip silmeyin. Parmak izi uyar#is#i #c#ikarsa ana dosyay#i kontrol etmeden devam etmeyin."
+    KSatir "D", "Yar#im kalm#i#s veya belirsiz yaz#im ayr#i bir kurtarma i#slemidir. Ana dosyay#i, Ge#cmi#s'i ve yedekleri koruyun ve yetkili operat#ore ba#svurun."
 End Sub
 
 
@@ -770,7 +886,7 @@ Private Sub K12()
     KSatir "T", "Kaynaktan okunan | Ayl#ik dosyada AKTARILAN sat#irlar#in toplam#i (metin olarak yaz#ilm#i#s say#ilar dahil)."
     KSatir "T", "Hedefe yaz#ilan | Ana dosyada yaz#ilan aral#i#g#in toplam#i."
     KSatir "T", "Hedef #onceki / yeni toplam | Ana dosyadaki tutar s#utununun aktar#imdan #onceki ve sonraki toplam#i. Art#i#s, yaz#ilan tutar kadar olmal#id#ir."
-    KSatir "P", "FARK = 0,00 ise TUTUYOR. Fark varsa ara#c uyar#ir; aktar#im yap#ilm#i#st#ir, gerekirse Geri Al."
+    KSatir "P", "Fark varsa sonucu ve Kontroller'deki son yaz#im durumunu inceleyin. Belirsiz durumda kay#itlar#i koruyun ve kurtarma sorumlusuna ba#svurun."
     KSatir "M", "Tutar Mutabakat#i butonu son AKT#IF PART#IN#IN (ayn#i AKTAR turundaki) HER panelini #SIMD#I yeniden kontrol eder ve tek tabloda g#osterir; bulundu#gunuz panel "">>"" ile i#saretlenir. Aktar#imdan sonra yap#ilan elle de#gi#siklikleri yakalar."
 End Sub
 
@@ -781,9 +897,8 @@ Private Sub K13()
     KSatir "T", "Rapor | #Insanlar i#cin olay g#unl#u#g#u: AKTARIM, D#IKKAT/UYARI kararlar#i, ENGEL, GER#I ALMA, KONTROL, MUTABAKAT, PROF#IL ve SET i#slemleri."
     KSatir "T", "Ge#cmi#s | Geri Al'#in defteri: her aktar#ilan s#utun i#cin bir sat#ir (parti, aktar#im no, aral#ik, durum, parmak izi, yedek). ELLE DE#G#I#ST#IRMEY#IN."
     KSatir "T", "Profiller | E#sle#stirme haf#izas#i."
-    KSatir "T", "Geli#stirici | Arac#i devralacak ki#si i#cin ba#glam ve t#um kod."
-    KSatir "T", "Denetim | Y#onetici ve denet#ci #ozeti: aktar#im say#is#i, etkin / geri al#inan, aktar#ilan sat#ir ve tutar, mutabakat ba#sar#i oran#i, K1#-K8 istatisti#gi, son 15 aktar#im. Her AKTAR ve Geri Al'dan sonra kendili#ginden yenilenir; #seritteki Denetim butonu da a#car."
-    KSatir "T", "Rapor: KONTROL NOKTASI | Her D#IKKAT / ENGEL maddesi Rapor'da kendi sat#ir#inda, K1#-K8 etiketiyle durur (#or. ""K8 DIKKAT""); filtre ile denetlenir. Mutabakat h#ucresi TUTUYOR ye#sil, FARK VAR k#irm#iz#i."
+    KSatir "T", "Denetim | Aktar#im say#is#i, etkin / geri al#inan i#slemler, sat#ir ve tutar, mutabakat oran#i ve s#ureler. Di#ger men#us#unden a#c#in."
+    KSatir "T", "Kontroller | Etkin panelin K01#-K30 faz#i, sonucu ve kan#it#i. Rapor'daki olay sat#irlar#i ge#cmi#s uyar#ilara d#onmenizi sa#glar."
     KSatir "T", "Listeler1..10, Yedek | Gizli: a#c#il#ir men#u i#cerikleri ve #uzerine yaz#ilan eski de#gerler."
 End Sub
 
@@ -799,15 +914,15 @@ Private Sub K14()
     KSatir "T", "DURUM: PROF#IL BULUNAMADI | Profil silinmi#s veya ad#i de#gi#smi#s. Profil men#us#unden yeniden se#cin."
     KSatir "T", "Aktar#im ENGEL veriyor | #On Kontrol ile b#ut#un maddeleri g#or#un; #co#gu zaman YEN#ILE yeterlidir."
     KSatir "T", "Geri Al ""ba#sl#i#g#i de#gi#smi#s"" diyor | Ana dosyaya s#utun eklenmi#s veya silinmi#s. Hi#cbir #sey silinmedi; ana dosyay#i eski d#uzenine getirin."
-    KSatir "T", "Geri Al ""parmak izi"" uyar#is#i | Aktar#imdan sonra ana dosyada sat#ir eklenmi#s/silinmi#s ya da h#ucreler de#gi#smi#s. Kontrol etmeden ""Evet"" demeyin."
+    KSatir "T", "Geri Al parmak izi engeli | Ana dosyay#i ve Ge#cmi#s'i koruyun. Sonraki ad#im i#cin kurtarma sorumlusuna ba#svurun."
     KSatir "T", "Ana dosyada eski Kontrol filtresi kalm#i#s | v33'#un tarih kontrolleri ana dosyaya filtre b#irak#iyordu: Alt+F8 > KontrolTemizle."
     KSatir "T", "Excel ""Yan#it vermiyor"" | B#uy#uk dosyada normaldir, bekleyin. Durum #cubu#gu ilerlemeyi g#osterir."
 End Sub
 
 
 Private Sub K17()
-    KBolum 9, "Akt#uerya kontrol noktalar#i (K1#-K14) ve veri kalitesi"
-    KSatir "P", "Her aktar#im #once bu 14 noktadan ge#cer. Her D#IKKAT / ENGEL maddesi [Kn] etiketiyle Rapor'da kendi sat#ir#ina yaz#il#ir, karneye ve Denetim'e i#slenir. Yakla#s#im ASOP 23 (Data Quality) ile uyumludur; uyum beyan#i de#gil, kan#it deste#gidir."
+    KBolum 9, "Kontroller (K01#-K30) ve veri kalitesi"
+    KSatir "P", "Kontroller tablosu her kural#in g#uncel sonucunu ve kan#it#in#i g#osterir. #On kontrol, yaz#im ve denetim ayr#i fazlard#ir. NOT_RUN g#uncel bir #cal#i#sma yok demektir. NOT_APPLICABLE kontrol#un uygulanmad#i#g#in#i g#osterir."
     KSatir "T", "K1  Dosya, ba#sl#ik & hedef | Eri#sim, salt okunur, ana dosya kilidi (ba#ska kullan#ic#i yaz#iyor), ba#sl#ik yeri, iki kaynak ayn#i hedefe, onaylanmam#i#s #oneri, hedef aral#ik."
     KSatir "T", "K2  M#ukerrer aktar#im | Ayn#i dosya ad#i VEYA ayn#i i#cerik izi (sat#ir + tutar + anahtar CRC) bu ana dosyada etkin mi; dosya yeniden adland#ir#ilsa da yakalan#ir."
     KSatir "T", "K3  Son sat#ir & kuyruk | #Co#gunluk sat#ir#i ve bo#s sat#irla ayr#ilm#i#s toplam b#ol#um#u; i#ceri#gi #onizlenir."
@@ -822,6 +937,9 @@ Private Sub K17()
     KSatir "T", "K12 #Sema & kod kaymas#i | Profil ve son aktar#ima g#ore yeni/kaybolan s#utun; k#ir#il#imda ana dosyada hi#c g#or#ulmemi#s ya da bu ay kaybolan kod."
     KSatir "T", "K13 Katmanl#i mutabakat | K#ir#il#im (bran#s) bazl#i adet ve tutar: yazd#iktan sonra ana dosyadan geri okunur, kaynakla kar#s#ila#st#ir#il#ir; fark ENGEL."
     KSatir "T", "K14 Kaynak b#ut#unl#u#g#u & soy | #On Kontrol'den sonra kaynak de#gi#stiyse AKTAR ENGEL (yeniden #On Kontrol); kaydedilmemi#s kaynak D#IKKAT; dosya yolu, boyut, zaman ve izler Rapor'a yaz#il#ir."
+    KSatir "T", "K15#-K19 | Sat#ir hizas#i, i#slem haz#irl#i#g#i, paket uygunlu#gu, para birimi ve kesin say#i s#in#irlar#i."
+    KSatir "T", "K20#-K25 | Referanslar, form#uller, d#onem verisi, tarih s#iras#i, yaz#ilan kay#itlar ve g#ozlem ufku."
+    KSatir "T", "K26#-K30 | Kilit ve depolama, kapasite, politika, denetim kan#it#i ve yaz#im sonras#i disk do#grulamas#i."
     KSatir "A", "Veri kalitesi skoru (0#-100)"
     KSatir "P", "Taml#ik %30 (zorunlu ve kritik s#utunlarda dolu oran#i), ge#cerlilik %25 (say#i ve tarih ge#cerli oran#i), tekillik %20 (K9), makull#uk %15 (K11 z-skoru), mutabakat %10 (yaln#iz AKTAR). Uygulanamayan bile#senin a#g#irl#i#g#i di#gerlerine payla#st#ir#il#ir. Hedef Ayarlar'da (varsay#ilan 95)."
     KSatir "I", "#IPUCU: Denetim sayfas#i K1#-K14 i#cin adet ve ""bulgu / #cal#i#st#irma"" oran#in#i, s#ure#c metriklerini (ilk ge#ci#s verimi, ge#cersiz k#ilma, geri alma oran#i) ve varsay#ilandan farkl#i e#sikleri g#osterir."
@@ -844,48 +962,25 @@ End Sub
 
 Private Sub K15()
     KBolum 16, "Alt#in kurallar ve s#in#irl#il#iklar"
-    KSatir "N", "1)  Aktar#imdan sonra #once ana dosyay#i, sonra panel dosyas#in#i kaydedin."
+    KSatir "N", "1)  Aktar#im sonucunu ve mutabakat#i inceleyin. Uyar#i veya eksik do#grulama varsa i#slem kan#it#in#i koruyun."
     KSatir "N", "2)  Ge#cmi#s, Rapor ve Profiller sayfalar#in#i elle d#uzenlemeyin."
     KSatir "N", "3)  Normal ayl#ik aktar#imda yaz#im ba#slang#ic#i ""Sayfan#in en alt#i"" olmal#id#ir."
     KSatir "N", "4)  Onay ekran#in#i okumadan ""Evet"" demeyin. D#IKKAT maddeleri aktar#im#i durdurmaz; siz durdurursunuz."
-    KSatir "N", "5)  Ana dosya kilitliyse (ba#ska kullan#ic#i yaz#iyor) bekleyin; kilit bayatsa (Ayarlar: KILIT_DAKIKA) kendili#ginden d#u#ser."
+    KSatir "N", "5)  Ana dosya kilitliyse bekleyin. Durum belirsizse kilit veya kurtarma dosyalar#in#i silmeden yetkili operat#ore ba#svurun."
     KSatir "A", "S#in#irl#il#iklar"
     KSatir "M", "Ba#sl#iklar 1. sat#irda, veri 2. sat#irdan itibaren olmal#id#ir."
-    KSatir "M", "En fazla 10 panel, panel ba#s#ina 300 s#utun ve 15 sabit de#ger."
+    KSatir "M", "En fazla 10 panel ve panel ba#s#ina 15 sabit de#ger. S#utun kapasitesi i#cin #On Kontrol'#un sonucunu inceleyin."
     KSatir "M", "Veri tipi tahmini 400 sat#irl#ik tabakal#i #orne#ge (ba#s, orta, son, rastgele), filtre men#us#u ilk 10.000 sat#ira bakar (filtre yine b#ut#un sat#irlara uygulan#ir)."
     KSatir "M", "Zorunlu s#utun Ayarlar'daki listeden; liste yoksa ye#sil ba#sl#ik renginden (G > R+12 ve G > B+12) okunur."
-    KSatir "M", "Ana dosya kilidi ayn#i klas#ore yaz#ilan "".aplock"" dosyas#id#ir; bulut (https) yollar#inda kurulamaz, aktar#im yine yap#il#ir ve Rapor'a not d#u#s#ul#ur. Excel'in Ctrl+Z'si makrodan sonra #cal#i#smaz (Geri Al kullan#in)."
-    KSatir "M", "K14 kaynak izi anahtar, tutar, tarih ve k#ir#il#im s#utunlar#in#in tam CRC32'sidir; di#ger s#utunlardaki de#gi#siklik bu izde yakalanmaz (geri alma parmak izi ise yaz#ilan B#UT#UN s#utunlar#i kapsar)."
-    KSatir "M", "Rapor resmi bir denetim kayd#i de#gil, #cal#i#sma tutana#g#id#ir."
+    KSatir "M", "Aktar#im i#cin desteklenen yaz#ilabilir bir konum ve kilit gerekir. Excel'in Ctrl+Z k#isayolu yerine Geri Al'#i kullan#in."
+    KSatir "M", "Rapor, Ge#cmi#s ve yedekleri kurumun eri#sim ve saklama politikas#ina g#ore koruyun."
 End Sub
 
 
 Private Sub K16()
-    KBolum 17, "Arac#i geli#stirmek isteyenler i#cin"
-    KSatir "P", "Kod VS Code'da d#uzenlenir: src\ klas#or#undeki .bas/.cls dosyalar#i tek do#gru kaynakt#ir. tools\build.py kodu #cal#i#sma kitab#ina y#ukler, derleme hatas#in#i yakalar ve test eder; tools\export.py Excel'de yap#ilan de#gi#siklikleri src\'ye geri al#ir."
-    KSatir "K", "M01_Ayarlar     sabitler, enum'lar, renk paleti, global durum"
-    KSatir "K", "M02_Yardimci    metin/T#urk#ce, dosya bulma, okuma, veri tipi, ekran kilidi"
-    KSatir "K", "M03_Panel       panel geometrisi, buton #seridi, gezinme, panel ekle/kald#ir"
-    KSatir "K", "M04_Yenile      Yenile, men#uler, DURUM, sabit de#gerler, harita, veri tipi"
-    KSatir "K", "M05_Eslestirme  otomatik e#sle#stirme, #oneriler, profiller, setler"
-    KSatir "K", "M06_Aktarim     aktar#im motoru, filtre, bi#cim korumas#i, #On Kontrol"
-    KSatir "K", "M07_Kayit       Geri Al, Ge#cmi#s, Rapor, yedek, parmak izi"
-    KSatir "K", "M08_Kurulum     SifirdanKur, PaneliYenidenKur, v33 ge#ci#si, Tan#i"
-    KSatir "K", "M09_Kilavuz     bu k#ilavuz ve Geli#stirici sayfas#i"
-    KSatir "K", "M10_Denetim     K1#-K14 adlar#i, kontrol karnesi, HAZIRLIK, Denetim sayfas#i"
-    KSatir "K", "M11_Analiz      Analiz sayfas#i, gruplama, #sablonlar A1#-A9"
-    KSatir "K", "M12_Butunluk    h#izl#i CRC32 parmak izi (16 bit tablo)"
-    KSatir "K", "M13_Koruma      sayfa korumalar#i, bask#i ayarlar#i"
-    KSatir "K", "M14_Filtre      ortak filtre motoru (Panel + Analiz)"
-    KSatir "K", "M15_Esik        Ayarlar sayfas#i, e#sikler, zorunlu s#utun meta verisi"
-    KSatir "K", "M16_Bellek      durum belle#gi, bildirim #seridi, ana dosya kilidi"
-    KSatir "K", "Sozluk (s#in#if)  Scripting.Dictionary yerine yerel s#ozl#uk"
-    KSatir "A", "Kurallar"
-    KSatir "M", "Kod ve MsgBox metinleri ASCII. H#ucreye T#urk#ce harf gerekiyorsa TR(""#s#i"") kullan#il#ir. Renk yaln#iz Palet(), yaz#i boyu yaln#iz YZ_* sabitleri; MsgBox en fazla 30 (bilgi = Bildir)."
-    KSatir "M", "Kar#s#ila#st#irmada UCase/LCase de#gil BH() / Normalize()."
-    KSatir "M", "Yerle#sim de#gi#sikli#gi yaln#izca M01_Ayarlar'daki sabitlerden yap#il#ir."
-    KSatir "M", "Her giri#s makrosu EkranKilitle / EkranAc #cifti ile #cal#i#s#ir; hata yolunda da EkranAc #ca#gr#il#ir."
-    KSatir "M", "Ayr#int#i: Geli#stirici sayfas#i ve README.md."
+    KBolum 17, "Destek ve devir"
+    KSatir "P", "Destek i#cin s#ur#um, saat, panel ve kontrol kodunu iletin. Rapor ve Tan#i kay#itlar#in#i yetkili kanallardan, hassas bilgiler ay#iklanm#i#s olarak payla#s#in."
+    KSatir "P", "Yetkili operat#or kurulum, bak#im ve kurtarma ad#imlar#i i#cin ekip devir belgelerini kullan#ir. Geli#stirme ve kaynak derleme bilgileri ayr#i m#uhendislik k#ilavuzundad#ir."
 End Sub
 
 

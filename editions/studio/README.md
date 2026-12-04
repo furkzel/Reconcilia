@@ -2,7 +2,7 @@
 
 Offline Python desktop edition of **Reconcilia — Actuarial Data Operations**.
 
-Target environment: Corporate Windows x64, Python `3.12`–`3.15`, isolated virtual environment / offline wheelhouse.
+Target environment is Windows x64 with approved Python 3.12 or 3.13, an isolated virtual environment and a local offline wheelhouse. See the [team quick start](../../docs/operations/TEAM_QUICK_START.md) for install and launch instructions.
 
 ## Selected Core Stack (`pyproject.toml`)
 
@@ -11,6 +11,4 @@ Target environment: Corporate Windows x64, Python `3.12`–`3.15`, isolated virt
 - **Excel Generation:** `XlsxWriter` (streaming constant-memory `.xlsx`)
 - **Controlled Preserve & Update:** `openpyxl` (strictly gated by `K17` OOXML structural scan)
 - **Audit & Journal Store:** Python stdlib `sqlite3` (WAL mode)
-- **Desktop UI:** `PySide6-Essentials` (`cp310-abi3`, 9 native views, bilingual `tr-TR` / `en-US`)
-
-Full production implementation begins in Master Prompt II (`WP-06`–`WP-08`).
+- **Desktop UI:** `PySide6-Essentials` with Overview, Transfer, Analytics, History, Sets, Settings and Help in Turkish, English and French.

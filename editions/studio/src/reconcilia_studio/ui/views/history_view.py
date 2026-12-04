@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...i18n import t
 from .audit_view import AuditView
 from .recovery_view import RecoveryView
 
@@ -27,6 +28,7 @@ class HistoryView(QWidget):
         self.audit_view = audit_view
         self.recovery_view = recovery_view
         self._all_events: list[dict[str, Any]] = []
+        self._unresolved_count = 0
 
         root = QVBoxLayout(self)
         root.setSpacing(8)
@@ -62,13 +64,9 @@ class HistoryView(QWidget):
         self._apply_event_filter()
 
     def set_unresolved_count(self, count: int) -> None:
+        self._unresolved_count = count
         self.banner.setVisible(count > 0)
-        is_tr = self.lang == "tr"
-        self.lbl_alert.setText(
-            f"{count} tamamlanmamış işlem kurtarma / inceleme bekliyor."
-            if is_tr
-            else f"{count} incomplete transaction(s) awaiting recovery / review."
-        )
+        self.lbl_alert.setText(t("unresolved", self.lang, count=count))
 
     def _apply_event_filter(self) -> None:
         q = self.ed_search.text().strip().lower()
@@ -85,10 +83,10 @@ class HistoryView(QWidget):
         self.audit_view.set_events(filtered)
 
     def retranslate_ui(self, lang: str) -> None:
-        self.lang = "en" if str(lang).lower().startswith("en") else "tr"
-        is_tr = self.lang == "tr"
-        self.lbl_search.setText("Denetim Ara:" if is_tr else "Filter Audit:")
-        self.ed_search.setPlaceholderText("Tx ID / Olay / Özet..." if is_tr else "Tx ID / Event / Summary...")
-        self.tabs.setTabText(0, "İşlemler && Geri Alma" if is_tr else "Transactions && Recovery")
-        self.tabs.setTabText(1, "Denetim Zinciri" if is_tr else "Audit Log Chain")
-        self.btn_focus_recovery.setText("İşlemlere Git" if is_tr else "Go to Transactions")
+        self.lang = lang
+        self.lbl_search.setText(t("history_filter", lang))
+        self.ed_search.setPlaceholderText(t("history_query", lang))
+        self.tabs.setTabText(0, t("history_transactions", lang).replace("&", "&&"))
+        self.tabs.setTabText(1, t("nav_audit", lang))
+        self.btn_focus_recovery.setText(t("goto_transactions", lang))
+        self.set_unresolved_count(self._unresolved_count)

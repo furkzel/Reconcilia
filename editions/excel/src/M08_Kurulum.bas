@@ -392,6 +392,7 @@ End Sub
 Private Sub PanelGorunumu(ByVal pnl As Worksheet)
     PanelSatirYukseklikleri pnl
     ButonlariKur pnl
+    PanelGelismisGoster pnl, False
     SeritDondur pnl
     On Error Resume Next
     pnl.Tab.Color = Palet(prMarka)
@@ -774,6 +775,17 @@ End Sub
 
 
 ' UX-03 klavye kisayollari: Ctrl+Shift+1 Yenile, 2 Eslestir, 3 On Kontrol, 4 AKTAR
+Public Function ExcelYazmayaHazir() As Boolean
+    If ThisWorkbook.ReadOnly Or ThisWorkbook.Path = "" Then
+        DurumCubugu ExcelMetni("Panel salt okunur veya kaydedilmemi#s. Kurulum sorumlusuna ba#svurun.", _
+                              "The panel is read-only or unsaved. Contact the installation operator.", _
+                              "Le panneau est en lecture seule ou non enregistr#e. Contactez le responsable de l'installation.")
+        Exit Function
+    End If
+    ExcelYazmayaHazir = True
+End Function
+
+
 Public Sub KisayollariKur(ByVal ac As Boolean)
     Dim i As Long
     Dim makrolar As Variant

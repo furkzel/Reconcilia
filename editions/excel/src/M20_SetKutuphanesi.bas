@@ -19,18 +19,17 @@ Private Const ST_DURUM As Long = 19
 Private Const ST_META_SON As Long = 19
 
 
-Public Sub SetSeridiniKur(ByVal pnl As Worksheet)
-    Dim xSet As Double, ySet As Double, hSet As Double, wBtn As Double
+Public Sub SetSeridiniKur(ByVal pnl As Worksheet, ByVal xSet As Double, ByVal sag As Double)
+    Dim ySet As Double, hSet As Double, wBtn As Double, wSet As Double
     Dim shp As Shape
     Dim aktifAd As String
 
     ySet = pnl.Rows(2).Top
     hSet = pnl.Rows(2).Height
-    xSet = SERIT_SOL + SERIT_ADIM_GENISLIK * 3 + 10
-    wBtn = 74
+    wBtn = 69
+    wSet = sag - xSet - 3 * (wBtn + SERIT_BUTON_ARALIK)
 
     aktifAd = AktifSetAdiOku()
-    If aktifAd = "" Then aktifAd = TR("(secilmedi)")
 
     On Error Resume Next
     pnl.Shapes("AP_SET_AKTIF").Delete
@@ -39,7 +38,7 @@ Public Sub SetSeridiniKur(ByVal pnl As Worksheet)
     pnl.Shapes("AP_SET_KUTUP").Delete
     On Error GoTo 0
 
-    Set shp = pnl.Shapes.AddShape(5, xSet, ySet + 1, 178, hSet - 2)
+    Set shp = pnl.Shapes.AddShape(5, xSet, ySet + 1, wSet, hSet - 2)
     shp.Name = "AP_SET_AKTIF"
     shp.Fill.ForeColor.RGB = Palet(prVurguZemin)
     shp.Line.ForeColor.RGB = Palet(prVurgu)
@@ -49,14 +48,15 @@ Public Sub SetSeridiniKur(ByVal pnl As Worksheet)
     With shp.TextFrame2
         .MarginLeft = 6: .MarginRight = 6: .MarginTop = 0: .MarginBottom = 0
         .VerticalAnchor = 3
-        .TextRange.Text = "SET: " & Left$(aktifAd, 20)
+        .WordWrap = 0
+        .TextRange.Text = AktifSetBicimi(aktifAd)
         .TextRange.Font.Name = PANEL_YAZI_TIPI
         .TextRange.Font.Size = YZ_DIPNOT
         .TextRange.Font.Bold = -1
         .TextRange.Font.Fill.ForeColor.RGB = Palet(prVurgu)
     End With
 
-    xSet = xSet + 184
+    xSet = xSet + wSet + SERIT_BUTON_ARALIK
     Set shp = pnl.Shapes.AddShape(5, xSet, ySet + 1, wBtn, hSet - 2)
     shp.Name = "AP_SET_YUKLE"
     shp.Fill.ForeColor.RGB = Palet(prZemin)
@@ -67,7 +67,7 @@ Public Sub SetSeridiniKur(ByVal pnl As Worksheet)
     With shp.TextFrame2
         .MarginLeft = 4: .MarginRight = 4: .MarginTop = 0: .MarginBottom = 0
         .VerticalAnchor = 3
-        .TextRange.Text = TR("Set Y#ukle")
+        .TextRange.Text = ExcelMetni("Set Y#ukle", "Load set", "Charger")
         .TextRange.Font.Name = PANEL_YAZI_TIPI
         .TextRange.Font.Size = YZ_DIPNOT
         .TextRange.Font.Bold = -1
@@ -75,8 +75,8 @@ Public Sub SetSeridiniKur(ByVal pnl As Worksheet)
         .TextRange.ParagraphFormat.Alignment = 2
     End With
 
-    xSet = xSet + wBtn + 6
-    Set shp = pnl.Shapes.AddShape(5, xSet, ySet + 1, wBtn + 6, hSet - 2)
+    xSet = xSet + wBtn + SERIT_BUTON_ARALIK
+    Set shp = pnl.Shapes.AddShape(5, xSet, ySet + 1, wBtn, hSet - 2)
     shp.Name = "AP_SET_KAYDET"
     shp.Fill.ForeColor.RGB = Palet(prZemin)
     shp.Line.ForeColor.RGB = Palet(prCerceve)
@@ -86,7 +86,7 @@ Public Sub SetSeridiniKur(ByVal pnl As Worksheet)
     With shp.TextFrame2
         .MarginLeft = 4: .MarginRight = 4: .MarginTop = 0: .MarginBottom = 0
         .VerticalAnchor = 3
-        .TextRange.Text = "Set Kaydet"
+        .TextRange.Text = ExcelMetni("Set Kaydet", "Save set", "Enregistrer")
         .TextRange.Font.Name = PANEL_YAZI_TIPI
         .TextRange.Font.Size = YZ_DIPNOT
         .TextRange.Font.Bold = -1
@@ -94,7 +94,7 @@ Public Sub SetSeridiniKur(ByVal pnl As Worksheet)
         .TextRange.ParagraphFormat.Alignment = 2
     End With
 
-    xSet = xSet + wBtn + 12
+    xSet = xSet + wBtn + SERIT_BUTON_ARALIK
     Set shp = pnl.Shapes.AddShape(5, xSet, ySet + 1, wBtn, hSet - 2)
     shp.Name = "AP_SET_KUTUP"
     shp.Fill.ForeColor.RGB = Palet(prVurgu)
@@ -104,7 +104,7 @@ Public Sub SetSeridiniKur(ByVal pnl As Worksheet)
     With shp.TextFrame2
         .MarginLeft = 4: .MarginRight = 4: .MarginTop = 0: .MarginBottom = 0
         .VerticalAnchor = 3
-        .TextRange.Text = "Setler"
+        .TextRange.Text = ExcelMetni("Setler", "Sets", "Ensembles")
         .TextRange.Font.Name = PANEL_YAZI_TIPI
         .TextRange.Font.Size = YZ_DIPNOT
         .TextRange.Font.Bold = -1
@@ -114,17 +114,22 @@ Public Sub SetSeridiniKur(ByVal pnl As Worksheet)
 End Sub
 
 
+Private Function AktifSetBicimi(ByVal ad As String) As String
+    If Trim$(ad) = "" Then
+        AktifSetBicimi = ExcelMetni("Set se#cilmedi", "No active set", "Aucun ensemble actif")
+    Else
+        AktifSetBicimi = ExcelMetni("Set ", "Set ", "Ensemble ") & Sigdir(ad, 24)
+    End If
+End Function
+
+
 Public Sub AktifSetBannerGuncelle(ByVal ad As String)
     Dim pnl As Worksheet
     AktifSetAdiYaz ad
     Set pnl = PanelSayfasi()
     If pnl Is Nothing Then Exit Sub
     On Error Resume Next
-    If Trim$(ad) = "" Then
-        pnl.Shapes("AP_SET_AKTIF").TextFrame2.TextRange.Text = "SET: (secilmedi)"
-    Else
-        pnl.Shapes("AP_SET_AKTIF").TextFrame2.TextRange.Text = "SET: " & Left$(ad, 20)
-    End If
+    pnl.Shapes("AP_SET_AKTIF").TextFrame2.TextRange.Text = AktifSetBicimi(ad)
     On Error GoTo 0
 End Sub
 
@@ -159,10 +164,10 @@ Public Sub SetKutuphanesiHazirla()
     SetSayfasiHazirla
     Set st = ThisWorkbook.Worksheets(SAYFA_SET)
     SayfaAc st
-    st.Cells(1, ST_VERSIYON).Value = "VERSIYON"
-    st.Cells(1, ST_VARSAYILAN).Value = "VARSAYILAN"
-    st.Cells(1, ST_SON_KULLANIM).Value = "SON KULLANIM"
-    st.Cells(1, ST_DURUM).Value = "DURUM"
+    st.Cells(1, ST_VERSIYON).Value = ExcelMetni("S#UR#UM", "VERSION", "VERSION")
+    st.Cells(1, ST_VARSAYILAN).Value = ExcelMetni("VARSAYILAN", "DEFAULT", "PAR D#EFAUT")
+    st.Cells(1, ST_SON_KULLANIM).Value = ExcelMetni("SON KULLANIM", "LAST USED", "DERNIER USAGE")
+    st.Cells(1, ST_DURUM).Value = ExcelMetni("DURUM", "STATUS", "#ETAT")
     With st.Range(st.Cells(1, 1), st.Cells(1, ST_META_SON))
         .Font.Bold = True
         .Font.Name = PANEL_YAZI_TIPI
@@ -170,11 +175,14 @@ Public Sub SetKutuphanesiHazirla()
         .Interior.Color = Palet(prTabloBaslik)
     End With
     st.Range(st.Columns(ST_VERSIYON), st.Columns(ST_META_SON)).ColumnWidth = 15
+    st.Range(st.Cells(1, 1), st.Cells(1, ST_META_SON)).WrapText = True
+    st.Rows(1).RowHeight = 30
     st.Tab.Color = Palet(prVurgu)
     On Error Resume Next
     st.Activate
     ActiveWindow.FreezePanes = False
     ActiveWindow.SplitRow = 1
+    ActiveWindow.SplitColumn = 1
     ActiveWindow.FreezePanes = True
     If Not eskiAktif Is Nothing Then
         If eskiAktif.Visible = xlSheetVisible Then eskiAktif.Activate

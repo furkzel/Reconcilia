@@ -1,52 +1,52 @@
-<!DOCTYPE html>
-<html lang="tr">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" />
-  <meta name="referrer" content="no-referrer" />
-  <title>Reconcilia — Actuarial Data Operations Portal</title>
-  <link rel="stylesheet" href="styles.css" />
-</head>
-<body>
-  <header class="top-bar">
-    <div class="brand">
-      <h1>Reconcilia v2.0 RC3</h1>
-      <span id="subtitle">Actuarial Data Operations — Offline Distribution Portal</span>
-    </div>
-    <div class="lang-switch">
-      <button id="btn-tr" type="button">TR</button>
-      <button id="btn-en" type="button">EN</button>
-    </div>
-  </header>
-
-  <main class="container">
-    <section class="card highlight">
-      <h2 id="sec-guarantees-title">Kurumsal Güvenlik ve Çevrimdışı Garanti</h2>
-      <p id="sec-guarantees-body">
-        Reconcilia Excel ve Reconcilia Studio tamamen çevrimdışı çalışır. Veri yüklemesi, telemetri veya harici API bağlantısı yoktur.
-      </p>
-    </section>
-
-    <section class="grid">
-      <article class="card">
-        <h3 id="card-excel-title">Reconcilia Excel (Standalone Native VBA)</h3>
-        <p id="card-excel-body">Sıfır harici bağımlılık. Aktif set şeridi, K01–K30 tam katalog, Decimal mutabakat, R2-CELL-v1 SHA-256 ve A1–A9 analiz.</p>
-        <code>packaging\Install-ReconciliaExcel.ps1 -DestinationDir C:\Apps\Reconcilia</code>
-      </article>
-      <article class="card">
-        <h3 id="card-studio-title">Reconcilia Studio (Offline Python Desktop)</h3>
-        <p id="card-studio-body">Polars + fastexcel + PySide6-Essentials ile 5+1 minimal arayüz, .rset.json v2 Set Kütüphanesi, WAL kurtarma ve Python 3.12/3.13 çevrimdışı wheelhouse.</p>
-        <code>packaging\Install-ReconciliaStudio.ps1 -TargetVenv C:\Apps\Reconcilia\.venv</code>
-      </article>
-    </section>
-
-    <section class="card">
-      <h3 id="sec-manifest-title">Doğrulama &amp; Sürüm Manifestosu</h3>
-      <div id="manifest-box">Loading manifest...</div>
-    </section>
-  </main>
-
-  <script src="app.js"></script>
-</body>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <title>Reconcilia · Downloads</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <header><div class="shell top">
+      <strong>Reconcilia</strong>
+      <nav aria-label="Language" id="languages">
+        <button type="button" data-lang="tr" lang="tr">Türkçe</button>
+        <button type="button" data-lang="en" lang="en" aria-pressed="true">English</button>
+        <button type="button" data-lang="fr" lang="fr">Français</button>
+      </nav>
+    </div></header>
+    <main class="shell">
+      <h1 data-copy="title">Downloads</h1>
+      <p class="intro" data-copy="intro">Offline tools for recurring Excel transfers and actuarial reconciliation.</p>
+      <p id="version">2.0.0rc4</p>
+      <p class="status" id="status" role="status" data-copy="pending">Distribution is pending approval.</p>
+      <div class="editions">
+        <section aria-labelledby="excel-title">
+          <h2 id="excel-title">Reconcilia Excel</h2>
+          <p data-copy="excel">Use a saved set, run preflight, reconcile and transfer in desktop Excel with native VBA.</p>
+          <p class="requirements" data-copy="excelReq">Requires approved Microsoft Excel for Windows and a separately supplied signed workbook.</p>
+          <p class="download" id="excel-download"></p>
+          <p class="checksum" id="excel-sha"></p>
+        </section>
+        <section aria-labelledby="studio-title">
+          <h2 id="studio-title">Reconcilia Studio</h2>
+          <p data-copy="studio">Inspect, transfer and reconcile Excel files in an offline Windows desktop app.</p>
+          <p class="requirements" data-copy="studioReq">Requires approved CPython 3.12 or 3.13 for Windows x64 and a separate verified wheelhouse.</p>
+          <p class="download" id="studio-download"></p>
+          <p class="checksum" id="studio-sha"></p>
+        </section>
+      </div>
+      <section class="guidance">
+        <h2 data-copy="setupTitle">Set up and run a transfer</h2>
+        <p data-copy="setup">Extract the source ZIP to a new folder and read the included quick start. Ask your installation contact for the approved workbook or wheelhouse.</p>
+        <p data-copy="run">Activate a saved set, select the current files, review preflight, and approve the transfer. Open History to undo a verified transfer.</p>
+      </section>
+      <section class="guidance">
+        <h2 data-copy="notesTitle">Candidate notes</h2>
+        <p data-copy="notes">RC4 updates the daily Excel and Studio workflows and adds a text-source distribution route. Shared writes require verification in the approved environment.</p>
+      </section>
+    </main>
+  </body>
 </html>

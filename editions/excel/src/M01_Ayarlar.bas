@@ -45,7 +45,7 @@ Option Private Module
 '   - IIf iki dali da hesaplar; Nothing olabilecek nesnede kullanma.
 ' ============================================================
 
-Public Const SURUM As String = "v2.0 RC3"
+Public Const SURUM As String = "v2.0 RC4"
 Public Const PANEL_YAZI_TIPI As String = "Segoe UI"
 Public Const PANEL_YAZI_BOYUT As Double = 9.5
 

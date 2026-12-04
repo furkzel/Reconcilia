@@ -41,6 +41,7 @@ Private Const STIL_TEHLIKE As Long = 4       ' Geri Al: kirmizi hayalet
 Private Const STIL_PIL As Long = 5           ' HAZIRLIK
 Private Const STIL_BILDIRIM As Long = 6      ' bildirim seridi
 Private Const SEKIL_DIKDORTGEN As Long = 1   ' msoShapeRectangle
+Private Const METNI_SIGDIR As Long = 2       ' msoAutoSizeTextToFitShape
 
 
 ' ============================================================
@@ -267,21 +268,22 @@ End Sub
 
 Public Sub PanelSatirYukseklikleri(ByVal pnl As Worksheet)
 
-    pnl.Rows(1).RowHeight = 6
-    pnl.Rows(2).RowHeight = 15
-    pnl.Rows(3).RowHeight = 32
-    pnl.Rows(4).RowHeight = 28
-    pnl.Rows(5).RowHeight = 8
-    pnl.Rows(6).RowHeight = 8
-    pnl.Rows(SATIR_BLOK_BASLIK).RowHeight = 26
-    pnl.Range(pnl.Rows(SATIR_DAHIL), pnl.Rows(SABIT_NOT)).RowHeight = 18
-    pnl.Rows(SATIR_KAYNAK_BOLUM).RowHeight = 20
-    pnl.Rows(SATIR_HEDEF_BOLUM).RowHeight = 20
-    pnl.Rows(SATIR_KONTROL_BOLUM).RowHeight = 20
-    pnl.Rows(SABIT_NOT + 1).RowHeight = 6
-    pnl.Rows(SATIR_DURUM).RowHeight = 24
-    pnl.Rows(SATIR_DURUM + 1).RowHeight = 8
-    pnl.Rows(BASLIK_SATIR).RowHeight = 30
+    Dim gelismisAcik As Boolean
+    gelismisAcik = Not pnl.Rows(SATIR_KONTROL_BOLUM).Hidden
+    pnl.Rows(1).RowHeight = 4
+    pnl.Rows(2).RowHeight = 22
+    pnl.Rows(3).RowHeight = 27
+    pnl.Rows(4).RowHeight = 25
+    pnl.Rows(5).RowHeight = 4
+    pnl.Rows(6).RowHeight = 6
+    pnl.Rows(SATIR_BLOK_BASLIK).RowHeight = 21
+    pnl.Range(pnl.Rows(SATIR_DAHIL), pnl.Rows(SABIT_NOT)).RowHeight = 16
+    pnl.Rows(SABIT_NOT).RowHeight = 28
+    pnl.Rows(SABIT_NOT + 1).RowHeight = 3
+    pnl.Rows(SATIR_DURUM).RowHeight = 22
+    pnl.Rows(SATIR_DURUM + 1).RowHeight = 4
+    pnl.Rows(BASLIK_SATIR).RowHeight = 27
+    pnl.Rows(SATIR_KONTROL_BOLUM & ":" & SABIT_NOT).Hidden = Not gelismisAcik
 
 End Sub
 
@@ -296,12 +298,12 @@ Public Sub BlokCiz(ByVal pnl As Worksheet, ByVal k As Long)
     c = BlokSutun(k)
 
     ' --- Sutun genislikleri ---
-    pnl.Columns(c + OFS_KAYNAK).ColumnWidth = 30
-    pnl.Columns(c + OFS_TIP).ColumnWidth = 13
-    pnl.Columns(c + OFS_HEDEF).ColumnWidth = 30
-    pnl.Columns(c + OFS_FILTRE).ColumnWidth = 24      ' ayni zamanda SABIT sutun adi
-    pnl.Columns(c + OFS_ISLEM).ColumnWidth = 16       ' ayni zamanda SABIT deger
-    pnl.Columns(c + OFS_HARITA).ColumnWidth = 30      ' ayni zamanda KONTROL karnesi
+    pnl.Columns(c + OFS_KAYNAK).ColumnWidth = 24
+    pnl.Columns(c + OFS_TIP).ColumnWidth = 12
+    pnl.Columns(c + OFS_HEDEF).ColumnWidth = 27
+    pnl.Columns(c + OFS_FILTRE).ColumnWidth = 20
+    pnl.Columns(c + OFS_ISLEM).ColumnWidth = 14
+    pnl.Columns(c + OFS_HARITA).ColumnWidth = 29
 
     ' --- Blok basligi ---
     With pnl.Range(pnl.Cells(SATIR_BLOK_BASLIK, c), pnl.Cells(SATIR_BLOK_BASLIK, c + BLOK_GENISLIK - 1))
@@ -317,24 +319,7 @@ Public Sub BlokCiz(ByVal pnl As Worksheet, ByVal k As Long)
     End With
     pnl.Cells(SATIR_BLOK_BASLIK, c).Value = "PANEL " & k
 
-    ' --- Etiketler ---
-    EtiketYaz pnl, SATIR_DAHIL, c, TR("Bu paneli aktar"), True
-    BolumYaz pnl, SATIR_KAYNAK_BOLUM, c, TR("KAYNAK  #*  ayl#ik dosya")
-    EtiketYaz pnl, SATIR_KAYNAK_DOSYA, c, "Dosya", False
-    EtiketYaz pnl, SATIR_KAYNAK_SAYFA, c, "Sayfa", False
-    EtiketYaz pnl, SATIR_SON_SATIR, c, TR("Son sat#ir  (bo#s = otomatik)"), False
-    BolumYaz pnl, SATIR_HEDEF_BOLUM, c, TR("HEDEF  #*  ana dosya")
-    EtiketYaz pnl, SATIR_HEDEF_DOSYA, c, "Dosya", False
-    EtiketYaz pnl, SATIR_HEDEF_SAYFA, c, "Sayfa", False
-    EtiketYaz pnl, SATIR_YAZIM, c, TR("Yaz#im ba#slang#ic#i"), False
-    BolumYaz pnl, SATIR_KONTROL_BOLUM, c, TR("E#SLE#ST#IRME  #*  KONTROL")
-    EtiketYaz pnl, SATIR_PROFIL, c, TR("Profil (#sirket)"), False
-    EtiketYaz pnl, SATIR_TUTAR, c, TR("Tutar s#utunu (mutabakat)"), False
-    EtiketYaz pnl, SATIR_HASAR, c, TR("Hasar tarihi s#utunu"), False
-    EtiketYaz pnl, SATIR_IHBAR, c, TR("#Ihbar tarihi s#utunu"), False
-    EtiketYaz pnl, SATIR_ANAHTAR, c, TR("Anahtar s#utunu (hasar no)"), False
-    EtiketYaz pnl, SATIR_KIRILIM, c, TR("K#ir#il#im s#utunu (bran#s)"), False
-    EtiketYaz pnl, SATIR_DONEM, c, TR("Rapor d#onemi sonu (bo#s = ge#cen ay)"), False
+    PanelEtiketleriniYaz pnl, c
 
     ' --- Ayar (deger) hucreleri ---
     ayarSatirlari = Array(SATIR_DAHIL, SATIR_KAYNAK_DOSYA, SATIR_KAYNAK_SAYFA, SATIR_SON_SATIR, _
@@ -348,6 +333,7 @@ Public Sub BlokCiz(ByVal pnl As Worksheet, ByVal k As Long)
             .Borders.LineStyle = xlContinuous
             .Borders.Color = Palet(prAyarKenar)
             .Font.Color = Palet(prMetin)
+            .ShrinkToFit = True
         End With
     Next i
     pnl.Cells(SATIR_SON_SATIR, c + OFS_AYAR).HorizontalAlignment = xlLeft
@@ -371,7 +357,6 @@ Public Sub BlokCiz(ByVal pnl As Worksheet, ByVal k As Long)
 
     ' --- Kart cerceveleri: ayarlar | sabit degerler | kontrol karnesi ---
     KartCercevesi pnl.Range(pnl.Cells(SATIR_DAHIL, c), pnl.Cells(SATIR_AYAR_SON, c + OFS_AYAR))
-    KartCercevesi pnl.Range(pnl.Cells(SABIT_BASLIK, c + OFS_SABIT_SUTUN), pnl.Cells(SABIT_NOT, c + OFS_SABIT_DEGER))
     KartCercevesi pnl.Range(pnl.Cells(KARNE_BASLIK, c + OFS_KARNE), pnl.Cells(KARNE_NOT, c + OFS_KARNE))
 
     ' --- DURUM satiri ---
@@ -403,6 +388,27 @@ End Sub
 
 
 ' Ayar kartinin cevresine ince, yumusak cerceve
+Private Sub PanelEtiketleriniYaz(ByVal pnl As Worksheet, ByVal c As Long)
+    EtiketYaz pnl, SATIR_DAHIL, c, ExcelMetni("Bu paneli aktar", "Include this panel", "Inclure ce panneau"), True
+    BolumYaz pnl, SATIR_KAYNAK_BOLUM, c, ExcelMetni("KAYNAK  #*  ayl#ik dosya", "SOURCE  /  monthly workbook", "SOURCE  /  classeur mensuel")
+    EtiketYaz pnl, SATIR_KAYNAK_DOSYA, c, ExcelMetni("Dosya", "Workbook", "Classeur"), False
+    EtiketYaz pnl, SATIR_KAYNAK_SAYFA, c, ExcelMetni("Sayfa", "Sheet", "Feuille"), False
+    EtiketYaz pnl, SATIR_SON_SATIR, c, ExcelMetni("Son sat#ir (bo#s = otomatik)", "Last row (blank = auto)", "Derni#bre ligne (vide = auto)"), False
+    BolumYaz pnl, SATIR_HEDEF_BOLUM, c, ExcelMetni("HEDEF  #*  ana dosya", "TARGET  /  master workbook", "CIBLE  /  classeur principal")
+    EtiketYaz pnl, SATIR_HEDEF_DOSYA, c, ExcelMetni("Dosya", "Workbook", "Classeur"), False
+    EtiketYaz pnl, SATIR_HEDEF_SAYFA, c, ExcelMetni("Sayfa", "Sheet", "Feuille"), False
+    EtiketYaz pnl, SATIR_YAZIM, c, ExcelMetni("Yaz#im ba#slang#ic#i", "Write start", "D#ebut de l'#ecriture"), False
+    BolumYaz pnl, SATIR_KONTROL_BOLUM, c, ExcelMetni("E#SLE#ST#IRME  #*  KONTROL", "MAPPING AND CONTROLS", "CORRESPONDANCES ET CONTR#OLES")
+    EtiketYaz pnl, SATIR_PROFIL, c, ExcelMetni("Profil (#sirket)", "Profile (company)", "Profil (soci#et#e)"), False
+    EtiketYaz pnl, SATIR_TUTAR, c, ExcelMetni("Tutar s#utunu (mutabakat)", "Amount (reconciliation)", "Montant (rapprochement)"), False
+    EtiketYaz pnl, SATIR_HASAR, c, ExcelMetni("Hasar tarihi s#utunu", "Loss date", "Date du sinistre"), False
+    EtiketYaz pnl, SATIR_IHBAR, c, ExcelMetni("#Ihbar tarihi s#utunu", "Report date", "Date de d#eclaration"), False
+    EtiketYaz pnl, SATIR_ANAHTAR, c, ExcelMetni("Anahtar s#utunu (hasar no)", "Key column (claim ID)", "Cl#e (num#ero de sinistre)"), False
+    EtiketYaz pnl, SATIR_KIRILIM, c, ExcelMetni("K#ir#il#im s#utunu (bran#s)", "Segment column (line of business)", "Segment (branche)"), False
+    EtiketYaz pnl, SATIR_DONEM, c, ExcelMetni("Rapor d#onemi sonu", "Period end", "Fin de p#eriode"), False
+End Sub
+
+
 Public Sub KartCercevesi(ByVal rng As Range)
     Dim kenar As Variant
     For Each kenar In Array(xlEdgeLeft, xlEdgeTop, xlEdgeRight, xlEdgeBottom)
@@ -429,6 +435,7 @@ Private Sub EtiketYaz(ByVal pnl As Worksheet, ByVal r As Long, ByVal c As Long, 
         .Font.Color = Palet(prEtiketYazi)
         .IndentLevel = 1
         .VerticalAlignment = xlCenter
+        .ShrinkToFit = True
     End With
 End Sub
 
@@ -458,8 +465,8 @@ Public Sub SabitBasligiCiz(ByVal pnl As Worksheet, ByVal k As Long)
     Dim c As Long
 
     c = BlokSutun(k)
-    pnl.Cells(SABIT_BASLIK, c + OFS_SABIT_SUTUN).Value = TR("SAB#IT DE#GERLER")
-    pnl.Cells(SABIT_BASLIK, c + OFS_SABIT_DEGER).Value = TR("DE#GER")
+    pnl.Cells(SABIT_BASLIK, c + OFS_SABIT_SUTUN).Value = ExcelMetni("SAB#IT DE#GERLER", "FIXED VALUES", "VALEURS FIXES")
+    pnl.Cells(SABIT_BASLIK, c + OFS_SABIT_DEGER).Value = ExcelMetni("DE#GER", "VALUE", "VALEUR")
     BaslikNotu pnl.Cells(SABIT_BASLIK, c + OFS_SABIT_SUTUN), _
         "SABIT DEGERLER: aylik dosyada olmayan bilgiler" & vbLf & _
         "(RAPOR_DONEMI, KAYNAK, DOSYA_TURU ...)." & vbLf & _
@@ -474,8 +481,14 @@ Public Sub SabitBasligiCiz(ByVal pnl As Worksheet, ByVal k As Long)
         .VerticalAlignment = xlCenter
     End With
 
-    With pnl.Cells(SABIT_NOT, c + OFS_SABIT_SUTUN)
-        .Value = TR("Sat#ir#i doldurunca yenisi a#c#il#ir (en fazla 15). S#utunu silince sat#ir kalkar.")
+    With pnl.Range(pnl.Cells(SABIT_NOT, c + OFS_SABIT_SUTUN), pnl.Cells(SABIT_NOT, c + OFS_SABIT_DEGER))
+        .UnMerge
+        .Merge
+        .Value = ExcelMetni("Son sat#ir#i doldurun. Yeni sat#ir a#c#il#ir (en fazla 15).", _
+                            "Fill the last row to open another (up to 15).", _
+                            "Remplissez la derni#bre ligne pour en ajouter une (15 max.).")
+        .WrapText = True
+        .VerticalAlignment = xlCenter
         .Font.Italic = True
         .Font.Size = YZ_DIPNOT
         .Font.Color = Palet(prIkincilMetin)
@@ -489,13 +502,13 @@ Public Sub TabloBasligiCiz(ByVal pnl As Worksheet, ByVal k As Long)
     Dim c As Long
 
     c = BlokSutun(k)
-    pnl.Cells(BASLIK_SATIR, c + OFS_KAYNAK).Value = TR("KAYNAK S#UTUN  (ayl#ik)")
-    pnl.Cells(BASLIK_SATIR, c + OFS_TIP).Value = TR("VER#I T#IP#I")
+    pnl.Cells(BASLIK_SATIR, c + OFS_KAYNAK).Value = ExcelMetni("KAYNAK S#UTUN", "SOURCE COLUMN", "COLONNE SOURCE")
+    pnl.Cells(BASLIK_SATIR, c + OFS_TIP).Value = ExcelMetni("VER#I T#IP#I", "DATA TYPE", "TYPE")
     ' PN-06: cift tiklanabilen sutunlarin basliginda glif (on ek)
-    pnl.Cells(BASLIK_SATIR, c + OFS_HEDEF).Value = ChrW(10003) & TR("  HEDEF S#UTUN  (ana dosya)")
-    pnl.Cells(BASLIK_SATIR, c + OFS_HARITA).Value = ChrW(8646) & TR("  HEDEF HAR#ITASI")
-    pnl.Cells(BASLIK_SATIR, c + OFS_FILTRE).Value = TR("F#ILTRE")
-    pnl.Cells(BASLIK_SATIR, c + OFS_ISLEM).Value = ChrW(8646) & TR("  #I#SLEM")
+    pnl.Cells(BASLIK_SATIR, c + OFS_HEDEF).Value = ChrW(10003) & "  " & ExcelMetni("HEDEF S#UTUN", "TARGET COLUMN", "COLONNE CIBLE")
+    pnl.Cells(BASLIK_SATIR, c + OFS_HARITA).Value = ChrW(8646) & "  " & ExcelMetni("HEDEF HAR#ITASI", "TARGET MAP", "CARTE CIBLE")
+    pnl.Cells(BASLIK_SATIR, c + OFS_FILTRE).Value = ExcelMetni("F#ILTRE", "FILTER", "FILTRE")
+    pnl.Cells(BASLIK_SATIR, c + OFS_ISLEM).Value = ChrW(8646) & "  " & ExcelMetni("#I#SLEM", "ACTION", "ACTION")
 
     With pnl.Range(pnl.Cells(BASLIK_SATIR, c), pnl.Cells(BASLIK_SATIR, c + BLOK_GENISLIK - 1))
         .Font.Bold = True
@@ -567,13 +580,6 @@ Public Sub TabloCercevesi(ByVal pnl As Worksheet, ByVal k As Long, ByVal ilk As 
             End If
         End With
     End If
-    With pnl.Range(pnl.Cells(SATIR_BLOK_BASLIK, c + BLOK_GENISLIK - 1), _
-                   pnl.Cells(SON_SATIR, c + BLOK_GENISLIK - 1)).Borders(xlEdgeRight)
-        .LineStyle = xlContinuous
-        .Weight = xlMedium
-        .Color = Palet(prBlokBaslik)
-    End With
-
 End Sub
 
 
@@ -641,9 +647,11 @@ Public Sub ButonlariYenile()
 
     EkranKilitle
     On Error GoTo Cikis
+    SayfaAc pnl
     ButonlariKur pnl
 Cikis:
     If Err.Number <> 0 Then hata = Err.Number & " - " & Err.Description
+    SayfaKilitle pnl
     EkranAc
     If hata <> "" Then
         Bildir BS_DIKKAT, "Aktarim Paneli", "Butonlar kurulamadi: " & hata
@@ -656,8 +664,9 @@ End Sub
 
 Public Sub ButonlariKur(ByVal pnl As Worksheet)
 
-    Dim i As Long
-    Dim x As Double, y As Double, x2 As Double, menuX As Double
+    Dim i As Long, k As Long, c As Long
+    Dim x As Double, y As Double, sag As Double, aralik As Double, dugme As Double
+    Dim setSol As Double, menuX As Double, durumGenislik As Double
     Dim shp As Shape
     Dim makrolar As Variant, adlar As Variant
 
@@ -666,54 +675,73 @@ Public Sub ButonlariKur(ByVal pnl As Worksheet)
     On Error GoTo 0
     SekilleriSil pnl
     PanelSatirYukseklikleri pnl
-    pnl.Range(pnl.Cells(1, 1), pnl.Cells(SERIT_SON_SATIR, TEMIZLIK_SON_SUTUN)).Interior.Color = Palet(prYuzey)
-    With pnl.Range(pnl.Cells(SERIT_SON_SATIR, 1), pnl.Cells(SERIT_SON_SATIR, TEMIZLIK_SON_SUTUN)).Borders(xlEdgeBottom)
-        .LineStyle = xlContinuous
-        .Color = Palet(prCizgi)
-    End With
+    k = AktifBlok()
+    c = BlokSutun(k)
+    sag = pnl.Range(pnl.Cells(1, c), pnl.Cells(1, c + BLOK_GENISLIK - 1)).Width - SERIT_SOL
+    aralik = SERIT_BUTON_ARALIK
+    For i = 1 To BlokSayisi(pnl)
+        c = BlokSutun(i)
+        With pnl.Range(pnl.Cells(1, c), pnl.Cells(SERIT_SON_SATIR, c + BLOK_GENISLIK - 1))
+            .Interior.Color = Palet(prYuzey)
+            .Borders(xlEdgeBottom).LineStyle = xlContinuous
+            .Borders(xlEdgeBottom).Color = Palet(prCizgi)
+        End With
+    Next i
 
     ' --- Satir 2: urun adi + aktif panel + aktif set seridi ---
-    MetinKutusu pnl, "AP_BASLIK", "RECONCILIA EXCEL  " & SURUM, SERIT_SOL, pnl.Rows(2).Top, _
-                 SERIT_ADIM_GENISLIK * 2, pnl.Rows(2).Height, YZ_BASLIK, Palet(prMarka), True
-    MetinKutusu pnl, GOSTERGE_ADI, "PANEL 1", SERIT_SOL + SERIT_ADIM_GENISLIK * 2, pnl.Rows(2).Top, _
-                 SERIT_ADIM_GENISLIK, pnl.Rows(2).Height, YZ_GOVDE, Palet(prIkincilMetin), True
-    SetSeridiniKur pnl
+    setSol = SERIT_SOL + 229
+    MetinKutusu pnl, "AP_BASLIK", "Reconcilia Excel " & SURUM, SERIT_SOL, pnl.Rows(2).Top, _
+                 163, pnl.Rows(2).Height, YZ_BASLIK, Palet(prMarka), True
+    pnl.Shapes("AP_BASLIK").AlternativeText = "Reconcilia Excel [" & ExcelDili() & "]"
+    MetinKutusu pnl, GOSTERGE_ADI, "Panel 1", SERIT_SOL + 163, pnl.Rows(2).Top, _
+                 64, pnl.Rows(2).Height, YZ_GOVDE, Palet(prIkincilMetin), True
+    SetSeridiniKur pnl, setSol, sag
 
     ' --- Satir 3: BIRINCIL (4 adim) | IKINCIL | TEHLIKELI ---
-    y = pnl.Rows(3).Top + (pnl.Rows(3).Height - SERIT_BUTON_YUKSEKLIK) / 2
+    y = pnl.Rows(3).Top + (pnl.Rows(3).Height - SERIT_IKINCIL_YUKSEKLIK) / 2
+    dugme = (sag - SERIT_SOL - 6 * aralik) / 7
     makrolar = Array("Yenile", "OtomatikEslestir", "OnKontrol", "Aktar")
     For i = 0 To UBound(makrolar)
-        x = SERIT_SOL + i * (SERIT_ADIM_GENISLIK + SERIT_BUTON_ARALIK)
-        ButonEkle pnl, CStr(makrolar(i)), AdimAdi(i + 1), x, y, SERIT_ADIM_GENISLIK, SERIT_BUTON_YUKSEKLIK, STIL_ADIM
+        x = SERIT_SOL + i * (dugme + aralik)
+        ButonEkle pnl, CStr(makrolar(i)), AdimAdi(i + 1), x, y, dugme, SERIT_IKINCIL_YUKSEKLIK, STIL_ADIM
     Next i
-    x2 = SERIT_SOL + SERIT_ADIM_SAYI * (SERIT_ADIM_GENISLIK + SERIT_BUTON_ARALIK) - SERIT_BUTON_ARALIK + SERIT_GRUP_ARALIK
-    y = pnl.Rows(3).Top + (pnl.Rows(3).Height - SERIT_IKINCIL_YUKSEKLIK) / 2
-    makrolar = Array("AnalizAc", "DenetimOzeti", "DigerMenu")
-    adlar = Array("Analiz", "Denetim", TR("Di#ger  ") & ChrW(9662))
-    For i = 0 To UBound(makrolar)
-        x = x2 + i * (SERIT_IKINCIL_GENISLIK + SERIT_BUTON_ARALIK)
-        ButonEkle pnl, CStr(makrolar(i)), CStr(adlar(i)), x, y, SERIT_IKINCIL_GENISLIK, SERIT_IKINCIL_YUKSEKLIK, STIL_IKINCIL
-        If CStr(makrolar(i)) = "DigerMenu" Then menuX = x
-    Next i
-    x = x2 + 3 * (SERIT_IKINCIL_GENISLIK + SERIT_BUTON_ARALIK) - SERIT_BUTON_ARALIK + SERIT_GRUP_ARALIK
-    AyracCiz pnl, 1, x - SERIT_GRUP_ARALIK / 2, pnl.Rows(3).Top + 4, pnl.Rows(3).Top + pnl.Rows(3).Height - 4
-    ButonEkle pnl, "GeriAl", ChrW(8630) & TR("  Geri Al"), x, y, SERIT_IKINCIL_GENISLIK, SERIT_IKINCIL_YUKSEKLIK, STIL_TEHLIKE
+    x = SERIT_SOL + 4 * (dugme + aralik)
+    ButonEkle pnl, "KontrollerAc", ExcelMetni("Kontroller", "Controls", "Contr#oles"), x, y, dugme, SERIT_IKINCIL_YUKSEKLIK, STIL_IKINCIL
+    x = x + dugme + aralik
+    ButonEkle pnl, "DigerMenu", ExcelMetni("Di#ger", "More", "Plus") & " " & ChrW(9662), x, y, dugme, SERIT_IKINCIL_YUKSEKLIK, STIL_IKINCIL
+    menuX = x + dugme - SERIT_MENU_GENISLIK
+    x = x + dugme + aralik
+    ButonEkle pnl, "GeriAl", ExcelMetni("Geri Al", "Undo", "Annuler le transfert"), x, y, dugme, SERIT_IKINCIL_YUKSEKLIK, STIL_TEHLIKE
 
     ' --- Satir 4: HAZIRLIK pili (adimlarin altinda) + bildirim seridi ---
     y = pnl.Rows(4).Top + (pnl.Rows(4).Height - SERIT_IKINCIL_YUKSEKLIK) / 2
-    ButonEkle pnl, "HazirlikGoster", TR("HAZIRLIK"), SERIT_SOL, y, _
-              SERIT_ADIM_SAYI * (SERIT_ADIM_GENISLIK + SERIT_BUTON_ARALIK) - SERIT_BUTON_ARALIK, SERIT_IKINCIL_YUKSEKLIK, STIL_PIL
+    durumGenislik = (sag - SERIT_SOL - 166 - 3 * aralik) / 2
+    ButonEkle pnl, "HazirlikGoster", ExcelMetni("Haz#irl#ik", "Readiness", "Pr#eparation"), SERIT_SOL, y, _
+              durumGenislik, SERIT_IKINCIL_YUKSEKLIK, STIL_PIL
     pnl.Shapes(ONEK_SEKIL & "BTN_HazirlikGoster").Name = HAZIRLIK_ADI
-    ButonEkle pnl, "BildirimListesi", TR("Bildirim yok"), x2, y, _
-              x + SERIT_IKINCIL_GENISLIK - x2, SERIT_IKINCIL_YUKSEKLIK, STIL_BILDIRIM
+    x = SERIT_SOL + durumGenislik + aralik
+    ButonEkle pnl, "BildirimListesi", ExcelMetni("Bildirim yok", "No notifications", "Aucune notification"), _
+              x, y, durumGenislik, SERIT_IKINCIL_YUKSEKLIK, STIL_BILDIRIM
     pnl.Shapes(ONEK_SEKIL & "BTN_BildirimListesi").Name = BILDIRIM_ADI
+    x = x + durumGenislik + aralik
+    ButonEkle pnl, "PanelGelismisDegistir", GelismisDugmeMetni(pnl), x, y, 96, SERIT_IKINCIL_YUKSEKLIK, STIL_IKINCIL
+    ButonEkle pnl, "Yardim", ExcelMetni("Yard#im", "Help", "Aide"), x + 96 + aralik, y, 70, SERIT_IKINCIL_YUKSEKLIK, STIL_IKINCIL
 
     ' --- UCUNCUL: "Diger" menusu (gizli; DigerMenu acar/kapatir) ---
-    makrolar = Array("YeniPanelEkle", "PanelKaldir", "PanelOnceki", "PanelSonraki", "SetYukle", "SetKaydet", "SetSil", _
-                     "OneriOnayla", "ProfilKaydet", "AktarSecili", "TutarMutabakatiSon", "AyarlarAc", "Yardim", "Tani")
-    adlar = Array(TR("+  Panel ekle"), TR("#-  Panel kald#ir"), TR("#Onceki panel"), "Sonraki panel", TR("Set y#ukle"), _
-                 "Set kaydet", "Set sil", TR("#Oneri onayla"), "Profil kaydet", TR("Se#cili s#utun yamas#i"), _
-                 TR("Tutar mutabakat#i (son parti)"), TR("Ayarlar ve e#sikler"), TR("K#ilavuz"), TR("Tan#i"))
+    makrolar = Array("PanelOnceki", "PanelSonraki", "YeniPanelEkle", "PanelKaldir", "SetSil", _
+                     "OneriOnayla", "ProfilKaydet", "AktarSecili", "TutarMutabakatiSon", "AnalizAc", "DenetimOzeti", "AyarlarAc", "Tani")
+    adlar = Array(ExcelMetni("#Onceki panel", "Previous panel", "Panneau pr#ec#edent"), _
+                  ExcelMetni("Sonraki panel", "Next panel", "Panneau suivant"), _
+                  ExcelMetni("+ Panel ekle", "+ Add panel", "+ Ajouter un panneau"), _
+                  ExcelMetni("Panel kald#ir", "Remove panel", "Retirer un panneau"), _
+                  ExcelMetni("Set sil", "Delete set", "Supprimer l'ensemble"), _
+                  ExcelMetni("#Oneri onayla", "Approve suggestion", "Valider la suggestion"), _
+                  ExcelMetni("Profil kaydet", "Save profile", "Enregistrer le profil"), _
+                  ExcelMetni("Se#cili s#utun yamas#i", "Patch selected columns", "Corriger les colonnes s#electionn#ees"), _
+                  ExcelMetni("Son parti mutabakat#i", "Latest batch reconciliation", "Rapprochement du dernier lot"), _
+                  ExcelMetni("Analiz", "Analytics", "Analyses"), ExcelMetni("Denetim", "Audit", "Audit"), _
+                  ExcelMetni("Ayarlar ve e#sikler", "Settings and thresholds", "Param#btres et seuils"), _
+                  ExcelMetni("Tan#i", "Diagnostics", "Diagnostic"))
     For i = 0 To UBound(makrolar)
         ButonEkle pnl, CStr(makrolar(i)), CStr(adlar(i)), menuX, _
                   pnl.Rows(SERIT_SON_SATIR + 1).Top + i * SERIT_MENU_YUKSEKLIK, SERIT_MENU_GENISLIK, SERIT_MENU_YUKSEKLIK, STIL_MENU
@@ -732,12 +760,73 @@ End Sub
 
 Private Function AdimAdi(ByVal n As Long) As String
     Select Case n
-        Case 1: AdimAdi = TR("1   Yenile")
-        Case 2: AdimAdi = TR("2   E#sle#stir")
-        Case 3: AdimAdi = TR("3   #On Kontrol")
-        Case Else: AdimAdi = "4   AKTAR"
+        Case 1: AdimAdi = ExcelMetni("1  Yenile", "1  Refresh", "1  Actualiser")
+        Case 2: AdimAdi = ExcelMetni("2  E#sle#stir", "2  Map", "2  Associer")
+        Case 3: AdimAdi = ExcelMetni("3  #On Kontrol", "3  Preflight", "3  Pr#econtr#ole")
+        Case Else: AdimAdi = ExcelMetni("4  Aktar", "4  Transfer", "4  Transf#erer")
     End Select
 End Function
+
+
+Private Function GelismisDugmeMetni(ByVal pnl As Worksheet) As String
+    If pnl.Rows(SATIR_KONTROL_BOLUM).Hidden Then
+        GelismisDugmeMetni = ExcelMetni("Geli#smi#s", "Advanced", "Avanc#e") & " " & ChrW(9662)
+    Else
+        GelismisDugmeMetni = ExcelMetni("Geli#smi#s", "Advanced", "Avanc#e") & " " & ChrW(9652)
+    End If
+End Function
+
+
+Public Sub PanelGelismisDegistir()
+    Dim pnl As Worksheet
+    Set pnl = PanelSayfasi()
+    If pnl Is Nothing Then Exit Sub
+    PanelGelismisGoster pnl, pnl.Rows(SATIR_KONTROL_BOLUM).Hidden
+    If ActiveSheet Is pnl Then ActiveWindow.ScrollRow = SERIT_SON_SATIR + 1
+End Sub
+
+
+Public Sub PanelGelismisGoster(ByVal pnl As Worksheet, ByVal acik As Boolean)
+    On Error GoTo Cikis
+    SayfaAc pnl
+    pnl.Rows(SATIR_KONTROL_BOLUM & ":" & SABIT_NOT).Hidden = Not acik
+    pnl.Shapes(ONEK_SEKIL & "BTN_PanelGelismisDegistir").TextFrame2.TextRange.Text = GelismisDugmeMetni(pnl)
+Cikis:
+    SayfaKilitle pnl
+End Sub
+
+
+Public Sub PanelDiliGuncelle()
+    Dim pnl As Worksheet, baslik As Shape, k As Long, c As Long
+
+    Set pnl = PanelSayfasi()
+    If pnl Is Nothing Then Exit Sub
+    If Not PanelDuzeniGuncel() Then Exit Sub
+    On Error Resume Next
+    Set baslik = pnl.Shapes("AP_BASLIK")
+    On Error GoTo 0
+    If Not baslik Is Nothing Then
+        If baslik.AlternativeText = "Reconcilia Excel [" & ExcelDili() & "]" Then Exit Sub
+    End If
+
+    EkranKilitle
+    On Error GoTo Cikis
+    SayfaAc pnl
+    For k = 1 To BlokSayisi(pnl)
+        If Not BlokGizliMi(pnl, k) Then
+            c = BlokSutun(k)
+            PanelEtiketleriniYaz pnl, c
+            SabitBasligiCiz pnl, k
+            TabloBasligiCiz pnl, k
+            KarneGorunumunuYenile pnl, k
+        End If
+    Next k
+    ButonlariKur pnl
+Cikis:
+    SayfaKilitle pnl
+    EkranAc
+    If ActiveSheet Is pnl Then ButonlariEkranaTasi
+End Sub
 
 
 Public Sub DigerMenu()
@@ -880,6 +969,7 @@ Private Sub ButonEkle(ByVal pnl As Worksheet, ByVal makro As String, ByVal yazi 
         .MarginTop = 0
         .MarginBottom = 0
         .WordWrap = 0
+        .AutoSize = METNI_SIGDIR
         .VerticalAnchor = DIKEY_ORTA
         .TextRange.Text = yazi
         .TextRange.Font.Name = PANEL_YAZI_TIPI
@@ -1000,7 +1090,7 @@ End Sub
 ' gunceller. Blok degismediyse hicbir sey yapmaz (hizli).
 Public Sub AktifPanelGoster(ByVal pnl As Worksheet, ByVal k As Long)
 
-    Dim metin As String, kaynak As String
+    Dim metin As String
 
     On Error Resume Next
     If k = g_SonAktifBlok Then Exit Sub
@@ -1010,9 +1100,7 @@ Public Sub AktifPanelGoster(ByVal pnl As Worksheet, ByVal k As Long)
     End If
     If k >= 1 Then pnl.Cells(SATIR_BLOK_BASLIK, BlokSutun(k)).Interior.Color = Palet(prBlokBaslikAktif)
 
-    kaynak = AyarMetni(pnl, k, SATIR_KAYNAK_DOSYA)
-    metin = TR("AKT#IF:  PANEL ") & k
-    If kaynak <> "" Then metin = metin & "  " & ChrW(183) & "  " & Left$(UzantisiSil(kaynak), 16)
+    metin = "Panel " & k
     pnl.Shapes(GOSTERGE_ADI).TextFrame2.TextRange.Text = metin
 
     g_SonAktifBlok = k
@@ -1069,6 +1157,7 @@ Public Sub SeritDondur(ByVal pnl As Worksheet)
         .SplitRow = SERIT_SON_SATIR
         .FreezePanes = True
         .DisplayGridlines = False
+        .Zoom = 90
         .ScrollRow = 1
     End With
     If Not eski Is Nothing Then

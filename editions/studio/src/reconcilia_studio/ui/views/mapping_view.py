@@ -26,6 +26,8 @@ class MappingView(QWidget):
         self.on_save_profile = on_save_profile
         self.on_load_profile = on_load_profile
         self.model = MatrixTableModel()
+        self._mappings: list[dict[str, Any]] = []
+        self.lang = "tr"
 
         root = QVBoxLayout(self)
         bar = QHBoxLayout()
@@ -55,12 +57,18 @@ class MappingView(QWidget):
         self.retranslate_ui("tr")
 
     def retranslate_ui(self, lang: str) -> None:
+        self.lang = lang
         self.btn_automap.setText(t("btn_auto_map", lang))
         self.btn_save_prof.setText(t("btn_save_profile", lang))
         self.btn_load_prof.setText(t("btn_load_profile", lang))
+        self.refresh_mappings(self._mappings)
 
     def refresh_mappings(self, mappings: list[dict[str, Any]], profile_names: list[str] | None = None) -> None:
-        headers = ["Src #", "Source Normalized", "Tgt #", "Target Normalized", "Mode", "TextCode", "Approval", "Confidence"]
+        self._mappings = mappings
+        headers = [
+            "#", t("source_col", self.lang), "#", t("target_col", self.lang),
+            *(t(key, self.lang) for key in ("mode", "text_code", "approval", "confidence")),
+        ]
         rows = [
             [
                 m["source_col_index"],
@@ -76,13 +84,13 @@ class MappingView(QWidget):
         ]
         self.model.set_data(headers, rows)
         self.tbl_mappings.resizeColumnsToContents()
-        self.lbl_info.setText(f"{len(mappings)} mapped")
+        self.lbl_info.setText(t("mapped_count", self.lang, count=len(mappings)))
         if profile_names is not None:
             self.lst_profiles.clear()
             self.lst_profiles.addItems(profile_names)
 
     def _ask_save_profile(self) -> None:
-        name, ok = QInputDialog.getText(self, "Profile", "Profile Name:")
+        name, ok = QInputDialog.getText(self, t("btn_save_profile", self.lang), t("profile_name", self.lang))
         if ok and name.strip():
             self.on_save_profile(name.strip())
 

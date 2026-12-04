@@ -5,7 +5,7 @@ param(
     [string]$XlsmPath = ".local/build/Reconcilia_Excel_v2.0.xlsm",
     [string]$MacroFreeXlsxPath = "",
     [string]$MacrosZipPath = "",
-    [string]$Version = "2.0.0rc3",
+    [string]$Version = "2.0.0rc4",
     [switch]$AllowDirty
 )
 
@@ -27,7 +27,9 @@ if (-not $AllowDirty) {
 if (-not (Test-Path $WheelAbs)) { throw "Wheelhouse missing: $WheelAbs" }
 if (-not (Test-Path $XlsmAbs)) { throw "Built .xlsm missing: $XlsmAbs" }
 
-Remove-Item -Recurse -Force $BundleAbs -ErrorAction SilentlyContinue
+if (Test-Path -LiteralPath $BundleAbs) {
+    throw "Bundle destination already exists. Choose a new directory: $BundleAbs"
+}
 New-Item -ItemType Directory -Force -Path (Join-Path $BundleAbs "wheelhouse") | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $BundleAbs "portal") | Out-Null
 
@@ -61,9 +63,10 @@ foreach ($pf in @("index.html", "app.js", "styles.css", "manifest.json")) {
 }
 
 $Files = Get-ChildItem -Recurse -File $BundleAbs | Where-Object { $_.Name -notin @("SHA256SUMS.txt", "release_manifest.json") } | Sort-Object FullName
+$BundleRoot = (Resolve-Path -LiteralPath $BundleAbs).Path.TrimEnd('\')
 $Sums = foreach ($f in $Files) {
     $h = (Get-FileHash -Algorithm SHA256 $f.FullName).Hash.ToLowerInvariant()
-    $rel = [IO.Path]::GetRelativePath($BundleAbs, $f.FullName).Replace('\', '/')
+    $rel = $f.FullName.Substring($BundleRoot.Length + 1).Replace('\', '/')
     "$h  $rel"
 }
 $SumsPath = Join-Path $BundleAbs "SHA256SUMS.txt"
@@ -91,6 +94,7 @@ $Manifest = [ordered]@{
     sha256sums_sha256 = $SumsSha256
     created_at_utc = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
     artifacts = $Files.Count
+    publication_authorized = $false
 }
 $Manifest | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $BundleAbs "release_manifest.json")
 

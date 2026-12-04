@@ -220,14 +220,15 @@ def main() -> int:
             assert cat_k28["K19"]["status"] == "NOT_RUN", cat_k28["K19"]
             ayar.Cells(tol_row, 4).Value = 0.005
 
-            # 4. Full Commit (Aktar) -> K13, K24, K29 executed; K30 WARN on unsaved workbook
+            # 4. Commit now saves under the lock and checks a separate disk read-back.
             s.run(wb, "OnKontrol")
             s.run(wb, "Aktar")
             cat_commit = _read_catalog(wb)
             assert cat_commit["K13"]["status"] == "PASS" and cat_commit["K13"]["phase"] == "COMMIT", cat_commit["K13"]
             assert cat_commit["K24"]["status"] == "PASS" and "SHA256=" in cat_commit["K24"]["evidence"], cat_commit["K24"]
             assert cat_commit["K29"]["status"] == "PASS", cat_commit["K29"]
-            assert cat_commit["K30"]["status"] == "WARN", cat_commit["K30"]
+            assert cat_commit["K30"]["status"] == "PASS" and cat_commit["K30"]["phase"] == "COMMIT", cat_commit["K30"]
+            assert "SHA-256" in cat_commit["K30"]["evidence"] and wb_mst.Saved, cat_commit["K30"]
 
             # 5. Stale invalidation after panel edit and Ayarlar edit
             pnl.Cells(24, 3).Value = "30.11.2026"

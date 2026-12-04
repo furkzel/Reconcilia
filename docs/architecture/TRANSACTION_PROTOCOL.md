@@ -1,7 +1,7 @@
 # Reconcilia v2.0 — Recoverable Transaction & Concurrency Protocol
 
 **Transaction Contract:** `contracts/schemas/transaction_state.schema.json`, `approval_manifest.schema.json`, `recovery_metadata.schema.json`, `audit_event.schema.json`  
-**Honesty Statement:** Neither Excel COM nor standard OS filesystem calls provide general multi-file distributed ACID transactions. Reconcilia v2.0 therefore implements an explicit **single-target recoverable transaction protocol** with durable pre-write journaling, verified staging, atomic same-volume replacement (Studio), coordinated post-save verification (Excel), fail-closed locking, and explicit `UNCERTAIN_REQUIRES_RECOVERY` states.
+Reconcilia uses a recoverable protocol per target. Studio stages a same-volume replacement. Excel coordinates workbook saves and range evidence. An interrupted or indeterminate write requires recovery. Multi-panel transfer can operate on multiple targets, each subject to its own transaction, evidence and lock.
 
 ---
 
@@ -33,9 +33,9 @@ stateDiagram-v2
 ### Mandatory Transaction Invariants
 1. **No write without `ApprovalManifest` (`K16`)**: Un-run or expired preflight (`PREFLIGHT_BLOCKED` or `DRAFT`) cannot enter `LOCK_ACQUIRED`.
 2. **Pre-commit TOCTOU re-check (`K14`)**: Re-hashes all mapped source columns, target pre-state, mapping plan, and policy snapshot inside the lock before mutating target bytes.
-3. **Fail-closed locking (`K26`)**: Lock failure NEVER falls back to unlocked writes. Locks remain held until `COMMITTED_VERIFIED` or `ROLLED_BACK_VERIFIED` completes.
-4. **No success before `K30` post-commit verification**: Success UI/toast/audit outcome (`COMMITTED_VERIFIED`) is emitted ONLY after target persistence (`dirty == false`, persisted SHA-256 verified) AND audit persistence succeed.
-5. **Uncertain state lock-out (`UNCERTAIN_REQUIRES_RECOVERY`)**: If a crash, power loss, or divergent save occurs during `COMMITTING` or `ROLLBACK_IN_PROGRESS`, the durable journal blocks all subsequent transfers to that `target_identity` until the idempotent Recovery Wizard resolves and verifies target vs backup SHA-256 (`ROLLED_BACK_VERIFIED` or reconciled manual commit).
+3. **Fail-closed locking (`K26`)**. Acquire the exclusive target handle before write and retain it through verification and mandatory audit finalization. A contention or storage error blocks an unlocked write.
+4. **Verified completion (`K30`)**. The receipt requires target persistence and verification, with the mandatory audit state recorded. Studio checks byte fingerprints. Excel verifies saved workbooks and target-range evidence.
+5. **Recovery lock-out (`UNCERTAIN_REQUIRES_RECOVERY`)**. Review the durable journal and compare current and saved evidence after an interrupted write. Keep the target unavailable for subsequent transfers while the candidate detects a pending outcome requiring recovery.
 
 ---
 
@@ -43,30 +43,33 @@ stateDiagram-v2
 
 ### 2.1 Reconcilia Studio (Python Desktop)
 - **Journal & Audit Store:** Local SQLite database (`WAL` mode, `synchronous=FULL`) recording `RecoveryMetadata` and hash-chained `AuditEvent` rows.
-- **Same-Volume Atomic Commit:**
-  1. Acquire exclusive OS lockfile `<target>.reconcilia.lock` using `os.open(..., os.O_CREAT | os.O_EXCL | os.O_RDWR)` + Windows `msvcrt.locking` / `LockFileEx` handle lock containing UUID `lock_token`, PID, OS user, hostname, and timestamp.
+- **Same-volume commit**
+  1. Acquire the Windows exclusive sidecar handle described below. Capture the target fingerprint under the lock.
   2. Copy original target to `<backup_dir>/<tx_id>.bak.xlsx`, `fsync`, verify `backup_sha256 == target_pre_hash`.
   3. Build updated workbook in same directory `<target>.<tx_id>.staging.tmp`, verify K07/K13/K24 on staged file, `fsync` file + directory.
   4. Execute `os.replace(staged_path, target_path)` (atomic rename on local NTFS; crash-safe single-file replacement).
-  5. Re-open committed `target_path` read-only (`K30`), verify `target_persisted_sha256` and read-back K07/K13/K24, append `COMMIT_VERIFIED` to SQLite `AuditEvent` chain, then release lock.
-- **Rollback:** On any failure at step 3–5, `os.replace(backup_path, target_path)` (or restore from verified backup copy), verify restored SHA-256 == `target_pre_hash`, record `ROLLED_BACK_VERIFIED`.
+  5. Reopen the persisted target, verify the committed bytes and K07/K13/K24 evidence, finalize the journal, transaction state and chained `COMMIT_VERIFIED` audit event in one SQLite transaction, then release the handle.
+- **Rollback**. Verify the current target and backup fingerprints under the lock. Restore the verified backup or remove a verified generated target as appropriate. Confirm resulting bytes before recording verified rollback. If the evidence diverges, follow the recovery path.
 
 ### 2.2 Reconcilia Excel (Standalone VBA)
-Excel runs inside an interactive single-process COM environment where target and panel workbooks may be separate files. To eliminate RT-01 through RT-05:
-1. **Durable Pre-Write Journal:** Before any row insert or cell write, write a `RecoveryMetadata` journal record (`.reconcilia-journal/<tx_id>.json` alongside the workbook or inside `Bellek` + local AppData fallback if permitted) and verified backup range/copy (`Yedek` + optional `.bak`).
-2. **Coordinated Persistence (`K30`):** Excel edition cannot claim `COMMITTED_VERIFIED` while `targetWb.Saved = False` or `ThisWorkbook.Saved = False`. After in-memory write and read-back K07/K13/K24 pass, Excel executes coordinated `targetWb.Save` and `ThisWorkbook.Save` while holding the `.reconcilia.lock`, then verifies `.Saved = True` and matching persisted state before releasing the lock. If user cancels Save or either Save fails, state transitions to `ROLLBACK_IN_PROGRESS` (restoring `Yedek` and re-verifying) or `UNCERTAIN_REQUIRES_RECOVERY`.
-3. **Locked Undo (`GeriAl`):** Undo acquires the exclusive lock (`K26`), hard-blocks (`K29`) if current target SHA-256 != recorded `written_content_hash` (never overridable via `vbYes`), restores verified `Yedek` backup **without clearing `Yedek` until target + `Gecmis` + `ThisWorkbook.Save` succeed**, and verifies restored hash.
+Excel runs in a native desktop session. The panel workbook owns its recovery journal, `Yedek` ranges and audit sheets.
+
+1. **Pre-write evidence**. Record the recovery state and keep the evidence required to restore the affected range.
+2. **Coordinated persistence (`K30`)**. Hold each target's Windows handle through target save, target-range verification and panel audit save. Flag indeterminate save or audit outcomes for recovery.
+3. **Locked undo (`GeriAl`)**. Acquire the target lock, recheck written-range evidence, then restore the affected range and verify the result. Retain `Yedek` evidence until the coordinated saves succeed. The Excel range contract and the Studio byte-exact backup contract have different verification boundaries.
 
 ---
 
-## 3. Filesystem, Network & Concurrency Support Matrix
+## 3. Windows target locking and storage
 
-| Scenario | Storage Class | Studio Support | Excel Support | Locking & Safety Enforcement |
-|---|---|---|---|---|
-| **Local NTFS drive (`C:\...`, fixed disk)** | `local_ntfs` | **FULL** (Inspect, Generate, Preserve & Update) | **FULL** | Atomic `O_CREAT\|O_EXCL` lock + `os.replace` atomic commit; full `K26`/`K29`/`K30`. |
-| **Corporate SMB / UNC share (`\\server\share\...`)** | `smb_unc` | **RESTRICTED SAFE MODE** (Inspect + Generate to local staging; Preserve & Update only with verified exclusive lock + latency/oplock check) | **RESTRICTED SAFE MODE** | Atomic lockfile required (`K26`); if `os.replace` or lock creation fails or returns `ERROR_SHARING_VIOLATION`, **BLOCK** (fail closed). |
-| **OneDrive / SharePoint synced local folder** | `cloud_synced_local` | **INSPECT & GENERATE ONLY** (Write-in-place to synced master **BLOCKED** by default unless user exports to non-synced local copy) | **INSPECT / WARN-OR-BLOCK** | Sync clients create background file locks and silent conflict forks (`-Copy`), breaking `os.replace` and lock exclusivity. Studio blocks in-place target overwrite and offers safe local staging + manual copy. |
-| **Cloud HTTP/HTTPS URL (`https://...sharepoint.com/...`)** | `cloud_url` | **BLOCKED** | **BLOCKED** (Read-only Inspect allowed only if explicitly opened; transfers/writes **BLOCKED**) | Sidecar lockfiles and atomic staging are impossible over HTTP URLs (`K26` `BLOCK`). |
-| **Read-only file / NTFS ACL deny** | Any | **INSPECT ONLY** | **INSPECT ONLY** | Detected at `K01`/`K26`; all write modes (`Generate` overwrite, `Preserve & Update`, `Aktar`) **BLOCKED**. |
-| **Concurrently opened in Excel (`~$...` / sharing violation)** | Any | **INSPECT ONLY** (if readable) | **BLOCKED** for external target if owned by another lock/process | Studio refuses to overwrite a workbook with an active Excel lock (`~$` owner file or OS sharing violation on exclusive handle probe). |
-| **Unsaved workbook (`wb.Path == ""`)** | `unsaved` | **NOT APPLICABLE** | **BLOCKED** for transfers | `K01`/`K26` requires saved canonical path + `workbook_guid` before transfer. |
+Both editions derive `.<target filename>.reconcilia-v1.lock` in the verified target directory. They use `CreateFileW` with `OPEN_ALWAYS` and share mode zero. The persistent sidecar keeps the same OS coordination identity when Studio replaces the target bytes. Only holding the handle grants access. A file's presence or age never grants ownership. Legacy `.aplock` and `.reconcilia.lock` markers require review before using the target in RC4. The Studio ledger records its transaction lock token. Use the OS to arbitrate access and keep any recovery evidence associated with an interrupted process.
+
+Workbook read-only state, Excel owner files, file sharing violations and target fingerprints help detect external writers. The protocol coordinates Reconcilia clients. An external program can ignore the sidecar and may change an otherwise writable target.
+
+| Location or condition | RC4 disposition |
+|---|---|
+| Verified local fixed disk | Local transfer and undo under K26. Studio's SQLite WAL and workspace stay local. |
+| UNC or mapped network drive | Shared target writes blocked. Canonical installation binding, application-session locking, maintenance drain and multi-host SMB/ACL/disconnect evidence are pending. |
+| Known synchronized roots, reparse points or ambiguous file identity | Writes blocked when detected. Evaluate with a confirmed local nonsynchronized copy. |
+| URL, read-only target, denied access or conflicting OS lock | Transfers require a saved writable local target. Resolve access and run preflight again. |
+| Legacy lock, conflicting hashes or interrupted work | Preserve the files, lock and recovery metadata for authorized review. |
