@@ -89,6 +89,68 @@ Public Function BellekOku(ByVal anahtar As String) As String
 End Function
 
 
+Public Sub BellekOnekTemizle(ByVal onek As String)
+    Dim ws As Worksheet
+    Dim son As Long, i As Long, L As Long
+    Dim v As Variant
+    Dim ad As String
+
+    If Not SayfaVarMi(SAYFA_BELLEK) Then Exit Sub
+    Set ws = ThisWorkbook.Worksheets(SAYFA_BELLEK)
+    son = ws.Cells(ws.Rows.Count, BLK_ANAHTAR).End(xlUp).Row
+    If son < 2 Then Exit Sub
+    L = Len(onek)
+    v = SutunOku(ws, BLK_ANAHTAR, 2, son)
+    SayfaAc ws
+    For i = 1 To UBound(v, 1)
+        ad = GuvenliMetin(v(i, 1))
+        If Left$(ad, L) = onek Then
+            ws.Cells(i + 1, BLK_DEGER).Value = ""
+            ws.Cells(i + 1, BLK_ZAMAN).Value = Now
+        End If
+    Next i
+    SayfaKilitle ws
+End Sub
+
+
+Public Sub BellekCokluYaz(ByRef anahtarlar() As String, ByRef degerler() As String, ByVal adet As Long)
+    Dim ws As Worksheet
+    Dim son As Long, i As Long, r As Long, yeniSon As Long
+    Dim v As Variant
+    Dim yerler As Sozluk
+    Dim ad As String
+
+    If adet <= 0 Then Exit Sub
+    Set ws = BellekSayfasi()
+    SayfaAc ws
+    son = ws.Cells(ws.Rows.Count, BLK_ANAHTAR).End(xlUp).Row
+    Set yerler = New Sozluk
+    If son >= 2 Then
+        v = SutunOku(ws, BLK_ANAHTAR, 2, son)
+        For i = 1 To UBound(v, 1)
+            ad = GuvenliMetin(v(i, 1))
+            If ad <> "" Then yerler.Item(ad) = i + 1
+        Next i
+    End If
+    yeniSon = son
+    If yeniSon < 1 Then yeniSon = 1
+    For i = 1 To adet
+        ad = anahtarlar(i)
+        If yerler.Exists(ad) Then
+            r = CLng(yerler.Item(ad))
+        Else
+            yeniSon = yeniSon + 1
+            r = yeniSon
+            yerler.Item(ad) = r
+            ws.Cells(r, BLK_ANAHTAR).Value = "'" & ad
+        End If
+        ws.Cells(r, BLK_DEGER).Value = HucreMetni(Left$(degerler(i), 30000))
+        ws.Cells(r, BLK_ZAMAN).Value = Now
+    Next i
+    SayfaKilitle ws
+End Sub
+
+
 ' ------------------------------------------------------------
 '  BILDIRIM SERIDI (UX-01)
 ' ------------------------------------------------------------

@@ -1333,21 +1333,212 @@ End Sub
 
 
 ' ------------------------------------------------------------
-'  A1  VERI PROFILI
+'  A1  VERI PROFILI (sema + deger + guvenli baslik eslestirme)
 ' ------------------------------------------------------------
+Private Function A1SadeceRakamMi(ByVal s As String) As Boolean
+    Dim i As Long, ch As String
+    If Len(s) = 0 Then Exit Function
+    For i = 1 To Len(s)
+        ch = Mid$(s, i, 1)
+        If ch < "0" Or ch > "9" Then Exit Function
+    Next i
+    A1SadeceRakamMi = True
+End Function
+
+
+Private Function A1DegerMetinKodMu(ByVal x As Variant) As Boolean
+    Dim s As String
+    If VarType(x) <> vbString Then Exit Function
+    s = Trim$(CStr(x))
+    If Len(s) >= 2 And Left$(s, 1) = "0" And A1SadeceRakamMi(s) Then
+        A1DegerMetinKodMu = True
+    ElseIf Len(s) >= 16 And A1SadeceRakamMi(s) Then
+        A1DegerMetinKodMu = True
+    End If
+End Function
+
+
+Private Function A1OlcuBaslikParcalari() As Variant
+    A1OlcuBaslikParcalari = Array( _
+        "TUTAR", "TUTARI", "PRIM", "PRIMI", "ODEME", "ODEMESI", "MUALLAK", "RESERVE", _
+        "AMOUNT", "AMT", "PAID", "SUM", "TOPLAM", "TOPLAMI", "NET", "BRUT", "GROSS", _
+        "KOMISYON", "KOMISYONU", "COMMISSION", "ADET", "ADEDI", "COUNT", "CNT", _
+        "ORAN", "ORANI", "RATE", "PCT", "PERCENT", "LIMIT", "LIMITI", "DEDUCTIBLE", _
+        "MUAF", "VERGI", "VERGISI", "TAX", "FEE", "COST", "BEDEL", "BEDELI", "PREMIUM", _
+        "LOSS", "INCURRED", "IBNR", "VALUE", "DEGER", "DEGERI", "BAKIYE", "BAKIYESI", _
+        "BALANCE", "FIYAT", "PRICE", "SHARE", "PAY", "PAYI")
+End Function
+
+
+Private Function A1TamKimlikBasliklari() As Variant
+    A1TamKimlikBasliklari = Array( _
+        "POL", "POLNO", "POLICE_NO", "POLICY_NO", "POLICY_ID", "TCKN", "TC_KIMLIK", _
+        "TC_KIMLIK_NO", "VKN", "VERGI_NO", "KIMLIK_NO", "DOSYA_NO", "HASAR_NO", _
+        "CLAIM_NO", "CLAIM_ID", "HESAP_NO", "ACCOUNT_NO", "IBAN", "PLAKA", _
+        "CUSTOMER_ID", "MUSTERI_NO", "MUSTERI_ID", "KAYIT_ID", "RECORD_ID", _
+        "SIRA_NO", "REF_NO", "REFERANS_NO", "KOD", "URUN_KOD", "BRANS_KOD", _
+        "ACENTE_KOD", "ID")
+End Function
+
+
+Private Function A1MetinKodBasligiMi(ByVal baslik As String) As Boolean
+    Dim hn As String, birlesik As String, bitisik As String, sonParca As String
+    Dim parcalar As Variant, olcuListe As Variant, tamListe As Variant
+    Dim i As Long, j As Long, pSay As Long
+
+    hn = BH(baslik)
+    hn = Replace(hn, "-", "_")
+    hn = Replace(hn, " ", "_")
+    hn = Replace(hn, "/", "_")
+    hn = Replace(hn, ".", "_")
+    hn = Replace(hn, "(", "_")
+    hn = Replace(hn, ")", "_")
+    parcalar = Split(hn, "_")
+
+    olcuListe = A1OlcuBaslikParcalari()
+    For i = LBound(parcalar) To UBound(parcalar)
+        If Len(parcalar(i)) > 0 Then
+            For j = LBound(olcuListe) To UBound(olcuListe)
+                If parcalar(i) = olcuListe(j) Then Exit Function
+            Next j
+            If pSay = 0 Then
+                birlesik = parcalar(i)
+            Else
+                birlesik = birlesik & "_" & parcalar(i)
+            End If
+            bitisik = bitisik & parcalar(i)
+            sonParca = parcalar(i)
+            pSay = pSay + 1
+        End If
+    Next i
+    If pSay = 0 Then Exit Function
+
+    tamListe = A1TamKimlikBasliklari()
+    For j = LBound(tamListe) To UBound(tamListe)
+        If birlesik = tamListe(j) Or bitisik = tamListe(j) Then
+            A1MetinKodBasligiMi = True
+            Exit Function
+        End If
+    Next j
+    If sonParca = "ID" Or sonParca = "KOD" Or sonParca = "KODU" Or sonParca = "NO" Then
+        A1MetinKodBasligiMi = True
+    End If
+End Function
+
+
+Private Function A1PanelRolEslesirMi(ByVal pnl As Worksheet, ByVal k As Long, ByVal tur As Long, _
+                                     ByVal ayarSatiri As Long, ByVal baslik As String) As Boolean
+    Dim hedef As String, kaynak As String
+    Dim cBlk As Long, r As Long
+
+    hedef = AyarMetni(pnl, k, ayarSatiri)
+    If hedef = "" Then Exit Function
+    If tur <> 1 Then
+        A1PanelRolEslesirMi = (BH(SutunAdi(hedef)) = BH(Trim$(baslik)))
+        Exit Function
+    End If
+    cBlk = BlokSutun(k)
+    For r = ILK_SATIR To BlokSonSatir(pnl, k)
+        If BH(SutunAdi(GuvenliMetin(pnl.Cells(r, cBlk + OFS_HEDEF).Value))) = BH(SutunAdi(hedef)) Then
+            kaynak = GuvenliMetin(pnl.Cells(r, cBlk + OFS_KAYNAK).Value)
+            If kaynak <> "" Then
+                If BH(SutunAdi(kaynak)) = BH(Trim$(baslik)) Then
+                    A1PanelRolEslesirMi = True
+                    Exit Function
+                End If
+            End If
+        End If
+    Next r
+End Function
+
+
+Private Sub A1PanelRolOku(ByVal ws As Worksheet, ByVal baslik As String, _
+                           ByRef zorlaSayi As Boolean, ByRef zorlaKimlik As Boolean)
+    Dim pnl As Worksheet
+    Dim b As String
+    Dim k As Long, tur As Long
+
+    zorlaSayi = False
+    zorlaKimlik = False
+    Set pnl = PanelSayfasi()
+    If pnl Is Nothing Then Exit Sub
+    b = BH(Kart(ws, AN_SATIR_KAYNAK))
+    If Left$(b, 6) <> "PANEL " Then Exit Sub
+    k = Val(Mid$(b, 7))
+    If k < 1 Or k > BlokSayisi(pnl) Then Exit Sub
+    If InStr(b, "AYLIK") > 0 Then
+        tur = 1
+    Else
+        tur = 2
+    End If
+    If A1PanelRolEslesirMi(pnl, k, tur, SATIR_TUTAR, baslik) Then zorlaSayi = True
+    If A1PanelRolEslesirMi(pnl, k, tur, SATIR_ANAHTAR, baslik) Then zorlaKimlik = True
+End Sub
+
+
+Private Function A1TarihDegeri(ByVal x As Variant, ByRef deger As Double) As Boolean
+    Dim s As String, ayr As String
+    Dim p As Variant
+    Dim yil As Long, ay As Long, gun As Long
+    Dim dtVal As Date
+
+    A1TarihDegeri = False
+    deger = 0
+    If IsError(x) Or IsEmpty(x) Then Exit Function
+    If VarType(x) = vbDate Then
+        deger = CDbl(x)
+        A1TarihDegeri = True
+        Exit Function
+    End If
+    If VarType(x) <> vbString Then Exit Function
+    s = Trim$(CStr(x))
+    If Len(s) < 8 Or Len(s) > 10 Then Exit Function
+    If InStr(s, "-") > 0 Then
+        ayr = "-"
+    ElseIf InStr(s, ".") > 0 Then
+        ayr = "."
+    ElseIf InStr(s, "/") > 0 Then
+        ayr = "/"
+    Else
+        Exit Function
+    End If
+    p = Split(s, ayr)
+    If UBound(p) <> 2 Then Exit Function
+    If Not (A1SadeceRakamMi(CStr(p(0))) And A1SadeceRakamMi(CStr(p(1))) And A1SadeceRakamMi(CStr(p(2)))) Then Exit Function
+    If Len(p(0)) = 4 And Len(p(1)) <= 2 And Len(p(2)) <= 2 Then
+        yil = CLng(p(0)): ay = CLng(p(1)): gun = CLng(p(2))
+    ElseIf Len(p(0)) <= 2 And Len(p(1)) <= 2 And Len(p(2)) = 4 Then
+        gun = CLng(p(0)): ay = CLng(p(1)): yil = CLng(p(2))
+    Else
+        Exit Function
+    End If
+    If yil < 1900 Or yil > 9999 Or ay < 1 Or ay > 12 Or gun < 1 Or gun > 31 Then Exit Function
+    On Error GoTo Gecersiz
+    dtVal = DateSerial(yil, ay, gun)
+    If Year(dtVal) = yil And Month(dtVal) = ay And Day(dtVal) = gun Then
+        deger = CDbl(dtVal)
+        A1TarihDegeri = True
+    End If
+Gecersiz:
+    On Error GoTo 0
+End Function
+
+
 Private Function A1Profil(ByVal ws As Worksheet) As String
 
     Dim kws As Worksheet
     Dim ilk As Long, son As Long, sonSut As Long, c As Long, i As Long, r As Long, m As Long, pencere As Long
-    Dim v As Variant, basliklar As Variant
+    Dim v As Variant, basliklar As Variant, nf As Variant, sutToplam As Variant
     Dim secili() As Long
     Dim cikti() As Variant
     Dim dolu As Long, sayi As Long, tarih As Long, enDusukDolu As Double, enDusukAd As String
-    Dim degerler() As Double, k As Long
+    Dim degerler() As Double, tarihDegerler() As Double, k As Long, kT As Long
     Dim tekil As Collection
     Dim tekilSay As Long, tekilTasti As Boolean
-    Dim aciklama As String, x As Variant, d As Double, sutToplam As Double
+    Dim aciklama As String, x As Variant, d As Double, dT As Double, baslikStr As String
     Dim zorunluAlti As Long
+    Dim zorlaSayi As Boolean, zorlaKimlik As Boolean, fmtMetinKod As Boolean
+    Dim degerMetinKod As Boolean, kesirNeg As Boolean, baslikKimlik As Boolean, metinKodMu As Boolean
 
     If Not KaynakCoz(Kart(ws, AN_SATIR_KAYNAK), kws, ilk, son, aciklama) Then
         A1Profil = "!Kaynak bulunamadi."
@@ -1378,19 +1569,37 @@ Private Function A1Profil(ByVal ws As Worksheet) As String
     enDusukDolu = 2
     For c = 1 To sonSut
         DurumCubugu "ANALIZ A1: " & c & "/" & sonSut
+        baslikStr = GuvenliMetin(basliklar(1, c))
+        A1PanelRolOku ws, baslikStr, zorlaSayi, zorlaKimlik
+        fmtMetinKod = False
+        On Error Resume Next
+        nf = kws.Range(kws.Cells(ilk, c), kws.Cells(son, c)).NumberFormat
+        If Err.Number = 0 And Not IsNull(nf) Then
+            If CStr(nf) = "@" Then fmtMetinKod = True
+        End If
+        Err.Clear
+        On Error GoTo 0
+
         v = SutunOku(kws, c, ilk, son)
-        dolu = 0: sayi = 0: tarih = 0: k = 0: tekilSay = 0: tekilTasti = False
+        dolu = 0: sayi = 0: tarih = 0: k = 0: kT = 0: tekilSay = 0: tekilTasti = False
+        degerMetinKod = False: kesirNeg = False
         ReDim degerler(1 To m)
+        ReDim tarihDegerler(1 To m)
         Set tekil = New Collection
         For i = 1 To m
             x = v(secili(i), 1)
             If Trim$(GuvenliMetin(x)) <> "" Then
                 dolu = dolu + 1
-                If VarType(x) = vbDate Then tarih = tarih + 1
-                If SayiDegeri(x, d) Then
+                If A1DegerMetinKodMu(x) Then degerMetinKod = True
+                If A1TarihDegeri(x, dT) Then
+                    tarih = tarih + 1
+                    kT = kT + 1
+                    tarihDegerler(kT) = dT
+                ElseIf SayiDegeri(x, d) Then
                     sayi = sayi + 1
                     k = k + 1
                     degerler(k) = d
+                    If d < 0 Or Abs(d - Fix(d)) > 0# Then kesirNeg = True
                 End If
                 If Not tekilTasti Then
                     On Error Resume Next
@@ -1402,12 +1611,24 @@ Private Function A1Profil(ByVal ws As Worksheet) As String
                 End If
             End If
         Next i
+
+        baslikKimlik = A1MetinKodBasligiMi(baslikStr) And Not kesirNeg
+        If zorlaSayi Then
+            metinKodMu = False
+        ElseIf zorlaKimlik Or fmtMetinKod Then
+            metinKodMu = True
+        Else
+            metinKodMu = degerMetinKod Or baslikKimlik
+        End If
+
         r = c + 1
-        cikti(r, 1) = SutunEtiketi(c, GuvenliMetin(basliklar(1, c)))
+        cikti(r, 1) = SutunEtiketi(c, baslikStr)
         If dolu = 0 Then
             cikti(r, 2) = "BOS"
         ElseIf tarih / dolu >= 0.6 Then
             cikti(r, 2) = "TARIH"
+        ElseIf metinKodMu Then
+            cikti(r, 2) = "METIN_KOD"
         ElseIf sayi / dolu >= 0.6 Then
             cikti(r, 2) = "SAYI"
         Else
@@ -1415,19 +1636,32 @@ Private Function A1Profil(ByVal ws As Worksheet) As String
         End If
         cikti(r, 3) = dolu / m
         cikti(r, 4) = IIf(tekilTasti, ">100.000", tekilSay)
-        If k > 0 And cikti(r, 2) <> "METIN" Then
+        If cikti(r, 2) = "TARIH" And kT > 0 Then
+            HizliSiralaSayi tarihDegerler, 1, kT
+            cikti(r, 5) = tarihDegerler(1)
+            cikti(r, 6) = tarihDegerler(YuzdelikSira(kT, 0.5))
+            cikti(r, 7) = tarihDegerler(YuzdelikSira(kT, 0.95))
+            cikti(r, 8) = tarihDegerler(kT)
+        ElseIf cikti(r, 2) = "SAYI" And k > 0 Then
             HizliSiralaSayi degerler, 1, k
             cikti(r, 5) = degerler(1)
             cikti(r, 6) = degerler(YuzdelikSira(k, 0.5))
             cikti(r, 7) = degerler(YuzdelikSira(k, 0.95))
             cikti(r, 8) = degerler(k)
-            If cikti(r, 2) = "SAYI" Then
-                sutToplam = 0
+            sutToplam = CDec(0)
+            On Error Resume Next
+            For i = 1 To k
+                sutToplam = sutToplam + CDec(degerler(i))
+            Next i
+            If Err.Number <> 0 Then
+                Err.Clear
+                sutToplam = 0#
                 For i = 1 To k
                     sutToplam = sutToplam + degerler(i)
                 Next i
-                cikti(r, 9) = sutToplam
             End If
+            On Error GoTo 0
+            cikti(r, 9) = sutToplam
         End If
         If dolu / m < enDusukDolu Then
             enDusukDolu = dolu / m
@@ -1454,7 +1688,7 @@ Private Function A1Profil(ByVal ws As Worksheet) As String
     SonucBasligi ws, TR("VER#I PROF#IL#I  #*  ") & aciklama & "  " & ChrW(183) & "  " & SayiMetni(m) & TR(" sat#ir")
     Yorum ws, 1, sonSut & " sutun; tamlik hedefinin (%" & Format$(Esik(ekTamlikHedef), "0.0") & ") altinda " & zorunluAlti & " sutun."
     Yorum ws, 2, "En dusuk doluluk: " & enDusukAd & " (%" & Format$(enDusukDolu * 100, "0.0") & ")."
-    Yorum ws, 3, "Tip, satirlarin %60 kuralina gore; TEKIL 100.000 farkli degerde durur. Yuzdelikler en yakin sira yontemiyle."
+    Yorum ws, 3, "Tip, sema + satirlarin %60 kuralina gore; TEKIL 100.000 farkli degerde durur. Yuzdelikler en yakin sira yontemiyle."
     A1Profil = "A1 veri profili: " & sonSut & " sutun, " & SayiMetni(m) & " satir"
 
 End Function

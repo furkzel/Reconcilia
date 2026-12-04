@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import re
 import uuid
+import xml.etree.ElementTree as ET
 import zipfile
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -117,8 +118,24 @@ def inspect_ooxml_safety(
                 unsupported.append("external_links")
             elif "customxml/" in name:
                 unsupported.append("custom_xml")
+            elif "threadedcomments/" in name:
+                unsupported.append("threaded_comments")
             elif "comments" in name:
                 unsupported.append("comments")
+            elif "tables/" in name:
+                unsupported.append("excel_tables")
+            elif "drawings/" in name:
+                unsupported.append("drawings")
+            elif "slicers/" in name:
+                unsupported.append("slicers")
+            elif "timelines/" in name:
+                unsupported.append("timelines")
+            elif "ctrlprops/" in name:
+                unsupported.append("form_controls")
+            elif "activex/" in name:
+                unsupported.append("activex_controls")
+            elif "embeddings/" in name:
+                unsupported.append("embedded_objects")
 
             if name.endswith((".xml", ".rels")) and info.file_size <= 20 * 1024 * 1024:
                 with zf.open(info, "r") as fh:
@@ -129,19 +146,45 @@ def inspect_ooxml_safety(
         if not security_blocks and "xl/workbook.xml" in zf.namelist():
             wb_xml = zf.read("xl/workbook.xml")
             wb_text = wb_xml.decode("utf-8", errors="replace")
-            if "<workbookProtection" in wb_text:
-                unsupported.append("workbook_protection")
-            if "<definedNames" in wb_text:
-                unsupported.append("defined_names")
-            sheets = re.findall(r'<sheet\b[^>]*\bname="([^"]+)"', wb_text)
+            try:
+                wb_root = ET.fromstring(wb_xml)
+                for elem in wb_root.iter():
+                    tag = elem.tag.split("}")[-1]
+                    if tag == "workbookProtection" and elem.attrib:
+                        unsupported.append("workbook_protection")
+                    elif tag == "definedName":
+                        unsupported.append("defined_names")
+                    elif tag == "sheet" and elem.attrib.get("name"):
+                        sheets.append(elem.attrib["name"])
+            except ET.ParseError:
+                if "<workbookProtection" in wb_text:
+                    unsupported.append("workbook_protection")
+                if "<definedNames" in wb_text:
+                    unsupported.append("defined_names")
+                sheets = re.findall(r'<sheet\b[^>]*\bname="([^"]+)"', wb_text)
 
         if not security_blocks:
+            ws_chunk_bytes = 4 * 1024 * 1024
             for name in zf.namelist():
-                if name.startswith("xl/worksheets/sheet") and name.endswith(".xml"):
-                    ws_head = zf.read(name).decode("utf-8", errors="replace")
-                    if "<sheetProtection" in ws_head:
-                        unsupported.append("sheet_protection")
-                        break
+                if name.lower().startswith("xl/worksheets/") and name.lower().endswith(".xml"):
+                    tail = b""
+                    with zf.open(name, "r") as sf:
+                        while True:
+                            chunk = sf.read(ws_chunk_bytes)
+                            if not chunk:
+                                break
+                            buf = tail + chunk
+                            if _XXE_RE.search(buf):
+                                security_blocks.append(f"xxe_doctype_detected:{name}")
+                            if b"<sheetProtection" in buf:
+                                unsupported.append("sheet_protection")
+                            if b"<tableParts" in buf:
+                                unsupported.append("excel_tables")
+                            if b"<autoFilter" in buf:
+                                unsupported.append("auto_filter")
+                            if b"<mergeCells" in buf:
+                                unsupported.append("merged_cells")
+                            tail = buf[-256:] if len(buf) > 256 else buf
 
     dedup_unsupported = sorted(set(unsupported + security_blocks))
     return OOXMLSafetyReport(

@@ -544,9 +544,11 @@ Public Function SetIceAktar(Optional ByVal dosyaYolu As String = "", Optional By
     Next idx
     SayfaKilitle st
 
-    ' Invalidate stale preflight fingerprints across all blocks (K14/K16)
+    ' Invalidate stale preflight fingerprints and control results across all blocks (K14/K16)
+    KontrolSonuclariSifirla 0, "Set ice aktarildi"
     For k = 1 To MAX_BLOK
         BellekYaz "OKIZ|" & k, ""
+        OnayManifestosuSil k
     Next k
 
     OlayYaz "SET ICE AKTAR", 0, 0, 0, "'" & hedefAd & "' ice aktarildi (" & pCnt & " panel)", ""

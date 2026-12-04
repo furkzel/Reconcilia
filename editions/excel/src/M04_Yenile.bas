@@ -158,6 +158,9 @@ Public Function BlokYenile(ByVal pnl As Worksheet, ByVal k As Long) As String
     End If
 
     lst.UsedRange.Clear
+    KontrolSonuclariSifirla k, "Blok yenilendi"
+    BellekYaz "OKIZ|" & k, ""
+    OnayManifestosuSil k
 
     ' --- Acik dosyalar (bu calisma kitabi haric) ---
     n = 0
@@ -830,7 +833,7 @@ Public Sub HedefDegisti(ByVal Target As Range)
 
     Dim pnl As Worksheet
     Dim alan As Range, parca As Range, hucre As Range, sutunParcasi As Range
-    Dim bloklar As Sozluk, sabitBloklar As Sozluk
+    Dim bloklar As Sozluk, sabitBloklar As Sozluk, mutBloklar As Sozluk
     Dim tamBloklar As Sozluk, satirlar As Sozluk, boyanacak As Sozluk
     Dim blok As Variant, parcalar() As String
     Dim ofs As Long, k As Long, col As Long, sonCol As Long, enSagCol As Long
@@ -848,6 +851,7 @@ Public Sub HedefDegisti(ByVal Target As Range)
 
     Set bloklar = New Sozluk
     Set sabitBloklar = New Sozluk
+    Set mutBloklar = New Sozluk
     Set tamBloklar = New Sozluk
     Set satirlar = New Sozluk
     Set boyanacak = New Sozluk
@@ -863,7 +867,12 @@ Public Sub HedefDegisti(ByVal Target As Range)
             sonCol = parca.Column + parca.Columns.Count - 1
             If sonCol > enSagCol Then sonCol = enSagCol
             For col = parca.Column To sonCol
-                If ((col - 1) Mod BLOK_GENISLIK) = OFS_HEDEF Then
+                ofs = (col - 1) Mod BLOK_GENISLIK
+                k = CLng(Int((col - 1) / BLOK_GENISLIK) + 1)
+                If ofs = OFS_KAYNAK Or ofs = OFS_HEDEF Or ofs = OFS_FILTRE Or ofs = OFS_ISLEM Then
+                    mutBloklar.Item(k) = True
+                End If
+                If ofs = OFS_HEDEF Then
                     Set sutunParcasi = Intersect(parca, pnl.Columns(col))
                     If Not sutunParcasi Is Nothing Then
                         If sutunParcasi.Cells.Count <= 600 Then
@@ -872,7 +881,7 @@ Public Sub HedefDegisti(ByVal Target As Range)
                             Next hucre
                         End If
                     End If
-                    bloklar.Item(CLng(Int((col - 1) / BLOK_GENISLIK) + 1)) = True
+                    bloklar.Item(k) = True
                 End If
             Next col
         Next parca
@@ -888,6 +897,7 @@ Public Sub HedefDegisti(ByVal Target As Range)
                 ofs = (col - 1) Mod BLOK_GENISLIK
                 k = CLng(Int((col - 1) / BLOK_GENISLIK) + 1)
                 If ofs = OFS_SABIT_SUTUN Or ofs = OFS_SABIT_DEGER Then
+                    mutBloklar.Item(k) = True
                     Set sutunParcasi = Intersect(parca, pnl.Columns(col))
                     If Not sutunParcasi Is Nothing Then
                         For Each hucre In sutunParcasi.Cells
@@ -938,6 +948,9 @@ Public Sub HedefDegisti(ByVal Target As Range)
         ofs = (Target.Column - 1) Mod BLOK_GENISLIK
         k = CLng(Int((Target.Column - 1) / BLOK_GENISLIK) + 1)
         If ofs = OFS_AYAR And k >= 1 And k <= BlokSayisi(pnl) Then
+            If Target.Row >= SATIR_KAYNAK_DOSYA And Target.Row <= SATIR_AYAR_SON Then
+                mutBloklar.Item(k) = True
+            End If
             Select Case Target.Row
                 Case SATIR_DAHIL
                     DahilBoya pnl, k
@@ -951,6 +964,13 @@ Public Sub HedefDegisti(ByVal Target As Range)
             End Select
         End If
     End If
+
+    For Each blok In mutBloklar.Keys
+        k = CLng(blok)
+        KontrolSonuclariSifirla k, "Panel ayari veya eslesmesi degisti"
+        BellekYaz "OKIZ|" & k, ""
+        OnayManifestosuSil k
+    Next blok
 
 Cikis:
     SayfaKilitle pnl

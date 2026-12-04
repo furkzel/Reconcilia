@@ -94,25 +94,42 @@ End Function
 
 
 Public Function K28PolitikaSinirKontrol(ByRef sebep As String) As Boolean
-    Dim tol As Double, kilitDk As Long, yedekP As Long
-    tol = Esik(ekMutabakatTolerans)
-    kilitDk = CLng(Esik(ekKilitDakika))
-    yedekP = CLng(Esik(ekYedekParti))
-    If tol < 0 Or tol > 0.01 Then
+    Dim tol As Double, kilitDk As Double, yedekP As Double
+    Dim bosMu As Boolean, sayisalMi As Boolean
+
+    If Not EsikHamKontrol(ekMutabakatTolerans, tol, bosMu, sayisalMi) Then
+        sebep = "K7_TOLERANS gecersiz sayisal deger (K28)."
+        K28PolitikaSinirKontrol = False
+        Exit Function
+    End If
+    If Not bosMu And (tol < 0 Or tol > 0.01) Then
         sebep = "K7_TOLERANS sinir disi ([0, 0.01]): " & tol & " (K28)."
         K28PolitikaSinirKontrol = False
         Exit Function
     End If
-    If kilitDk < 1 Then
+
+    If Not EsikHamKontrol(ekKilitDakika, kilitDk, bosMu, sayisalMi) Then
+        sebep = "KILIT_DAKIKA gecersiz sayisal deger (K28)."
+        K28PolitikaSinirKontrol = False
+        Exit Function
+    End If
+    If Not bosMu And kilitDk < 1 Then
         sebep = "KILIT_DAKIKA en az 1 dakika olmalidir (K28)."
         K28PolitikaSinirKontrol = False
         Exit Function
     End If
-    If yedekP < 1 Then
+
+    If Not EsikHamKontrol(ekYedekParti, yedekP, bosMu, sayisalMi) Then
+        sebep = "YEDEK_PARTI gecersiz sayisal deger (K28)."
+        K28PolitikaSinirKontrol = False
+        Exit Function
+    End If
+    If Not bosMu And yedekP < 1 Then
         sebep = "YEDEK_PARTI en az 1 olmalidir (K28)."
         K28PolitikaSinirKontrol = False
         Exit Function
     End If
+
     K28PolitikaSinirKontrol = True
 End Function
 
@@ -163,5 +180,249 @@ Public Sub KaliteVeKapsamHesapla(ByRef kDurum() As String, ByVal mTamlik As Doub
         outKapsam = Round(olculen / uygulanabilir * 100, 1)
     Else
         outKapsam = 0
+    End If
+End Sub
+
+
+Private Function KontrolTemizMetin(ByVal s As String) As String
+    s = Replace(s, vbTab, " ")
+    s = Replace(s, vbNewLine, " | ")
+    s = Replace(s, vbLf, " | ")
+    s = Replace(s, vbCr, " ")
+    KontrolTemizMetin = Left$(Trim$(s), 600)
+End Function
+
+
+Public Sub KontrolSonuclariSifirla(ByVal k As Long, Optional ByVal sebep As String = "")
+    Dim i As Long, k1 As Long, k2 As Long, n As Long
+    Dim onceki(1 To MAX_BLOK) As Boolean
+    Dim anahtarlar() As String, degerler() As String
+    Dim zamanDamga As String
+
+    If k <= 0 Then
+        k1 = 1
+        k2 = MAX_BLOK
+    Else
+        k1 = k
+        k2 = k
+    End If
+
+    If sebep <> "" Then
+        For i = k1 To k2
+            If BellekOku("KRUN|" & i) <> "" Or BellekOku("KSTALE|" & i) <> "" Then onceki(i) = True
+        Next i
+    End If
+
+    If k <= 0 Then
+        BellekOnekTemizle "KRES|"
+        BellekOnekTemizle "KRUN|"
+    Else
+        BellekOnekTemizle "KRES|" & k & "|"
+        BellekYaz "KRUN|" & k, ""
+    End If
+
+    If sebep <> "" Then
+        zamanDamga = KontrolTemizMetin(sebep) & vbTab & Format$(Now, "yyyy-mm-dd hh:nn:ss")
+        ReDim anahtarlar(1 To k2 - k1 + 1)
+        ReDim degerler(1 To k2 - k1 + 1)
+        n = 0
+        For i = k1 To k2
+            If onceki(i) Then
+                n = n + 1
+                anahtarlar(n) = "KSTALE|" & i
+                degerler(n) = zamanDamga
+            End If
+        Next i
+        If n > 0 Then BellekCokluYaz anahtarlar, degerler, n
+    ElseIf k <= 0 Then
+        BellekOnekTemizle "KSTALE|"
+    Else
+        BellekYaz "KSTALE|" & k, ""
+    End If
+End Sub
+
+
+Public Sub KontrolCalismaBaslat(ByVal k As Long, ByVal runId As String, ByVal faz As String, _
+                                Optional ByVal txId As String = "")
+    BellekOnekTemizle "KRES|" & k & "|"
+    BellekYaz "KSTALE|" & k, ""
+    BellekYaz "KRUN|" & k, runId & vbTab & faz & vbTab & txId & vbTab & Format$(Now, "yyyy-mm-dd hh:nn:ss")
+End Sub
+
+
+Public Sub KontrolSonucYaz(ByVal k As Long, ByVal kod As String, ByVal faz As String, ByVal durum As String, _
+                           ByVal bulguSay As Long, ByVal kanit As String, Optional ByVal txId As String = "", _
+                           Optional ByVal runId As String = "")
+    Dim payload As String
+    payload = durum & vbTab & faz & vbTab & CStr(bulguSay) & vbTab & KontrolTemizMetin(kanit) & vbTab & _
+              txId & vbTab & runId & vbTab & Format$(Now, "yyyy-mm-dd hh:nn:ss")
+    BellekYaz "KRES|" & k & "|" & kod, payload
+End Sub
+
+
+Public Function KontrolSonucOku(ByVal k As Long, ByVal kod As String, ByRef durum As String, ByRef faz As String, _
+                                ByRef bulguSay As Long, ByRef kanit As String, ByRef txId As String, _
+                                ByRef runId As String, ByRef zaman As String) As Boolean
+    Dim ham As String
+    Dim parcalar() As String
+
+    KontrolSonucOku = False
+    durum = "": faz = "": bulguSay = 0: kanit = "": txId = "": runId = "": zaman = ""
+    ham = BellekOku("KRES|" & k & "|" & kod)
+    If ham = "" Then Exit Function
+    parcalar = Split(ham, vbTab)
+    If UBound(parcalar) < 3 Then Exit Function
+    durum = Trim$(parcalar(0))
+    If durum = "" Then Exit Function
+    faz = parcalar(1)
+    bulguSay = CLng(Val(parcalar(2)))
+    kanit = parcalar(3)
+    If UBound(parcalar) >= 4 Then txId = parcalar(4)
+    If UBound(parcalar) >= 5 Then runId = parcalar(5)
+    If UBound(parcalar) >= 6 Then zaman = parcalar(6)
+    KontrolSonucOku = True
+End Function
+
+
+Public Function K18ParaBirimiUygunMu(ByRef kol As Variant, ByRef uygun() As Long, ByVal n As Long, _
+                                     ByRef durum As String, ByRef bulguSay As Long, ByRef kanit As String) As Boolean
+    Dim i As Long, c As Long, dolu As Long, gecersiz As Long, cLen As Long, ch As Long
+    Dim kodOk As Boolean
+    Dim s As String, ilkKod As String, farkliListe As String, bozukListe As String
+    Dim benzersiz As Sozluk
+
+    K18ParaBirimiUygunMu = True
+    bulguSay = 0
+    kanit = ""
+    If n <= 0 Then
+        durum = "NOT_APPLICABLE"
+        kanit = "Satir yok"
+        Exit Function
+    End If
+
+    Set benzersiz = New Sozluk
+    For i = 1 To n
+        s = BH(Trim$(GuvenliMetin(kol(uygun(i), 1))))
+        If s <> "" Then
+            dolu = dolu + 1
+            cLen = Len(s)
+            kodOk = (cLen = 3)
+            If kodOk Then
+                For c = 1 To 3
+                    ch = AscW(Mid$(s, c, 1))
+                    If ch < 65 Or ch > 90 Then
+                        kodOk = False
+                        Exit For
+                    End If
+                Next c
+            End If
+            If Not kodOk Then
+                gecersiz = gecersiz + 1
+                If gecersiz <= 3 Then bozukListe = bozukListe & s & " "
+            Else
+                If ilkKod = "" Then ilkKod = s
+                If Not benzersiz.Exists(s) Then
+                    benzersiz.Item(s) = True
+                    farkliListe = farkliListe & s & ", "
+                End If
+            End If
+        End If
+    Next i
+
+    If dolu = 0 Then
+        durum = "NOT_APPLICABLE"
+        kanit = "Para birimi sutunu tamamen bos"
+        Exit Function
+    End If
+
+    If gecersiz > 0 Or benzersiz.Count > 1 Then
+        K18ParaBirimiUygunMu = False
+        durum = "BLOCK"
+        bulguSay = gecersiz + IIf(benzersiz.Count > 1, benzersiz.Count - 1, 0)
+        If gecersiz > 0 Then kanit = "Gecersiz ISO-4217 (" & gecersiz & "): " & Trim$(bozukListe) & "; "
+        If benzersiz.Count > 1 Then kanit = kanit & "Karisik para birimleri: " & Left$(farkliListe, Len(farkliListe) - 2)
+    Else
+        durum = "PASS"
+        kanit = "Tek gecerli para birimi: " & ilkKod & " (" & dolu & " satir)"
+    End If
+End Function
+
+
+Public Sub K29DenetimZinciriDogrula(ByRef durum As String, ByRef bulguSay As Long, ByRef kanit As String)
+    Dim rpr As Worksheet
+    Dim son As Long, i As Long, kirik As Long
+    Dim v As Variant
+    Dim oncekiHash As String, kayitHash As String, hesaplanan As String, auditHead As String
+    Dim metrik As String, onceki16 As String, ilkKirikNot As String
+    Dim zamanStr As String
+
+    bulguSay = 0
+    auditHead = BellekOku("AUDIT_HEAD")
+
+    If Not SayfaVarMi(SAYFA_RAPOR) Then
+        If auditHead <> "" Then
+            durum = "BLOCK": bulguSay = 1: kanit = "Rapor sayfasi eksik ancak AUDIT_HEAD mevcut"
+        Else
+            durum = "NOT_RUN": kanit = "Henuz denetim olayi yok"
+        End If
+        Exit Sub
+    End If
+
+    Set rpr = ThisWorkbook.Worksheets(SAYFA_RAPOR)
+    son = rpr.Cells(rpr.Rows.Count, R_TARIH).End(xlUp).Row
+    If son < 2 Then
+        If auditHead <> "" Then
+            durum = "BLOCK": bulguSay = 1: kanit = "Rapor bos ancak AUDIT_HEAD mevcut (kayit silinmis)"
+        Else
+            durum = "NOT_RUN": kanit = "Henuz denetim olayi yok"
+        End If
+        Exit Sub
+    End If
+
+    v = IkiBoyutlu(rpr.Range(rpr.Cells(2, 1), rpr.Cells(son, R_SON)))
+    oncekiHash = String$(64, "0")
+    For i = 1 To UBound(v, 1)
+        metrik = GuvenliMetin(v(i, R_METRIK))
+        If Left$(metrik, 5) <> "hash=" Or Len(metrik) < 89 Then
+            kirik = kirik + 1
+            If ilkKirikNot = "" Then ilkKirikNot = "satir " & (i + 1) & " hash bicimi bozuk"
+        Else
+            kayitHash = Mid$(metrik, 6, 64)
+            onceki16 = ""
+            If Mid$(metrik, 70, 6) = ";prev=" Then onceki16 = Mid$(metrik, 76, 16)
+            If IsDate(v(i, R_TARIH)) Then
+                zamanStr = Format$(CDate(v(i, R_TARIH)), "yyyy-mm-dd hh:nn:ss")
+            Else
+                zamanStr = ""
+            End If
+            hesaplanan = Sha256Utf8(oncekiHash & "|" & zamanStr & "|" & GuvenliMetin(v(i, R_OLAY)) & "|" & _
+                                    CLng(Val(GuvenliMetin(v(i, R_PANEL)))) & "|" & _
+                                    CLng(Val(GuvenliMetin(v(i, R_PARTI)))) & "|" & _
+                                    CLng(Val(GuvenliMetin(v(i, R_AKTARIM)))) & "|" & _
+                                    Left$(GuvenliMetin(v(i, R_ACIKLAMA)), 500) & "|" & _
+                                    Left$(GuvenliMetin(v(i, R_KARAR)), 500))
+            If onceki16 <> Left$(oncekiHash, 16) Or kayitHash <> hesaplanan Then
+                kirik = kirik + 1
+                If ilkKirikNot = "" Then ilkKirikNot = "satir " & (i + 1) & " denetim zinciri uyusmuyor"
+                oncekiHash = kayitHash
+            Else
+                oncekiHash = hesaplanan
+            End If
+        End If
+    Next i
+
+    If auditHead <> "" And oncekiHash <> auditHead Then
+        kirik = kirik + 1
+        If ilkKirikNot = "" Then ilkKirikNot = "Rapor son hash != AUDIT_HEAD"
+    End If
+
+    If kirik > 0 Then
+        durum = "BLOCK"
+        bulguSay = kirik
+        kanit = "Denetim zinciri bozulmus (" & ilkKirikNot & ")"
+    Else
+        durum = "PASS"
+        bulguSay = 0
+        kanit = (son - 1) & " denetim olayi dogrulandi; head=" & Left$(oncekiHash, 12)
     End If
 End Sub

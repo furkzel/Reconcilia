@@ -86,6 +86,8 @@ End Function
 Public Function HedefKayitIzi(ByVal ws As Worksheet, ByRef hedefNo() As Long, ByVal gercekAdet As Long, _
                                 ByVal ilkS As Long, ByVal sonS As Long, ByRef formulMu() As Boolean) As String
     Dim cols() As Variant
+    Dim fArr() As Variant
+    Dim colArr As Variant
     Dim j As Long, i As Long, n As Long
     Dim satirlar() As String
     Dim hucreler() As String
@@ -102,9 +104,15 @@ Public Function HedefKayitIzi(ByVal ws As Worksheet, ByRef hedefNo() As Long, By
     For j = 1 To gercekAdet
         Set rng = ws.Range(ws.Cells(ilkS, hedefNo(j)), ws.Cells(sonS, hedefNo(j)))
         If formulMu(j) Then
-            cols(j) = IkiBoyutlu(rng.FormulaR1C1)
+            If rng.Cells.Count = 1 Then
+                ReDim fArr(1 To 1, 1 To 1)
+                fArr(1, 1) = rng.FormulaR1C1
+                cols(j) = fArr
+            Else
+                cols(j) = rng.FormulaR1C1
+            End If
         Else
-            cols(j) = IkiBoyutlu(rng.Value)
+            cols(j) = IkiBoyutlu(rng)
         End If
     Next j
 
@@ -112,7 +120,8 @@ Public Function HedefKayitIzi(ByVal ws As Worksheet, ByRef hedefNo() As Long, By
     ReDim hucreler(1 To gercekAdet)
     For i = 1 To n
         For j = 1 To gercekAdet
-            hucreler(j) = HucreKodlaR2(cols(j)(i, 1), formulMu(j))
+            colArr = cols(j)
+            hucreler(j) = HucreKodlaR2(colArr(i, 1), formulMu(j))
         Next j
         satirlar(i) = Join(hucreler, "|")
     Next i

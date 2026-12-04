@@ -1102,6 +1102,11 @@ Public Function ProfilUygula(ByVal pnl As Worksheet, ByVal k As Long, ByVal kayn
     If Len(eksik) > 2 Then eksik = Left$(eksik, Len(eksik) - 2)
     If Len(yeni) > 2 Then yeni = Left$(yeni, Len(yeni) - 2)
     If Len(hedefYok) > 2 Then hedefYok = Left$(hedefYok, Len(hedefYok) - 2)
+    If ProfilUygula Then
+        KontrolSonuclariSifirla k, "Profil uygulandi"
+        BellekYaz "OKIZ|" & k, ""
+        OnayManifestosuSil k
+    End If
 
 End Function
 
@@ -1477,6 +1482,8 @@ Public Sub SetYukle()
                 Ayar(pnl, k, SATIR_DAHIL).Value = HayirMetni()
                 DahilBoya pnl, k
                 BellekYaz "OKIZ|" & k, ""
+                OnayManifestosuSil k
+                KontrolSonuclariSifirla k, "Set yuklendi"
             End If
         End If
     Next i

@@ -813,7 +813,24 @@ class MainWindow(QMainWindow):
         dev_use = dev_col or headers[min(2, len(headers) - 1)]
         key_use = key_col or headers[0]
         if template_id == "A1":
-            return an_mod.a1_profile(headers, rows)
+            col_schemas: dict[str, dict[str, Any]] = {}
+            plan = self.state.get("mapping_plan") or {}
+            roles = plan.get("control_roles") or {}
+            amt_idx = set(roles.get("amount_cols") or [])
+            key_idx = set(roles.get("key_cols") or [])
+            for m in plan.get("column_mappings") or []:
+                s_idx = m.get("source_col_index")
+                if isinstance(s_idx, int) and 1 <= s_idx <= len(headers):
+                    hdr_name = headers[s_idx - 1]
+                    if s_idx in amt_idx:
+                        col_schemas[hdr_name] = {"role": "amount", "preserve_text_code": False}
+                    elif s_idx in key_idx or m.get("preserve_text_code"):
+                        col_schemas[hdr_name] = {"role": "identifier", "preserve_text_code": True}
+            if amount_col and amount_col in headers and amount_col not in col_schemas:
+                col_schemas[amount_col] = {"role": "amount", "preserve_text_code": False}
+            if key_col and key_col in headers and key_col not in col_schemas:
+                col_schemas[key_col] = {"role": "identifier", "preserve_text_code": True}
+            return an_mod.a1_profile(headers, rows, column_schemas=col_schemas or None)
         if template_id == "A2":
             return an_mod.a2_mom_zscore(dicts, date_col, amount_col)
         if template_id == "A3":

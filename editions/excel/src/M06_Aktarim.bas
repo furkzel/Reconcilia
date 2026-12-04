@@ -147,6 +147,12 @@ Private Type AktarimPlani
     metrik As String
     kalite As Double
     kapsam As Double
+    runId As String
+    aktifFaz As String
+    kSonuc() As String
+    kFaz() As String
+    kBulgu() As Long
+    kKanit() As String
 End Type
 
 
@@ -265,12 +271,15 @@ Public Sub OnKontrol()
     Dim kisaltildi As Boolean
     Dim raporIlk As Long
     Dim ekranDikkat As String
+    Dim kSahip As String, kZam As String, kurtarmaNot As String
+    Dim k29D As String, k29B As Long, k29K As String
 
     Set pnl = PanelSayfasi()
     If Not PanelHazirMi(pnl) Then Exit Sub
 
     p.k = AktifBlok()
     p.kuru = True
+    p.aktifFaz = "PREFLIGHT"
     KBaslat p
     p.toplam = 1
     p.sira = 1
@@ -282,18 +291,36 @@ Public Sub OnKontrol()
 
     If PlanHazirla(p) Then
         If p.engel = "" Then
+            kurtarmaNot = BekleyenKurtarmaNotu(p.hedefWb.FullName)
+            If kurtarmaNot <> "" Then
+                KEkle p, 1, True, "BU HEDEF ICIN BEKLEYEN KURTARMA KAYDI VAR: " & kurtarmaNot & " (K16)."
+                K30Kaydet p, 16, "PREFLIGHT", "BLOCK", 1, "Bekleyen kurtarma kaydi: " & kurtarmaNot
+            ElseIf KilitBaskasinda(p.hedefWb, kSahip, kZam) Then
+                KEkle p, 1, True, "ANA DOSYA KILITLI: " & kSahip & " (" & kZam & ") (K16)."
+                K30Kaydet p, 16, "PREFLIGHT", "BLOCK", 1, "Kilitli: " & kSahip
+            End If
+        End If
+        If p.engel = "" Then
             ' Mukerrer aktarim: AktarIc'taki soru, kuru calismada DIKKAT olur
-            mukerrer = OncekiAktarimlar(p.kaynakWb.Name, CStr(p.kaynakWs.Name), p.hedefWb.Name, CStr(p.hedefWs.Name))
-            KTamam p, 2
-            If mukerrer <> "" Then
-                KEkle p, 2, False, "MUKERRER AKTARIM UYARISI: bu kaynak ayni ana dosyaya daha once " & _
-                          "aktarilmis ve geri alinmamis; tekrar aktarilirsa kayitlar IKI KEZ bulunur: " & TekSatir(mukerrer)
+            If p.sadeceIsaretli Then
+                KYok p, 2
+                K30Kaydet p, 2, "PREFLIGHT", "NOT_APPLICABLE", 0, "Secili sutun yamasinda uygulanmaz"
+            Else
+                mukerrer = OncekiAktarimlar(p.kaynakWb.Name, CStr(p.kaynakWs.Name), p.hedefWb.Name, CStr(p.hedefWs.Name))
+                KTamam p, 2
+                If mukerrer <> "" Then
+                    KEkle p, 2, False, "MUKERRER AKTARIM UYARISI: bu kaynak ayni ana dosyaya daha once " & _
+                              "aktarilmis ve geri alinmamis; tekrar aktarilirsa kayitlar IKI KEZ bulunur: " & TekSatir(mukerrer)
+                Else
+                    K30Kaydet p, 2, "PREFLIGHT", "PASS", 0, "Mukerrer aktarim yok"
+                End If
             End If
             SonSatirBelirle p
             KTamam p, 3
             VeriOku p
             SatirSec p
             If p.n > 0 Then
+                K30Kaydet p, 3, "PREFLIGHT", "PASS", 0, SayiMetni(p.n) & " uygun satir"
                 HedefAralikBelirle p
                 EkDikkat p
             Else
@@ -305,6 +332,7 @@ Public Sub OnKontrol()
 
 Hata:
     hata = Err.Number & " - " & Err.Description
+    K30Kaydet p, 1, "PREFLIGHT", "ERROR", 1, "On Kontrol calisma hatasi: " & hata
     Resume Sonuc
 
 Sonuc:
@@ -357,8 +385,14 @@ Sonuc:
     If p.engel = "" And hata = "" And p.n > 0 Then
         OnayManifestosuYaz p.k, p.planIzi, p.kaynakIzi, p.hedefOnIzi, p.politikaIzi, "MAN|"
         SeciliManifestoGuncelle p.pnl, p.k
+        K30Kaydet p, 16, "PREFLIGHT", "PASS", 0, "Onay manifestosu hazir; kurtarma/kilit engeli yok"
     Else
         OnayManifestosuSil p.k
+        If hata <> "" Then
+            K30Kaydet p, 16, "PREFLIGHT", "ERROR", 1, "Hata nedeniyle manifesto olusturulmadi: " & hata
+        Else
+            K30Kaydet p, 16, "PREFLIGHT", "BLOCK", 1, "On Kontrol engeli nedeniyle manifesto olusturulmadi"
+        End If
     End If
     If kisaltildi Then ozet = ozet & vbNewLine & "Maddelerin tamami Rapor sayfasinda."
 
@@ -376,6 +410,12 @@ Sonuc:
         KarneYaz p.pnl, p.k, p.kDurum, TR("3 #On Kontrol: ") & Format$(Now, "dd.mm hh:nn") & _
                  IIf(p.n > 0, "  " & ChrW(183) & "  " & SayiMetni(p.n) & TR(" sat#ir"), ""), p.kalite
     End If
+
+    K30KarneAktar p
+    K29DenetimZinciriDogrula k29D, k29B, k29K
+    K30Kaydet p, 29, "AUDIT", k29D, k29B, k29K
+    KontrolSonuclariniIsle p
+    KontrolKataloguYaz
 
     ' UX-01: sonuc modal degil. Karne + rozet + HAZIRLIK ekranda; ozet
     ' bildirim seridinde, her madde Rapor'da (seride tiklayinca acilir).
@@ -439,6 +479,15 @@ Private Sub KBaslat(ByRef p As AktarimPlani)
     For n = 1 To K_SAYI
         p.kDurum(n) = KD_BEKLIYOR
     Next n
+    ReDim p.kSonuc(1 To 30)
+    ReDim p.kFaz(1 To 30)
+    ReDim p.kBulgu(1 To 30)
+    ReDim p.kKanit(1 To 30)
+    For n = 1 To 30
+        p.kSonuc(n) = "NOT_RUN"
+    Next n
+    p.runId = YeniGuid()
+    If p.aktifFaz = "" Then p.aktifFaz = IIf(p.kuru, "PREFLIGHT", "COMMIT")
     p.basZaman = Timer
     p.mTamlik = -1
     p.mGecerlilik = -1
@@ -452,20 +501,114 @@ Private Sub KBaslat(ByRef p As AktarimPlani)
 End Sub
 
 
+Private Function K30SonucSira(ByVal st As String) As Long
+    Select Case st
+        Case "NOT_RUN":        K30SonucSira = 0
+        Case "NOT_APPLICABLE": K30SonucSira = 1
+        Case "PASS":           K30SonucSira = 2
+        Case "WARN":           K30SonucSira = 3
+        Case "BLOCK":          K30SonucSira = 4
+        Case "ERROR":          K30SonucSira = 5
+        Case Else:             K30SonucSira = 0
+    End Select
+End Function
+
+
+Private Sub K30Kaydet(ByRef p As AktarimPlani, ByVal idx As Long, ByVal faz As String, ByVal durum As String, _
+                      ByVal bulguSay As Long, ByVal kanit As String)
+    Dim curRank As Long, newRank As Long
+    If idx < 1 Or idx > 30 Then Exit Sub
+    curRank = K30SonucSira(p.kSonuc(idx))
+    newRank = K30SonucSira(durum)
+    If newRank < curRank Then Exit Sub
+    p.kSonuc(idx) = durum
+    p.kFaz(idx) = faz
+    If durum = "WARN" Or durum = "BLOCK" Or durum = "ERROR" Then
+        If newRank = curRank And p.kBulgu(idx) > 0 Then
+            p.kBulgu(idx) = p.kBulgu(idx) + bulguSay
+        Else
+            p.kBulgu(idx) = bulguSay
+        End If
+        If p.kKanit(idx) = "" Or newRank > curRank Then
+            p.kKanit(idx) = kanit
+        ElseIf InStr(p.kKanit(idx), Left$(kanit, 40)) = 0 And Len(p.kKanit(idx)) < 400 Then
+            p.kKanit(idx) = p.kKanit(idx) & "; " & kanit
+        End If
+    Else
+        p.kBulgu(idx) = 0
+        p.kKanit(idx) = kanit
+    End If
+End Sub
+
+
+Private Sub K30KarneAktar(ByRef p As AktarimPlani)
+    Dim n As Long
+    For n = 1 To K_SAYI
+        If n = 13 Then
+            If p.kDurum(13) = KD_YOK Then
+                K30Kaydet p, 13, p.aktifFaz, "NOT_APPLICABLE", 0, "Kirilim veya tutar sutunu secilmemis"
+            ElseIf p.kDurum(13) = KD_DIKKAT Then
+                K30Kaydet p, 13, p.aktifFaz, "WARN", 1, "Katmanli mutabakat hazirligi uyarisi"
+            ElseIf p.kDurum(13) = KD_ENGEL Then
+                K30Kaydet p, 13, p.aktifFaz, "BLOCK", 1, "Katmanli mutabakat engeli"
+            End If
+        ElseIf p.kSonuc(n) = "NOT_RUN" Then
+            Select Case p.kDurum(n)
+                Case KD_OK:     K30Kaydet p, n, p.aktifFaz, "PASS", 0, "Sorun bulunmadi"
+                Case KD_YOK:    K30Kaydet p, n, p.aktifFaz, "NOT_APPLICABLE", 0, "Bu panel yapilandirmasinda uygulanmaz"
+                Case KD_DIKKAT: K30Kaydet p, n, p.aktifFaz, "WARN", 1, "Uyari mevcut"
+                Case KD_ENGEL:  K30Kaydet p, n, p.aktifFaz, "BLOCK", 1, "Engel mevcut"
+            End Select
+        End If
+    Next n
+End Sub
+
+
+Private Sub KontrolSonuclariniIsle(ByRef p As AktarimPlani)
+    Dim keys(1 To 32) As String, vals(1 To 32) As String
+    Dim n As Long, kod As String, faz As String, st As String, kan As String, zmn As String
+    If p.k < 1 Or p.k > MAX_BLOK Then Exit Sub
+    If p.runId = "" Then p.runId = YeniGuid()
+    zmn = Format$(Now, "yyyy-mm-dd hh:nn:ss")
+    keys(1) = "KSTALE|" & p.k
+    vals(1) = ""
+    keys(2) = "KRUN|" & p.k
+    vals(2) = p.runId & vbTab & IIf(p.aktifFaz <> "", p.aktifFaz, IIf(p.kuru, "PREFLIGHT", "COMMIT")) & _
+              vbTab & p.txId & vbTab & zmn
+    For n = 1 To 30
+        kod = IIf(n < 10, "K0" & n, "K" & n)
+        st = p.kSonuc(n)
+        If st = "" Then st = "NOT_RUN"
+        faz = p.kFaz(n)
+        kan = Replace(Replace(Replace(p.kKanit(n), vbTab, " "), vbNewLine, " | "), vbLf, " | ")
+        keys(n + 2) = "KRES|" & p.k & "|" & kod
+        vals(n + 2) = st & vbTab & faz & vbTab & CStr(p.kBulgu(n)) & vbTab & Left$(Trim$(kan), 600) & _
+                      vbTab & p.txId & vbTab & p.runId & vbTab & zmn
+    Next n
+    BellekCokluYaz keys, vals, 32
+End Sub
+
+
 ' "[Kn] metin" maddesini ENGEL ya da DIKKAT listesine ekler, durumu yukseltir
 Private Sub KEkle(ByRef p As AktarimPlani, ByVal n As Long, ByVal engelMi As Boolean, ByVal metin As String)
     If engelMi Then
         MaddeEkle p.engel, p.engelSay, "[K" & n & "] " & metin
-        KSeviye p, n, KD_ENGEL
+        If n >= 1 And n <= K_SAYI Then KSeviye p, n, KD_ENGEL
     Else
         MaddeEkle p.dikkat, p.dikkatSay, "[K" & n & "] " & metin
-        KSeviye p, n, KD_DIKKAT
+        If n >= 1 And n <= K_SAYI Then KSeviye p, n, KD_DIKKAT
+    End If
+    If n >= 1 And n <= 30 Then
+        K30Kaydet p, n, IIf(p.aktifFaz <> "", p.aktifFaz, IIf(p.kuru, "PREFLIGHT", "COMMIT")), _
+                  IIf(engelMi, "BLOCK", "WARN"), 1, metin
     End If
 End Sub
 
 
 Private Sub KSeviye(ByRef p As AktarimPlani, ByVal n As Long, ByVal d As String)
-    If KSira(d) > KSira(p.kDurum(n)) Then p.kDurum(n) = d
+    If n >= 1 And n <= K_SAYI Then
+        If KSira(d) > KSira(p.kDurum(n)) Then p.kDurum(n) = d
+    End If
 End Sub
 
 
@@ -532,6 +675,7 @@ Private Function AktarIc(ByVal k As Long, ByVal sadeceIsaretli As Boolean, _
     Dim kilitAlindi As Boolean
     Dim cevap As VbMsgBoxResult
     Dim yazSonuc As AktarimSonucu
+    Dim cokluPartiHedefIzinli As Boolean
 
     AktarIc = asHata
     p.k = k
@@ -539,6 +683,7 @@ Private Function AktarIc(ByVal k As Long, ByVal sadeceIsaretli As Boolean, _
     p.partiNo = partiNo
     p.sira = sira
     p.toplam = toplam
+    p.aktifFaz = "PREFLIGHT"
     g_OkumaUyarisi = ""
     KBaslat p
 
@@ -568,21 +713,32 @@ Private Function AktarIc(ByVal k As Long, ByVal sadeceIsaretli As Boolean, _
                     p.kaynakWb.Name, CStr(p.kaynakWs.Name), p.hedefWb.Name, CStr(p.hedefWs.Name)
             If cevap <> vbYes Then
                 KSeviye p, 2, KD_DIKKAT
+                K30Kaydet p, 2, "PREFLIGHT", "WARN", 1, "Mukerrer aktarim kullanici tarafindan iptal edildi"
                 KarneYaz p.pnl, p.k, p.kDurum, TR("4 AKTAR iptal: m#ukerrer aktar#im  (") & Format$(Now, "dd.mm hh:nn") & ")"
+                K30KarneAktar p
+                KontrolSonuclariniIsle p
+                KontrolKataloguYaz
                 AktarIc = asIptal
                 Exit Function
             End If
             KEkle p, 2, False, "MUKERRER AKTARIM: bu kaynak daha once aktarilmis ve geri alinmamis; kullanici " & _
                   "yine de devam etti. Onceki: " & TekSatir(mukerrer)
+        Else
+            K30Kaydet p, 2, "PREFLIGHT", "PASS", 0, "Mukerrer aktarim yok"
         End If
         KTamam p, 2
     Else
         KYok p, 2
+        K30Kaydet p, 2, "PREFLIGHT", "NOT_APPLICABLE", 0, "Secili sutun yamasinda uygulanmaz"
     End If
 
     ' ============ 3. KAYNAK SON SATIR ============
     If Not SonSatirBelirle(p) Then
+        K30Kaydet p, 3, "PREFLIGHT", "WARN", 1, "Son satir sorusunda iptal edildi"
         KarneYaz p.pnl, p.k, p.kDurum, TR("4 AKTAR iptal: son sat#ir sorusu  (") & Format$(Now, "dd.mm hh:nn") & ")"
+        K30KarneAktar p
+        KontrolSonuclariniIsle p
+        KontrolKataloguYaz
         AktarIc = asIptal
         Exit Function
     End If
@@ -603,6 +759,7 @@ Private Function AktarIc(ByVal k As Long, ByVal sadeceIsaretli As Boolean, _
         EngelBildir p
         Exit Function
     End If
+    K30Kaydet p, 3, "PREFLIGHT", "PASS", 0, SayiMetni(p.n) & " uygun satir"
 
     ' ============ 5. HEDEF ARALIK ============
     HedefAralikBelirle p
@@ -621,38 +778,51 @@ Private Function AktarIc(ByVal k As Long, ByVal sadeceIsaretli As Boolean, _
     kurtarma = BekleyenKurtarmaNotu(p.hedefWb.FullName)
     If kurtarma <> "" Then
         KEkle p, 1, True, "BU HEDEF ICIN BEKLEYEN KURTARMA KAYDI VAR: " & kurtarma & " (K16)."
+        K30Kaydet p, 16, "COMMIT", "BLOCK", 1, "Bekleyen kurtarma kaydi: " & kurtarma
         EngelBildir p
         Exit Function
     End If
 
-    Dim cokluPartiHedefIzinli As Boolean
     cokluPartiHedefIzinli = (p.partiNo > 0 And p.sira > 1 And g_PartiHedefOnayAnahtar = (p.hedefWb.FullName & "|" & CStr(p.hedefWs.Name)))
     If Not OnayManifestosuDogrula(p.k, p.planIzi, p.kaynakIzi, p.hedefOnIzi, p.politikaIzi, manSebep, _
                                   IIf(p.sadeceIsaretli, "MAN_SEC|", "MAN|"), cokluPartiHedefIzinli) Then
         KEkle p, 14, True, manSebep
+        If InStr(manSebep, "K28") > 0 Then K30Kaydet p, 28, "PREFLIGHT", "BLOCK", 1, manSebep
+        K30Kaydet p, 16, "PREFLIGHT", "BLOCK", 1, manSebep
         EngelBildir p
         Exit Function
     End If
+    K30Kaydet p, 16, "PREFLIGHT", "PASS", 0, "Onay manifestosu ve kurtarma kapisi gecerli"
 
     ' ============ 7. ONAY ============
     If Not OnayAl(p) Then
         KarneYaz p.pnl, p.k, p.kDurum, TR("4 AKTAR: onay ekran#inda vazge#cildi  (") & Format$(Now, "dd.mm hh:nn") & ")"
+        K30KarneAktar p
+        KontrolSonuclariniIsle p
+        KontrolKataloguYaz
         AktarIc = asIptal
         Exit Function
     End If
 
     ' ============ 8-9. YAZ VE MUTABAKAT (ana dosya kilidi altinda, M12) ============
+    p.aktifFaz = "COMMIT"
     If KilitBaskasinda(p.hedefWb, kilitSahip, kilitZaman) Then
         KEkle p, 1, True, "ANA DOSYA KILITLI: " & kilitSahip & " (" & kilitZaman & ")."
+        K30Kaydet p, 26, "COMMIT", "BLOCK", 1, "Hedef dosya kilitli: " & kilitSahip
+        K30Kaydet p, 16, "COMMIT", "BLOCK", 1, "Kilit alinamadi"
         EngelBildir p
         Exit Function
     End If
     p.kilitNotu = KilitAl(p.hedefWb)
     If p.kilitNotu <> "" Then
         KEkle p, 1, True, "ANA DOSYA KILIDI ALINAMADI: " & p.kilitNotu & " (K26)."
+        K30Kaydet p, 26, "COMMIT", "BLOCK", 1, p.kilitNotu
+        K30Kaydet p, 16, "COMMIT", "BLOCK", 1, p.kilitNotu
         EngelBildir p
         Exit Function
     End If
+    K30Kaydet p, 26, "COMMIT", "PASS", 0, "Ozel kilit alindi (.aplock)"
+    K30Kaydet p, 16, "COMMIT", "PASS", 0, "Kilit ve manifesto onaylandi"
     kilitAlindi = True
     p.txId = YeniGuid()
     yazSonuc = Yaz(p)
@@ -673,8 +843,11 @@ Hata:
     If kilitAlindi Then KilitBirak p.hedefWb
     HesapAc
     DurumCubugu ""
+    K30Kaydet p, 1, IIf(p.aktifFaz <> "", p.aktifFaz, "COMMIT"), "ERROR", 1, "AktarIc hatasi: " & hataMetni
     OlayYaz "HATA", k, partiNo, 0, "Aktarim sirasinda hata: " & hataMetni, _
             "Ana dosya yarim yazilmis olabilir; Gecmis'e islenen sutunlar Geri Al ile alinabilir"
+    KontrolSonuclariniIsle p
+    KontrolKataloguYaz
     On Error GoTo 0
     AktarIc = asHata
     Application.ScreenUpdating = True
@@ -719,14 +892,23 @@ Private Function PlanHazirla(ByRef p As AktarimPlani) As Boolean
     p.hedefTanim = p.hedefWb.Name & " / " & CStr(p.hedefWs.Name)
     p.mod = YazimModuOku(Ayar(pnl, p.k, SATIR_YAZIM).Value)
 
+    K30Kaydet p, 17, p.aktifFaz, "NOT_APPLICABLE", 0, "OOXML ZIP/XXE denetimi Studio motoruna ozgudur"
+    K30Kaydet p, 22, p.aktifFaz, "NOT_APPLICABLE", 0, "Anlik/artimli donem semantigi yapilandirilmamis"
+
     If p.hedefWs.ProtectContents Then
         KEkle p, 1, (Not p.kuru), "ANA DOSYA SAYFASI KORUMALI (" & CStr(p.hedefWs.Name) & "). Korumayi kaldirip tekrar dene (K1)."
     End If
     If Not K26DepolamaUygunMu(p.hedefWb, polSebep) Then
         KEkle p, 1, (Not p.kuru Or InStr(p.hedefWb.FullName, "://") > 0 Or p.hedefWb.Path = ""), polSebep
+        K30Kaydet p, 26, p.aktifFaz, "BLOCK", 1, polSebep
+    Else
+        K30Kaydet p, 26, p.aktifFaz, "PASS", 0, "Hedef depolama uygun (" & p.hedefWb.Name & ")"
     End If
     If Not K28PolitikaSinirKontrol(polSebep) Then
         KEkle p, 1, True, polSebep
+        K30Kaydet p, 28, p.aktifFaz, "BLOCK", 1, polSebep
+    Else
+        K30Kaydet p, 28, p.aktifFaz, "PASS", 0, "Politika sinirlari gecerli (" & Left$(PolitikaOzetiIzi(), 12) & ")"
     End If
 
     ' --- Panelden eslesmeleri oku ---
@@ -900,13 +1082,16 @@ Private Function PlanHazirla(ByRef p As AktarimPlani) As Boolean
 
     PlanEki p
     KTamam p, 1
+    K30Kaydet p, 1, p.aktifFaz, "PASS", 0, p.hedefTanim & " (" & p.adet & " sutun)"
     PlanHazirla = True
 
 End Function
 
 
 Private Sub EngelBildir(ByRef p As AktarimPlani)
+    Dim k29D As String, k29B As Long, k29K As String
 
+    K30KarneAktar p
     Bildir BS_ENGEL, "Engel", "AKTARIM YAPILAMAZ  -  PANEL " & p.k & vbNewLine & vbNewLine & _
            "KONTROL NOKTALARI:" & vbNewLine & KarneSatiri(p.kDurum) & vbNewLine & vbNewLine & _
            MaddeKisalt(p.engel, 650) & vbNewLine & _
@@ -915,6 +1100,10 @@ Private Sub EngelBildir(ByRef p As AktarimPlani)
 
     MaddeleriRaporaYaz p, p.engel, "ENGEL", "Aktarim yapilmadi", KD_ENGEL
     KarneYaz p.pnl, p.k, p.kDurum, TR("4 AKTAR: ENGEL, hi#cbir #sey yaz#ilmad#i  (") & Format$(Now, "dd.mm hh:nn") & ")"
+    K29DenetimZinciriDogrula k29D, k29B, k29K
+    K30Kaydet p, 29, "AUDIT", k29D, k29B, k29K
+    KontrolSonuclariniIsle p
+    KontrolKataloguYaz
 
 End Sub
 
@@ -1228,6 +1417,7 @@ Private Sub HedefAralikBelirle(ByRef p As AktarimPlani)
             KEkle p, 1, True, "Secili sutun yamasi icin bu ana dosya sayfasinda AKTIF (geri alinmamis) " & _
                       "bir aktarim bulunamadi. Yamanin yazilacagi satirlar bilinmiyor. Yazim baslangicini " & _
                       "'Geri alinan araliga' veya 'Sutunun kendi sonu' yap ya da once tam aktarim yap."
+            K30Kaydet p, 15, p.aktifFaz, "BLOCK", 1, "Secili sutun yamasi icin aktif aktarim bulunamadi"
             Exit Sub
         End If
         boy = sonY - ilkY + 1
@@ -1235,6 +1425,7 @@ Private Sub HedefAralikBelirle(ByRef p As AktarimPlani)
             KEkle p, 1, True, "Satir sayisi tutmuyor: son aktarim (no " & p.yamaAktarim & ") ana dosyada " & _
                       ilkY & " - " & sonY & " (" & boy & " satir), simdi okunan " & p.n & " satir. Ayni filtre ve " & _
                       "ayni son satirla tekrar dene; yoksa satirlar kayardi."
+            K30Kaydet p, 15, p.aktifFaz, "BLOCK", 1, "Yama satir sayisi tutmuyor (" & p.n & " != " & boy & ")"
             Exit Sub
         End If
         For j = 1 To p.adet
@@ -1254,6 +1445,7 @@ Private Sub HedefAralikBelirle(ByRef p As AktarimPlani)
         If Not GeriAlinanAralik(p.hedefWb.Name, CStr(p.hedefWs.Name), p.boslukIlk, p.boslukSon) Then
             KEkle p, 1, True, "'Geri alinan araliga' secili ama bu ana dosya sayfasinda geri alinmis " & _
                       "bir aralik yok. Bu mod, once 'Geri Al' ile bosaltilmis yere duzeltilmis veriyi yazmak icindir."
+            K30Kaydet p, 15, p.aktifFaz, "BLOCK", 1, "Geri alinan aralik bulunamadi"
             Exit Sub
         End If
         boy = p.boslukSon - p.boslukIlk + 1
@@ -1302,6 +1494,9 @@ Private Sub HedefAralikBelirle(ByRef p As AktarimPlani)
     If p.mod = ymSutunSonu And p.enKucukBas <> p.enBuyukBas Then
         KEkle p, 1, True, "SATIR HIZASI ENGELLENDI (K15): sutunlarin baslangic satirlari FARKLI (" & p.enKucukBas & " ile " & _
                   p.enBuyukBas & " arasi). Ayni kaydin parcalari farkli satirlara yazilamaz."
+        K30Kaydet p, 15, p.aktifFaz, "BLOCK", 1, "Baslangic satirlari farkli (" & p.enKucukBas & " vs " & p.enBuyukBas & ")"
+    Else
+        K30Kaydet p, 15, p.aktifFaz, "PASS", 0, "Lockstep satir hizasi (" & p.enKucukBas & "-" & (p.enBuyukBas + p.n - 1) & ")"
     End If
 
     ' --- Excel satir siniri (K27) ---
@@ -1309,6 +1504,9 @@ Private Sub HedefAralikBelirle(ByRef p As AktarimPlani)
         genelSon = SonDoluSatir(p.hedefWs)
         If genelSon + p.eklenecekSatir > p.hedefWs.Rows.Count Or Not K27KapasiteUygunMu(genelSon, p.eklenecekSatir, kapSebep) Then
             KEkle p, 1, True, "Satir eklenemez (K27): " & IIf(kapSebep <> "", kapSebep, "Excel satir siniri asilir.")
+            K30Kaydet p, 27, p.aktifFaz, "BLOCK", 1, IIf(kapSebep <> "", kapSebep, "Excel satir siniri asilir.")
+        Else
+            K30Kaydet p, 27, p.aktifFaz, "PASS", 0, "Satir kapasitesi uygun (" & (genelSon + p.eklenecekSatir) & " / 1.048.576)"
         End If
         kalanSatir = p.hedefWs.Rows.Count - (genelSon + p.eklenecekSatir)
     Else
@@ -1316,6 +1514,9 @@ Private Sub HedefAralikBelirle(ByRef p As AktarimPlani)
         If sonYazilacak > p.hedefWs.Rows.Count Or Not K27KapasiteUygunMu(p.enBuyukBas - 1, p.n, kapSebep) Then
             KEkle p, 1, True, "Excel satir siniri asiliyor (K27): " & IIf(kapSebep <> "", kapSebep, _
                       SayiMetni(sonYazilacak) & ". satira kadar yazilacakti.")
+            K30Kaydet p, 27, p.aktifFaz, "BLOCK", 1, IIf(kapSebep <> "", kapSebep, SayiMetni(sonYazilacak) & " > 1.048.576")
+        Else
+            K30Kaydet p, 27, p.aktifFaz, "PASS", 0, "Satir kapasitesi uygun (" & SayiMetni(sonYazilacak) & " / 1.048.576)"
         End If
         kalanSatir = p.hedefWs.Rows.Count - sonYazilacak
     End If
@@ -1323,6 +1524,7 @@ Private Sub HedefAralikBelirle(ByRef p As AktarimPlani)
     If kalanSatir < SATIR_UYARI_ESIGI And p.engel = "" Then
         KEkle p, 1, False, "SATIR SINIRINA YAKIN: aktarimdan sonra ana dosyada yalnizca " & SayiMetni(kalanSatir) & _
                   " satirlik yer kalacak (Excel siniri " & SayiMetni(p.hedefWs.Rows.Count) & ")."
+        K30Kaydet p, 27, p.aktifFaz, "WARN", 1, "Satir sinirina yakin: kalan " & SayiMetni(kalanSatir)
     End If
 
 End Sub
@@ -1343,6 +1545,7 @@ Private Sub EkDikkat(ByRef p As AktarimPlani)
     Dim u() As Long
     Dim zorunluBos As Long, zorunluHucre As Long, onceki As String
     Dim formulMetni As String
+    Dim k21TetikSay As Long, k21BlokSay As Long
 
     If p.tutarHedefNo > 0 Then
         hedefHata = TutarHataSayisi(p.hedefWs, p.tutarHedefNo)
@@ -1393,6 +1596,7 @@ Private Sub EkDikkat(ByRef p As AktarimPlani)
             For i = 1 To p.n
                 formulMetni = GuvenliMetin(kolF(u(i), 1))
                 If K21TehlikeliFormulMu(formulMetni) Then
+                    k21BlokSay = k21BlokSay + 1
                     KEkle p, 6, True, "TEHLIKELI FORMUL ENGELLENDI (K21): " & p.hedefAdlari(j) & " (aylik satir " & (u(i) + 1) & ")."
                     Exit For
                 End If
@@ -1404,6 +1608,7 @@ Private Sub EkDikkat(ByRef p As AktarimPlani)
                     If Len(x) > 0 Then
                         kod = AscW(x)
                         If Not ((kod >= 65 And kod <= 90) Or (kod >= 97 And kod <= 122)) Then
+                            If K21MetinTetikleyiciMi(CStr(x)) Then k21TetikSay = k21TetikSay + 1
                             If KorumaGerekir(CStr(x), tip) Then korunan = korunan + 1
                         End If
                     End If
@@ -1418,12 +1623,26 @@ Private Sub EkDikkat(ByRef p As AktarimPlani)
         p.korumaTip(j) = OnbellekTip(tipOnb, p.hedefWs, p.hedefNo(j), False)
         ' SABIT DEGER ana dosya sutununun tipiyle celisiyor mu?
         ' (or. tarih sutununa "EYLUL" yazilmis)
+        formulMetni = GuvenliMetin(p.sabitDeger(j))
+        If K21TehlikeliFormulMu(formulMetni) Then
+            k21BlokSay = k21BlokSay + 1
+            KEkle p, 6, True, "SABIT DEGERDE TEHLIKELI FORMUL (K21): " & p.hedefAdlari(j)
+        ElseIf K21MetinTetikleyiciMi(formulMetni) Then
+            k21TetikSay = k21TetikSay + 1
+        End If
         kTip = DegerTipi(p.sabitDeger(j))
         If TipCatisir(kTip, p.korumaTip(j)) Then
             sabitUyusmaz = sabitUyusmaz & p.hedefAdlari(j) & " = '" & GuvenliMetin(p.sabitDeger(j)) & "' (" & kTip & _
                            ", ana dosyada " & p.korumaTip(j) & "); "
         End If
     Next j
+    If k21BlokSay > 0 Then
+        K30Kaydet p, 21, p.aktifFaz, "BLOCK", k21BlokSay, "Tehlikeli formul reddedildi (K21)"
+    ElseIf k21TetikSay > 0 Then
+        K30Kaydet p, 21, p.aktifFaz, "WARN", k21TetikSay, k21TetikSay & " tetikleyici metin (=/+/-/ @) kesme isaretiyle korunacak"
+    Else
+        K30Kaydet p, 21, p.aktifFaz, "PASS", 0, "Tehlikeli formul veya tetikleyici metin yok"
+    End If
 
     If sabitUyusmaz <> "" Then
         KEkle p, 5, False, "SABIT DEGER TIPI UYUSMAZ: " & sabitUyusmaz
@@ -1478,6 +1697,7 @@ Private Sub EkDikkat(ByRef p As AktarimPlani)
             End If
             p.dikkatSay = p.dikkatSay + 1
             KSeviye p, 2, KD_DIKKAT
+            K30Kaydet p, 2, p.aktifFaz, "WARN", 1, k2Satir
         End If
     End If
 
@@ -1497,6 +1717,11 @@ Private Sub EkDikkat(ByRef p As AktarimPlani)
         K12Kontrol p
     End If
     K10Kontrol p
+    K18Kontrol p
+    K19Kontrol p
+    K30Kaydet p, 20, p.aktifFaz, "NOT_APPLICABLE", 0, "Excel surumunde harici referans kod tablosu tanimli degil"
+    K23Kontrol p
+    K25Kontrol p
     K14Kontrol p
     TamlikHesapla p, zorunluBos, zorunluHucre
     KaliteHesapla p
@@ -1508,7 +1733,167 @@ Private Sub EkDikkat(ByRef p As AktarimPlani)
     KTamam p, 6
     KTamam p, 7
     KTamam p, 8
+    K30KarneAktar p
 
+End Sub
+
+
+Private Sub K18Kontrol(ByRef p As AktarimPlani)
+    Dim j As Long, ccyJ As Long, bulguSay As Long
+    Dim hNorm As String, kNorm As String, kDurum As String, kKanit As String
+
+    For j = 1 To p.gercekAdet
+        hNorm = Normalize(p.hedefAdlari(j))
+        kNorm = Normalize(p.kaynakAdlari(j))
+        If hNorm = "pb" Or hNorm = "parabirimi" Or hNorm = "doviz" Or hNorm = "currency" Or hNorm = "ccy" Or _
+           kNorm = "pb" Or kNorm = "parabirimi" Or kNorm = "doviz" Or kNorm = "currency" Or kNorm = "ccy" Then
+            ccyJ = j
+            Exit For
+        End If
+    Next j
+    If ccyJ = 0 Then
+        K30Kaydet p, 18, p.aktifFaz, "NOT_APPLICABLE", 0, "Para birimi sutunu eslesmemis"
+        Exit Sub
+    End If
+
+    If Not K18ParaBirimiUygunMu(p.kv(ccyJ), p.uygun, p.n, kDurum, bulguSay, kKanit) Then
+        KEkle p, 5, True, "PARA BIRIMI POLITIKASI ENGELLENDI (K18): " & kKanit
+        K30Kaydet p, 18, p.aktifFaz, "BLOCK", bulguSay, kKanit
+    Else
+        K30Kaydet p, 18, p.aktifFaz, kDurum, 0, kKanit
+    End If
+End Sub
+
+
+Private Sub K19Kontrol(ByRef p As AktarimPlani)
+    Dim m As Long, i As Long, r As Long, hataSay As Long, doluSay As Long
+    Dim kol As Variant, x As Variant, d As Double, decVal As Variant
+    Dim u() As Long, orn As String
+
+    If p.mutAdet = 0 Then
+        K30Kaydet p, 19, p.aktifFaz, "NOT_APPLICABLE", 0, "Tutar / mutabakat sutunu secilmemis"
+        Exit Sub
+    End If
+
+    u = p.uygun
+    For m = 1 To p.mutAdet
+        kol = p.kv(p.mutJ(m))
+        For i = 1 To p.n
+            r = u(i)
+            x = kol(r, 1)
+            If IsError(x) Or VarType(x) = vbBoolean Or VarType(x) = vbDate Then
+                hataSay = hataSay + 1
+                If hataSay <= 3 Then orn = orn & p.hedefAdlari(p.mutJ(m)) & " satir " & (r + 1) & "; "
+            ElseIf Not IsEmpty(x) Then
+                If Trim$(GuvenliMetin(x)) <> "" Then
+                    If Not SayiDegeri(x, d) Then
+                        hataSay = hataSay + 1
+                        If hataSay <= 3 Then orn = orn & p.hedefAdlari(p.mutJ(m)) & " satir " & (r + 1) & "; "
+                    Else
+                        On Error Resume Next
+                        decVal = CDec(d)
+                        If Err.Number <> 0 Then
+                            hataSay = hataSay + 1
+                            If hataSay <= 3 Then orn = orn & p.hedefAdlari(p.mutJ(m)) & " tasim satir " & (r + 1) & "; "
+                            Err.Clear
+                        Else
+                            doluSay = doluSay + 1
+                        End If
+                        On Error GoTo 0
+                    End If
+                End If
+            End If
+        Next i
+    Next m
+
+    If hataSay > 0 Then
+        KEkle p, 7, True, "KESIN DECIMAL AYRISTIRMA HATASI (K19): " & hataSay & " gecersiz/hata/tarih/boolean hucre (" & Trim$(orn) & ")."
+        K30Kaydet p, 19, p.aktifFaz, "BLOCK", hataSay, hataSay & " gecersiz tutar hucresi: " & Trim$(orn)
+    Else
+        K30Kaydet p, 19, p.aktifFaz, "PASS", 0, p.mutAdet & " mutabakat sutununda " & SayiMetni(doluSay) & " Decimal hucre dogrulandi"
+    End If
+End Sub
+
+
+Private Sub K23Kontrol(ByRef p As AktarimPlani)
+    Dim j As Long, i As Long, r As Long, badSay As Long
+    Dim odemeJ As Long, polBasJ As Long, polBitJ As Long
+    Dim hN As String, dA As Double, dB As Double
+    Dim kolA As Variant, kolB As Variant, u() As Long
+
+    For j = 1 To p.gercekAdet
+        hN = Normalize(p.hedefAdlari(j))
+        If hN = "odemetarihi" Or hN = "paymentdate" Then odemeJ = j
+        If hN = "policebas" Or hN = "policystart" Or hN = "tanzimtarihi" Then polBasJ = j
+        If hN = "policebit" Or hN = "policyend" Then polBitJ = j
+    Next j
+
+    If odemeJ = 0 And (polBasJ = 0 Or polBitJ = 0) Then
+        K30Kaydet p, 23, p.aktifFaz, "NOT_APPLICABLE", 0, "Genisletilmis kronoloji sutunlari (odeme/police vade) eslesmemis"
+        Exit Sub
+    End If
+
+    u = p.uygun
+    If odemeJ > 0 And p.ihbarJ > 0 Then
+        kolA = p.kv(p.ihbarJ)
+        kolB = p.kv(odemeJ)
+        For i = 1 To p.n
+            r = u(i)
+            If TarihSayisi(kolA(r, 1), dA) And TarihSayisi(kolB(r, 1), dB) Then
+                If dB < dA Then badSay = badSay + 1
+            End If
+        Next i
+    End If
+    If polBasJ > 0 And polBitJ > 0 Then
+        kolA = p.kv(polBasJ)
+        kolB = p.kv(polBitJ)
+        For i = 1 To p.n
+            r = u(i)
+            If TarihSayisi(kolA(r, 1), dA) And TarihSayisi(kolB(r, 1), dB) Then
+                If dB < dA Then badSay = badSay + 1
+            End If
+        Next i
+    End If
+
+    If badSay > 0 Then
+        KEkle p, 8, False, "GENISLETILMIS KRONOLOJI UYARISI (K23): " & badSay & " satirda tarih sirasi bozuk."
+        K30Kaydet p, 23, p.aktifFaz, "WARN", badSay, badSay & " genisletilmis tarih sirasi ihlali"
+    Else
+        K30Kaydet p, 23, p.aktifFaz, "PASS", 0, "Genisletilmis tarih kronolojisi gecerli"
+    End If
+End Sub
+
+
+Private Sub K25Kontrol(ByRef p As AktarimPlani)
+    Dim dStr As String, kol As Variant, u() As Long
+    Dim i As Long, j As Long, s As Long, disSay As Long
+    Dim dVal As Double, donemLim As Double
+
+    dStr = Trim$(GuvenliMetin(Ayar(p.pnl, p.k, SATIR_DONEM).Value))
+    If dStr = "" Or (p.hasarJ = 0 And p.ihbarJ = 0) Then
+        K30Kaydet p, 25, p.aktifFaz, "NOT_APPLICABLE", 0, "Rapor donemi veya tarih sutunu tanimli degil"
+        Exit Sub
+    End If
+
+    donemLim = CDbl(p.donemSonu)
+    u = p.uygun
+    For s = 1 To 2
+        If s = 1 Then j = p.hasarJ Else j = p.ihbarJ
+        If j > 0 Then
+            kol = p.kv(j)
+            For i = 1 To p.n
+                If TarihSayisi(kol(u(i), 1), dVal) Then
+                    If dVal > donemLim Then disSay = disSay + 1
+                End If
+            Next i
+        End If
+    Next s
+
+    If disSay > 0 Then
+        K30Kaydet p, 25, p.aktifFaz, "WARN", disSay, disSay & " satir gozlem ufku (" & Format$(p.donemSonu, "yyyy-mm-dd") & ") otesinde"
+    Else
+        K30Kaydet p, 25, p.aktifFaz, "PASS", 0, "Tum kayitlar gozlem ufku icinde (" & Format$(p.donemSonu, "yyyy-mm-dd") & ")"
+    End If
 End Sub
 
 
@@ -1968,6 +2353,11 @@ Private Function Yaz(ByRef p As AktarimPlani) As AktarimSonucu
     Dim adetTuttu As Boolean, ekTuttu As Boolean, k13Tuttu As Boolean, hepsiTuttu As Boolean
     Dim yazBasladi As Boolean, logYazildi As Boolean, geriOk As Boolean
     Dim adetMetni As String, ekMetni As String, k13Metni As String, geriSebep As String, hataMsg As String
+    Dim yazImzalar() As String, expHucre() As String, expSatirlar() As String, expRowHucre() As String
+    Dim targetNf As String, expK24Hash As String, readK24Hash As String, k30Imza As String
+    Dim k24Tuttu As Boolean, k30Tuttu As Boolean
+    Dim xOrig As Variant, tmpDbl As Double
+    Dim k29D As String, k29B As Long, k29K As String
 
     Yaz = asHata
     On Error GoTo YazHata
@@ -2030,6 +2420,8 @@ Private Function Yaz(ByRef p As AktarimPlani) As AktarimSonucu
 
     HesapDurdur
     Set formulOnb = New Sozluk
+    ReDim yazImzalar(1 To p.adet)
+    If p.gercekAdet > 0 And n > 0 Then ReDim expHucre(1 To p.gercekAdet, 1 To n)
 
     For j = 1 To p.adet
         DurumCubugu "PANEL " & p.k & ": yaziliyor " & j & "/" & p.adet & "  (" & p.hedefAdlari(j) & ")"
@@ -2043,6 +2435,10 @@ Private Function Yaz(ByRef p As AktarimPlani) As AktarimSonucu
 
         ' Yeni satirlar ustteki satirin sayi bicimini alir
         BicimDevral rng
+        targetNf = ""
+        On Error Resume Next
+        targetNf = CStr(rng.Cells(1, 1).NumberFormat)
+        On Error GoTo YazHata
 
         ReDim cikti(1 To n, 1 To 1)
         korumaTip = p.korumaTip(j)
@@ -2065,26 +2461,34 @@ Private Function Yaz(ByRef p As AktarimPlani) As AktarimSonucu
                     If VarType(x) = vbDate Then x = CDbl(x)
                     cikti(i, 1) = HucreDegeri(x, korumaTip)
                 End If
+                If j <= p.gercekAdet Then expHucre(j, i) = HucreKodlaR2(cikti(i, 1), True)
             Next i
             rng.FormulaR1C1 = cikti
         Else
             For i = 1 To n
                 x = kol(u(i), 1)
+                xOrig = x
                 If VarType(x) = vbString Then
                     If Len(x) > 0 Then
                         kod = AscW(x)
                         If Not ((kod >= 65 And kod <= 90) Or (kod >= 97 And kod <= 122)) Then
-                            If KorumaGerekir(CStr(x), korumaTip) Then x = "'" & x
+                            If KorumaGerekir(CStr(x), korumaTip) Then
+                                x = "'" & x
+                            ElseIf targetNf <> "@" And korumaTip <> "METIN" Then
+                                If SayiDegeri(CStr(xOrig), tmpDbl) Then xOrig = CDec(tmpDbl)
+                            End If
                         End If
                     End If
                 End If
                 cikti(i, 1) = x
+                If j <= p.gercekAdet Then expHucre(j, i) = HucreKodlaR2(xOrig, False)
             Next i
             rng.Value = cikti
         End If
 
         imza = IIf(p.formul(j), "F;", "V;") & "SHA256=" & AralikSha256(p.hedefWs, p.hedefNo(j), p.baslangic(j), p.baslangic(j) + n - 1, p.formul(j))
         If Right$(imza, 1) = "?" Then Err.Raise vbObjectError + 1101, "Yaz", "SHA-256 parmak izi hesaplanamadi; aktarim durduruldu."
+        yazImzalar(j) = imza
         LogYaz p.partiNo, aktarimNo, p.hedefWb.Name, CStr(p.hedefWs.Name), p.hedefNo(j), _
                p.kaynakAdlari(j), p.baslangic(j), p.baslangic(j) + n - 1, n, _
                GuvenliMetin(p.hedefWs.Cells(1, p.hedefNo(j)).Value), imza, yedekRef
@@ -2150,7 +2554,59 @@ Private Function Yaz(ByRef p As AktarimPlani) As AktarimSonucu
 
     ' --- K13: katmanli mutabakat (geri okuma) ---
     k13Tuttu = K13Dogrula(p, k13Metni)
-    p.mMutabakat = IIf(hepsiTuttu And k13Tuttu, 1, 0)
+    If p.grupAdet > 0 Then
+        If k13Tuttu Then
+            K30Kaydet p, 13, "COMMIT", "PASS", 0, k13Metni
+        Else
+            K30Kaydet p, 13, "COMMIT", "BLOCK", 1, k13Metni
+        End If
+    ElseIf p.kDurum(13) = KD_YOK Then
+        K30Kaydet p, 13, "COMMIT", "NOT_APPLICABLE", 0, "Kirilim veya tutar sutunu secilmemis"
+    End If
+
+    ' --- K24: satir duzeyi R2-CELL-v1 SHA-256 dogrulama ---
+    k24Tuttu = True
+    If p.enKucukBas = p.enBuyukBas And p.gercekAdet > 0 And n > 0 Then
+        ReDim expSatirlar(1 To n)
+        ReDim expRowHucre(1 To p.gercekAdet)
+        For i = 1 To n
+            For j = 1 To p.gercekAdet
+                expRowHucre(j) = expHucre(j, i)
+            Next j
+            expSatirlar(i) = Join(expRowHucre, "|")
+        Next i
+        expK24Hash = Sha256Utf8(Join(expSatirlar, vbLf))
+        readK24Hash = HedefKayitIzi(p.hedefWs, p.hedefNo, p.gercekAdet, p.enKucukBas, p.enBuyukBas + n - 1, p.formul)
+        If readK24Hash = "" Or readK24Hash = "?" Or readK24Hash <> expK24Hash Then
+            k24Tuttu = False
+            K30Kaydet p, 24, "COMMIT", "BLOCK", 1, "K24 satir SHA-256 eslesmedi (exp=" & Left$(expK24Hash, 12) & _
+                      ", got=" & Left$(readK24Hash, 12) & ")"
+        Else
+            K30Kaydet p, 24, "COMMIT", "PASS", 0, "R2-CELL-v1 SHA256=" & Left$(readK24Hash, 16)
+        End If
+    Else
+        K30Kaydet p, 24, "COMMIT", "NOT_APPLICABLE", 0, "Esit satir blok araligi yok"
+    End If
+
+    ' --- K30: yazim sonrasi aralik geri okuma & kayit durumu ---
+    k30Tuttu = True
+    For j = 1 To p.adet
+        k30Imza = IIf(p.formul(j), "F;", "V;") & "SHA256=" & AralikSha256(p.hedefWs, p.hedefNo(j), p.baslangic(j), p.baslangic(j) + n - 1, p.formul(j))
+        If Right$(k30Imza, 1) = "?" Or k30Imza <> yazImzalar(j) Then
+            k30Tuttu = False
+            K30Kaydet p, 30, "COMMIT", "BLOCK", 1, "Geri okuma imzasi uyusmadi (" & p.hedefAdlari(j) & ")"
+            Exit For
+        End If
+    Next j
+    If k30Tuttu Then
+        If p.hedefWb.Saved Then
+            K30Kaydet p, 30, "COMMIT", "PASS", 0, "Geri okuma dogrulandi; hedef diske kaydedildi"
+        Else
+            K30Kaydet p, 30, "COMMIT", "WARN", 1, "Hafizada geri okuma dogrulandi; hedef dosya henuz diske kaydedilmedi"
+        End If
+    End If
+
+    p.mMutabakat = IIf(hepsiTuttu And k13Tuttu And k24Tuttu And k30Tuttu, 1, 0)
     KaliteHesapla p
 
     If tutarVar Then
@@ -2173,12 +2629,12 @@ Private Function Yaz(ByRef p As AktarimPlani) As AktarimSonucu
     RaporEkAlanlar raporSatiri, p.soyYol, p.soyBoyut, p.soyZaman, p.kaynakIzi, p.icerikIzi, SureMs(p.basZaman), _
                    adetMetni, p.kalite, p.metrik & IIf(p.kilitNotu <> "", ";kilit=" & p.kilitNotu, "")
 
-    ' --- K7 / K13 fail-closed mutabakat ve otomatik geri alma ---
-    If (p.mutAdet > 0 And Not hepsiTuttu) Or Not adetTuttu Or Not k13Tuttu Then
+    ' --- K7 / K13 / K24 / K30 fail-closed mutabakat ve otomatik geri alma ---
+    If (p.mutAdet > 0 And Not hepsiTuttu) Or Not adetTuttu Or Not k13Tuttu Or Not k24Tuttu Or Not k30Tuttu Then
         If p.mutAdet > 0 And Not hepsiTuttu Then KSeviye p, 7, KD_ENGEL
         If Not adetTuttu Then KSeviye p, 7, KD_ENGEL
         If Not k13Tuttu Then KSeviye p, 13, KD_ENGEL
-        OlayYaz "UYARI", p.k, p.partiNo, aktarimNo, "Mutabakat/K13 uyumsuzlugu; otomatik geri alma baslatildi: " & mutabakatMetni & " | " & k13Metni, _
+        OlayYaz "UYARI", p.k, p.partiNo, aktarimNo, "Mutabakat/butunluk uyumsuzlugu; otomatik geri alma baslatildi: " & mutabakatMetni & " | " & k13Metni, _
                 "Geri alma tetiklendi", p.kaynakWb.Name, CStr(p.kaynakWs.Name), p.hedefWb.Name, CStr(p.hedefWs.Name), "K7 " & KD_ENGEL
         GunlukKaydet p.txId, p.hedefWb.FullName, "ROLLBACK_IN_PROGRESS", "reconcile_mismatch;aktarim=" & aktarimNo
         geriOk = GeriAlAktarimSessiz(aktarimNo, geriSebep)
@@ -2196,6 +2652,11 @@ Private Function Yaz(ByRef p As AktarimPlani) As AktarimSonucu
             Bildir BS_ENGEL, "Kurtarma", "MUTABAKAT TUTMADI VE OTOMATIK GERI ALMA TAMAMLANAMADI (PANEL " & p.k & ")" & vbNewLine & vbNewLine & _
                    geriSebep & vbNewLine & "Ana dosyayi ve Rapor/Gecmis kayitlarini kontrol edin."
         End If
+        K30KarneAktar p
+        K29DenetimZinciriDogrula k29D, k29B, k29K
+        K30Kaydet p, 29, "AUDIT", k29D, k29B, k29K
+        KontrolSonuclariniIsle p
+        KontrolKataloguYaz
         Exit Function
     End If
 
@@ -2212,6 +2673,7 @@ Private Function Yaz(ByRef p As AktarimPlani) As AktarimSonucu
     ' --- Durum bellegi: K12 sema, K14 izi tuketildi ---
     If Not p.sadeceIsaretli Then BellekYaz "SEMA|" & p.k, SemaMetni(p.kaynakWs)
     BellekYaz "OKIZ|" & p.k, ""
+    BellekYaz "K29_ENGEL", ""
 
     If kaydirilamayan > 0 Then
         OlayYaz "UYARI", p.k, p.partiNo, aktarimNo, kaydirilamayan & " formul deseni satir kaydirmasi yapilamadan " & _
@@ -2220,6 +2682,11 @@ Private Function Yaz(ByRef p As AktarimPlani) As AktarimSonucu
     End If
 
     GunlukKaydet p.txId, p.hedefWb.FullName, "COMMITTED_VERIFIED", "aktarimNo=" & aktarimNo
+    K30KarneAktar p
+    K29DenetimZinciriDogrula k29D, k29B, k29K
+    K30Kaydet p, 29, "AUDIT", k29D, k29B, k29K
+    KontrolSonuclariniIsle p
+    KontrolKataloguYaz
     Yaz = asTamam
 
     If p.toplam = 1 Then
@@ -2268,6 +2735,11 @@ YazHata:
         Yaz = asHata
     End If
     OlayYaz "HATA", p.k, p.partiNo, aktarimNo, "Yaz hatasi: " & hataMsg, "Durum gunluge islendi"
+    K30Kaydet p, 30, "COMMIT", "ERROR", 1, "Yazma hatasi: " & hataMsg
+    K29DenetimZinciriDogrula k29D, k29B, k29K
+    K30Kaydet p, 29, "AUDIT", k29D, k29B, k29K
+    KontrolSonuclariniIsle p
+    KontrolKataloguYaz
     On Error GoTo 0
     Bildir BS_ENGEL, "Hata", "YAZMA SIRASINDA HATA - PANEL " & p.k & vbNewLine & vbNewLine & _
            "Hata : " & hataMsg & vbNewLine & vbNewLine & _

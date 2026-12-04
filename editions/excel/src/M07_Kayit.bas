@@ -178,6 +178,7 @@ Public Sub GeriAl()
 
     If imzaFarki <> "" Then
         sorun = sorun & "- Ana dosya aktarimdan sonra degismis (parmak izi TUTMUYOR, K29):" & vbNewLine & imzaFarki
+        BellekYaz "K29_ENGEL", "Ana dosya aktarimdan sonra degismis (K29): " & TekSatir(imzaFarki)
     End If
 
     If sorun <> "" Then
@@ -186,6 +187,7 @@ Public Sub GeriAl()
                "Ana dosyada satir/sutun eklenmis/silinmis veya dosya degistirilmis olabilir." & vbNewLine & _
                "Devam edilseydi YANLIS hucreler temizlenebilirdi.", vbCritical, "Geri Al"
         OlayYaz "ENGEL", 0, sonParti, 0, "Geri alma durduruldu: " & TekSatir(sorun), "Hicbir sey silinmedi"
+        KontrolKataloguYaz
         Exit Sub
     End If
 
@@ -264,6 +266,7 @@ Public Sub GeriAl()
     For k = 1 To MAX_BLOK
         OnayManifestosuSil k
     Next k
+    BellekYaz "K29_ENGEL", ""
 
     OlayYaz "GERI ALMA", 0, sonParti, IIf(partiModu, 0, sonAktarim), _
             temizlenen & " sutun geri alindi (" & geriYuklenen & " tanesi yedekten), ana dosya satir " & _

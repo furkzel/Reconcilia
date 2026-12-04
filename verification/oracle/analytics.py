@@ -15,13 +15,44 @@ def _nearest_rank(sorted_vals: list[Decimal], p: float) -> Decimal:
     return sorted_vals[idx]
 
 
-def _is_identifier_header(header: str) -> bool:
+_MEASURE_HEADER_TOKENS = {
+    "TUTAR", "TUTARI", "PRIM", "PRIMI", "ODEME", "ODEMESI", "MUALLAK", "RESERVE",
+    "AMOUNT", "AMT", "PAID", "SUM", "TOPLAM", "TOPLAMI", "NET", "BRUT", "GROSS",
+    "KOMISYON", "KOMISYONU", "COMMISSION", "ADET", "ADEDI", "COUNT", "CNT",
+    "ORAN", "ORANI", "RATE", "PCT", "PERCENT", "LIMIT", "LIMITI", "DEDUCTIBLE",
+    "MUAF", "VERGI", "VERGISI", "TAX", "FEE", "COST", "BEDEL", "BEDELI", "PREMIUM",
+    "LOSS", "INCURRED", "IBNR", "VALUE", "DEGER", "DEGERI", "BAKIYE", "BAKIYESI",
+    "BALANCE", "FIYAT", "PRICE", "SHARE", "PAY", "PAYI",
+}
+
+_EXACT_ID_HEADERS = {
+    "POL", "POLNO", "POLICE_NO", "POLICY_NO", "POLICY_ID", "TCKN", "TC_KIMLIK",
+    "TC_KIMLIK_NO", "VKN", "VERGI_NO", "KIMLIK_NO", "DOSYA_NO", "HASAR_NO",
+    "CLAIM_NO", "CLAIM_ID", "HESAP_NO", "ACCOUNT_NO", "IBAN", "PLAKA",
+    "CUSTOMER_ID", "MUSTERI_NO", "MUSTERI_ID", "KAYIT_ID", "RECORD_ID",
+    "SIRA_NO", "REF_NO", "REFERANS_NO", "KOD", "URUN_KOD", "BRANS_KOD",
+    "ACENTE_KOD", "ID",
+}
+
+
+def _header_tokens(header: str) -> list[str]:
     hn = bh(header).upper()
-    tokens = ("POL", "TCKN", "VKN", "KIMLIK", "DOSYA_NO", "HESAP_NO", "PLAKA", "KOD")
-    if any(t in hn for t in tokens):
+    for ch in ("-", " ", "/", ".", "(", ")"):
+        hn = hn.replace(ch, "_")
+    return [p for p in hn.split("_") if p]
+
+
+def _is_identifier_header(header: str) -> bool:
+    parts = _header_tokens(header)
+    if not parts:
+        return False
+    if any(p in _MEASURE_HEADER_TOKENS for p in parts):
+        return False
+    joined = "_".join(parts)
+    compact = "".join(parts)
+    if joined in _EXACT_ID_HEADERS or compact in _EXACT_ID_HEADERS:
         return True
-    parts = [p for p in hn.replace("-", "_").split("_") if p]
-    return "ID" in parts or "NO" in parts
+    return parts[-1] in ("ID", "KOD", "KODU", "NO")
 
 
 def _looks_like_text_code(val: Any) -> bool:
@@ -35,16 +66,30 @@ def _looks_like_text_code(val: Any) -> bool:
     return False
 
 
-def a1_profile(headers: list[str], rows: list[list[Any]], completeness_target: Decimal = Decimal("99.5")) -> dict[str, Any]:
-    """A1 Data Profile: exact Decimal sums without double-counting, nearest-rank percentiles, TEXT_CODE guard for IDs."""
+def a1_profile(
+    headers: list[str],
+    rows: list[list[Any]],
+    completeness_target: Decimal = Decimal("99.5"),
+    column_schemas: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """A1 Data Profile: exact Decimal sums without double-counting, nearest-rank percentiles, schema-first TEXT_CODE guard."""
     m = len(rows)
+    schema_by_bh = {bh(str(k)): v for k, v in (column_schemas or {}).items()}
     out_rows = []
     for c_idx, h in enumerate(headers):
         non_empty = 0
         distinct: set[str] = set()
         nums: list[Decimal] = []
         dates: list[dt.date] = []
-        code_hint = _is_identifier_header(str(h))
+        val_text_code = False
+        has_frac_or_neg = False
+        schema = schema_by_bh.get(bh(str(h)), {})
+        role = str(schema.get("role", "")).lower()
+        dtype = str(schema.get("data_type", "")).upper()
+        p_tc = schema.get("preserve_text_code")
+        explicit_force_numeric = (p_tc is False) or (role in ("amount", "measure")) or (dtype in ("DECIMAL", "INTEGER", "NUMERIC"))
+        explicit_force_text_code = (p_tc is True) or (dtype == "TEXT_CODE") or (role == "identifier")
+
         for r in rows:
             v = r[c_idx] if c_idx < len(r) else None
             if v is None or (isinstance(v, str) and v.strip() == ""):
@@ -52,7 +97,7 @@ def a1_profile(headers: list[str], rows: list[list[Any]], completeness_target: D
             non_empty += 1
             distinct.add(str(v).strip())
             if _looks_like_text_code(v):
-                code_hint = True
+                val_text_code = True
             ok_d, d = parse_date_strict(v) if not isinstance(v, (int, float, Decimal)) else (False, None)
             if ok_d and d is not None:
                 dates.append(d)
@@ -60,6 +105,17 @@ def a1_profile(headers: list[str], rows: list[list[Any]], completeness_target: D
                 ok_n, dec = parse_decimal_strict(v)
                 if ok_n and dec is not None:
                     nums.append(dec)
+                    if dec < 0 or dec != dec.to_integral_value():
+                        has_frac_or_neg = True
+
+        header_id_hint = _is_identifier_header(str(h)) and not has_frac_or_neg
+        if explicit_force_numeric:
+            is_text_code = False
+        elif explicit_force_text_code:
+            is_text_code = True
+        else:
+            is_text_code = val_text_code or header_id_hint
+
         fill_pct = (Decimal(non_empty) / Decimal(m) * Decimal("100")).quantize(Decimal("0.1")) if m else Decimal("0.0")
         if non_empty == 0:
             col_type = "EMPTY"
@@ -68,7 +124,7 @@ def a1_profile(headers: list[str], rows: list[list[Any]], completeness_target: D
             col_type = "DATE"
             ds = sorted(dates)
             summary = [h, col_type, str(fill_pct), len(distinct), ds[0].isoformat(), ds[math.ceil(0.5 * len(ds)) - 1].isoformat(), ds[math.ceil(0.95 * len(ds)) - 1].isoformat(), ds[-1].isoformat(), None]
-        elif code_hint:
+        elif is_text_code:
             col_type = "TEXT_CODE"
             summary = [h, col_type, str(fill_pct), len(distinct), None, None, None, None, None]
         elif len(nums) >= 0.6 * non_empty:

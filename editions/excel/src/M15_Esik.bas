@@ -154,6 +154,38 @@ Cikis:
 End Function
 
 
+Public Function EsikHamKontrol(ByVal ek As EsikKod, ByRef degerD As Double, ByRef bosMu As Boolean, ByRef sayisalMi As Boolean) As Boolean
+    Dim ws As Worksheet
+    Dim x As Variant
+
+    bosMu = True
+    sayisalMi = True
+    degerD = EsikVarsayilan(ek)
+    EsikHamKontrol = True
+    Set ws = AyarlarSayfasi()
+    If ws Is Nothing Then Exit Function
+    On Error GoTo Cikis
+    If GuvenliMetin(ws.Cells(AYR_ILK + ek - 1, AYR_KOD).Value) <> EsikKodu(ek) Then Exit Function
+    x = ws.Cells(AYR_ILK + ek - 1, AYR_DEGER).Value
+    If IsError(x) Then
+        bosMu = False
+        sayisalMi = False
+        EsikHamKontrol = False
+        Exit Function
+    End If
+    If IsEmpty(x) Or Trim$(GuvenliMetin(x)) = "" Then Exit Function
+    bosMu = False
+    If Not SayiDegeri(x, degerD) Then
+        sayisalMi = False
+        EsikHamKontrol = False
+        Exit Function
+    End If
+    Exit Function
+Cikis:
+    EsikHamKontrol = False
+End Function
+
+
 Public Sub AyarlarSayfasiHazirla()
 
     Dim ws As Worksheet

@@ -147,9 +147,15 @@ def generate_excel_workbook(
     )
 
 
-_ROW_NUM_RE = re.compile(rb'<row\b[^>]*?\br="(\d+)"')
+_ROW_TAG_RE = re.compile(rb'<row\b([^>]*)>')
+_ROW_R_ATTR_RE = re.compile(rb'\br="(\d+)"')
 _DIM_RE = re.compile(rb'<dimension\s+ref="([^"]+)"\s*/?>')
-_R2_STYLE_RE = re.compile(rb'<c\b[^>]*?\br="([A-Z]+)2"[^>]*?\bs="(\d+)"')
+_CELL_TAG_RE = re.compile(rb'<c\b([^>]*)>')
+_CELL_R2_ATTR_RE = re.compile(rb'\br="([A-Z]+)2"')
+_CELL_S_ATTR_RE = re.compile(rb'\bs="(\d+)"')
+_SELF_CLOSE_SHEETDATA_RE = re.compile(rb'<sheetData\s*/>')
+_CALC_CHAIN_OVERRIDE_RE = re.compile(rb'<Override\b[^>]*PartName="/xl/calcChain\.xml"[^>]*/>', re.IGNORECASE)
+_CALC_CHAIN_REL_RE = re.compile(rb'<Relationship\b[^>]*Target="(?:/xl/)?calcChain\.xml"[^>]*/>', re.IGNORECASE)
 
 
 def _excel_serial(val: dt.date | dt.datetime) -> float | int:
@@ -252,8 +258,10 @@ def _streaming_ooxml_append(
     chunk_size = 4 * 1024 * 1024
     with zipfile.ZipFile(target, "r") as zf_in:
         sheet_xml_path = _resolve_sheet_xml_path(zf_in, sheet_name)
+        has_calc_chain = any(info.filename.lower() == "xl/calcchain.xml" for info in zf_in.infolist())
 
         max_row = 0
+        seq_row = 0
         col_styles: dict[str, str] = {}
         old_dim: str | None = None
         tail = b""
@@ -264,18 +272,32 @@ def _streaming_ooxml_append(
                 if not chunk:
                     break
                 buf = tail + chunk
+                start_scan = 0 if first_scan else len(tail)
                 if first_scan:
                     dm = _DIM_RE.search(buf)
                     if dm:
                         old_dim = dm.group(1).decode("ascii", errors="ignore")
-                    for sm in _R2_STYLE_RE.finditer(buf[:65536]):
-                        col_styles[sm.group(1).decode("ascii")] = sm.group(2).decode("ascii")
+                    for cm in _CELL_TAG_RE.finditer(buf[:65536]):
+                        attrs = cm.group(1)
+                        rm_c = _CELL_R2_ATTR_RE.search(attrs)
+                        if rm_c:
+                            sm_c = _CELL_S_ATTR_RE.search(attrs)
+                            if sm_c:
+                                col_styles[rm_c.group(1).decode("ascii")] = sm_c.group(1).decode("ascii")
                     first_scan = False
-                for rm in _ROW_NUM_RE.finditer(buf):
-                    r_val = int(rm.group(1))
+                for rm in _ROW_TAG_RE.finditer(buf):
+                    if rm.start() < start_scan and not (rm.start() < start_scan < rm.end()):
+                        continue
+                    r_attr = _ROW_R_ATTR_RE.search(rm.group(1))
+                    if r_attr:
+                        r_val = int(r_attr.group(1))
+                        seq_row = r_val
+                    else:
+                        seq_row += 1
+                        r_val = seq_row
                     if r_val > max_row:
                         max_row = r_val
-                tail = buf[-64:] if len(buf) > 64 else buf
+                tail = buf[-128:] if len(buf) > 128 else buf
 
         start_row = max(max_row, 1) + 1
         end_row = start_row + len(rows) - 1
@@ -308,14 +330,25 @@ def _streaming_ooxml_append(
         try:
             with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf_out:
                 for info in zf_in.infolist():
-                    if info.filename != sheet_xml_path:
-                        out_info = zipfile.ZipInfo(info.filename, date_time=info.date_time)
+                    low_name = info.filename.lower()
+                    if has_calc_chain and low_name == "xl/calcchain.xml":
+                        # Strip stale calcChain so Excel rebuilds formulas cleanly upon open
+                        continue
+                    out_info = zipfile.ZipInfo(info.filename, date_time=info.date_time)
+                    out_info.compress_type = info.compress_type or zipfile.ZIP_DEFLATED
+                    if has_calc_chain and info.filename == "[Content_Types].xml":
+                        raw_ct = zf_in.read(info)
+                        patched_ct = _CALC_CHAIN_OVERRIDE_RE.sub(b"", raw_ct)
+                        zf_out.writestr(out_info, patched_ct)
+                    elif has_calc_chain and low_name == "xl/_rels/workbook.xml.rels":
+                        raw_rels = zf_in.read(info)
+                        patched_rels = _CALC_CHAIN_REL_RE.sub(b"", raw_rels)
+                        zf_out.writestr(out_info, patched_rels)
+                    elif info.filename != sheet_xml_path:
                         out_info.compress_type = info.compress_type
                         with zf_in.open(info, "r") as src_f, zf_out.open(out_info, "w") as dst_f:
                             shutil.copyfileobj(src_f, dst_f, length=1024 * 1024)
                     else:
-                        out_info = zipfile.ZipInfo(info.filename, date_time=info.date_time)
-                        out_info.compress_type = info.compress_type or zipfile.ZIP_DEFLATED
                         with zf_in.open(info, "r") as src_f, zf_out.open(out_info, "w") as dst_f:
                             pending = b""
                             dim_done = new_dim_bytes is None
@@ -339,19 +372,19 @@ def _streaming_ooxml_append(
                                         pending = b""
                                         inserted = True
                                         continue
-                                    self_close = pending.find(b"<sheetData/>")
-                                    if self_close != -1:
-                                        dst_f.write(pending[:self_close])
+                                    sc_match = _SELF_CLOSE_SHEETDATA_RE.search(pending)
+                                    if sc_match:
+                                        dst_f.write(pending[:sc_match.start()])
                                         dst_f.write(b"<sheetData>")
                                         dst_f.write(append_bytes)
                                         dst_f.write(b"</sheetData>")
-                                        dst_f.write(pending[self_close + 12:])
+                                        dst_f.write(pending[sc_match.end():])
                                         pending = b""
                                         inserted = True
                                         continue
-                                if len(pending) > 32:
-                                    dst_f.write(pending[:-32])
-                                    pending = pending[-32:]
+                                if len(pending) > 64:
+                                    dst_f.write(pending[:-64])
+                                    pending = pending[-64:]
                             if not inserted:
                                 idx = pending.find(b"</sheetData>")
                                 if idx != -1:
@@ -360,7 +393,16 @@ def _streaming_ooxml_append(
                                     dst_f.write(pending[idx:])
                                     inserted = True
                                 else:
-                                    raise PreserveUpdateError(f"Malformed worksheet XML in {sheet_xml_path}: missing </sheetData>.")
+                                    sc_match = _SELF_CLOSE_SHEETDATA_RE.search(pending)
+                                    if sc_match:
+                                        dst_f.write(pending[:sc_match.start()])
+                                        dst_f.write(b"<sheetData>")
+                                        dst_f.write(append_bytes)
+                                        dst_f.write(b"</sheetData>")
+                                        dst_f.write(pending[sc_match.end():])
+                                        inserted = True
+                                    else:
+                                        raise PreserveUpdateError(f"Malformed worksheet XML in {sheet_xml_path}: missing </sheetData>.")
                             elif pending:
                                 dst_f.write(pending)
         except Exception:

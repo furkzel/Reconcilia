@@ -161,6 +161,7 @@ Public Sub KarneYaz(ByVal pnl As Worksheet, ByVal k As Long, durum() As String, 
     Dim lst As Worksheet
     Dim n As Long
 
+    EkranKilitle
     SayfaAc pnl
     Set lst = ListeSayfasi(k)
     For n = 1 To K_SAYI
@@ -171,6 +172,7 @@ Public Sub KarneYaz(ByVal pnl As Worksheet, ByVal k As Long, durum() As String, 
     KarneHucreleri pnl, k, durum, notMetni, kalite
     HazirlikGuncelle pnl
     SayfaKilitle pnl
+    EkranAc
 
 End Sub
 
@@ -834,11 +836,15 @@ End Sub
 
 Public Sub KontrolKataloguYaz(Optional ByVal kEngel As Sozluk = Nothing, Optional ByVal kDikkat As Sozluk = Nothing, _
                               Optional ByVal kSon As Sozluk = Nothing, Optional ByVal hasRuns As Boolean = False)
-    Dim ws As Worksheet, r As Long, n As Long, lst As Worksheet, eskiAktif As Object
-    Dim kodlar As Variant, adlar As Variant, fazlar As Variant, onemler As Variant
+    Dim ws As Worksheet, r As Long, n As Long, eskiAktif As Object
+    Dim kodlar As Variant, adlar As Variant, fazlar As Variant, onemler As Variant, aciklamalar As Variant
     Dim stDurum As String, sembol As String, fg As Long, bg As Long, bulguSay As Long
-    Dim pnl As Worksheet, aktifK As Long, karneVal As String, kanitMetni As String
-    Dim k15_30_not As String, seb As String
+    Dim aktifK As Long, kanitMetni As String, aciklamaMetni As String, stFaz As String
+    Dim runHam As String, runParca() As String, runId As String, runFaz As String, runTxId As String, runZaman As String
+    Dim staleHam As String, staleParca() As String, staleSebep As String, staleZaman As String
+    Dim recOk As Boolean, recDurum As String, recFaz As String, recBulgu As Long
+    Dim recKanit As String, recTxId As String, recRunId As String, recZaman As String
+    Dim k29Durum As String, k29Bulgu As Long, k29Kanit As String, k29Engel As String
 
     On Error Resume Next
     Set eskiAktif = ActiveSheet
@@ -854,9 +860,39 @@ Public Sub KontrolKataloguYaz(Optional ByVal kEngel As Sozluk = Nothing, Optiona
     ws.Cells(2, 2).Font.Size = YZ_BASLIK
     ws.Cells(2, 2).Font.Bold = True
     ws.Cells(2, 2).Font.Color = Palet(prMarka)
-    ws.Cells(3, 2).Value = "Tum K01-K30 kurallari (calistirilmayan veya Excel'de uygulanmayanlar acikca ayirt edilir)."
+    ws.Cells(3, 2).Value = "Her kontrol yalnizca gercek yurutme kanitina dayanir; calismayan veya gecersizlenen kontroller NOT_RUN gosterilir."
     ws.Cells(3, 2).Font.Size = YZ_DIPNOT
     ws.Cells(3, 2).Font.Color = Palet(prIkincilMetin)
+
+    aktifK = AktifBlok()
+    If aktifK < 1 Or aktifK > MAX_BLOK Then aktifK = 1
+
+    runHam = BellekOku("KRUN|" & aktifK)
+    If runHam <> "" Then
+        runParca = Split(runHam, vbTab)
+        runId = Trim$(runParca(0))
+        If UBound(runParca) >= 1 Then runFaz = runParca(1)
+        If UBound(runParca) >= 2 Then runTxId = runParca(2)
+        If UBound(runParca) >= 3 Then runZaman = runParca(3)
+    End If
+
+    staleHam = BellekOku("KSTALE|" & aktifK)
+    If staleHam <> "" Then
+        staleParca = Split(staleHam, vbTab)
+        staleSebep = staleParca(0)
+        If UBound(staleParca) >= 1 Then staleZaman = staleParca(1)
+        ws.Cells(4, 2).Value = "PANEL " & aktifK & "  |  DURUM: BAYAT (yeniden On Kontrol gerekir: " & staleSebep & IIf(staleZaman <> "", " - " & staleZaman, "") & ")"
+        ws.Cells(4, 2).Font.Color = Palet(prDikkat)
+    ElseIf runId <> "" Then
+        ws.Cells(4, 2).Value = "PANEL " & aktifK & "  |  FAZ: " & runFaz & "  |  RUN: " & Left$(runId, 8) & _
+                               IIf(runTxId <> "", "  |  TX: " & Left$(runTxId, 8), "") & "  |  ZAMAN: " & runZaman
+        ws.Cells(4, 2).Font.Color = Palet(prMarka)
+    Else
+        ws.Cells(4, 2).Value = "PANEL " & aktifK & "  |  Henuz On Kontrol veya AKTAR calistirilmadi"
+        ws.Cells(4, 2).Font.Color = Palet(prIkincilMetin)
+    End If
+    ws.Cells(4, 2).Font.Size = YZ_DIPNOT
+    ws.Cells(4, 2).Font.Bold = True
 
     r = 5
     ws.Cells(r, 2).Value = "KOD"
@@ -876,77 +912,98 @@ Public Sub KontrolKataloguYaz(Optional ByVal kEngel As Sozluk = Nothing, Optiona
                    "PREFLIGHT", "PREFLIGHT", "PREFLIGHT", "PREFLIGHT", "PREFLIGHT", _
                    "PREFLIGHT", "PREFLIGHT", "COMMIT", "PREFLIGHT", "PREFLIGHT", _
                    "PREFLIGHT", "PREFLIGHT", "PREFLIGHT", "PREFLIGHT", "PREFLIGHT", _
-                   "PREFLIGHT", "PREFLIGHT", "COMMIT", "COMMIT", "PREFLIGHT", _
+                   "PREFLIGHT", "PREFLIGHT", "PREFLIGHT", "COMMIT", "PREFLIGHT", _
                    "PREFLIGHT", "PREFLIGHT", "PREFLIGHT", "AUDIT", "COMMIT")
     onemler = Array("BLOCK", "WARN", "WARN", "BLOCK", "WARN", _
                     "WARN", "BLOCK", "WARN", "BLOCK", "WARN", _
                     "WARN", "WARN", "BLOCK", "BLOCK", "BLOCK", _
                     "BLOCK", "BLOCK", "BLOCK", "BLOCK", "WARN", _
-                    "BLOCK", "BLOCK", "BLOCK", "BLOCK", "WARN", _
+                    "BLOCK", "BLOCK", "WARN", "BLOCK", "WARN", _
                     "BLOCK", "BLOCK", "BLOCK", "BLOCK", "BLOCK")
     adlar = Array("Dosya, Baslik & Hedef", "Mukerrer Aktarim", "Son Satir & Kuyruk", "Zorunlu (Yesil) Sutun", "Veri Tipi & Sabit Deger", _
                   "Bicim & Kod Korumasi", "Tutar & 4'lu Mutabakat", "Hasar / Ihbar Tarihi", "Anahtar Tekilligi", "Donem Tutarliligi", _
                   "Makulluk & Aykiri Deger", "Sema & Kod Kaymasi", "Katmanli Mutabakat", "Kaynak Butunlugu & Soy", "Satir Hizalama (Lockstep)", _
                   "Islem Hazirligi & Kilit", "OOXML Paket Guvenligi", "Para Birimi & FX Politikasi", "Kesin Decimal Siniri", "Referans Kontrol Butunlugu", _
-                  "Formul Enjeksiyonu & Harici Bag", "Donem Anlik Goruntu Korumasi", "Yedek Atomikligi & Kurtarma", "Hedef & Ozet Butunlugu", "Gozlem Ufku Kapsami", _
+                  "Formul Enjeksiyonu & Harici Bag", "Donem Anlik Goruntu Korumasi", "Genisletilmis Aktueryal Kronoloji", "Hedef & Ozet Butunlugu", "Gozlem Ufku Kapsami", _
                   "Ozel Kilit & Depolama Sinifi", "Kapasite & Satir Limiti", "Politika & Manifesto Butunlugu", "Denetim Zinciri & Yedek Tutari", "Yazim Sonrasi Disk Dogrulama")
+    aciklamalar = Array( _
+        "Panel kaynak/hedef kitap, sayfa, baslik ve eslesme hazirligi", "Ayni kaynagin veya ayni icerik izinin mukerrer aktarim taramasi", _
+        "Kaynak son satir, bos ayirici ve alt toplam kuyruk denetimi", "Zorunlu (yesil/meta) hedef sutunlar ve bos hucre tamligi", _
+        "Kaynak/hedef veri tipi uyumu ve sabit deger tutarliligi", "Bastaki sifir, 16+ hane kod ve gorunum tasmasi korumasi", _
+        "Sayisal tutar sutunlari tamligi ve yazim sonrasi Decimal mutabakat", "Hasar ve ihbar tarih kronolojisi (ihbar >= hasar)", _
+        "Anahtar sutun tekilligi ve tam satir kopya tespiti", "Raporlama donemi ve tarih alt/ust ufuk sinirlari", _
+        "Z-skor, buyuk hasar ve Benford ilk hane makullugu", "Profil/onceki aktarim sema farki ve yeni/kayip kirilim kodlari", _
+        "Kirilim bazli satir ve Decimal tutar katmanli mutabakati (COMMIT)", "Kaynak icerik SHA-256 ve onay manifestosu TOCTOU denetimi", _
+        "Tum eslesen sutunlarda esit baslangic satiri (strict lockstep)", "Bekleyen kurtarma kaydi, kilit uygunlugu ve manifesto hazirligi", _
+        "OOXML ZIP/XXE denetimi Studio motoruna ozgudur", "ISO-4217 para birimi ve karisik doviz engeli", _
+        "Tutar sutunlarinda kesin Decimal ayristirma ve hata/boolean/tarih reddi", "Harici referans kod tablosu capraz dogrulamasi (Studio motoru)", _
+        "DDE/WEBSERVICE/dis baglanti formulu reddi ve tetikleyici kacisi", "Anlik goruntu / artimli donem cakismasi (Studio motoru)", _
+        "Police baslangic/bitis ve odeme tarihi genisletilmis kronolojisi", "Yazilan kayitlarin R2-CELL-v1 SHA-256 geri okuma esitligi (COMMIT)", _
+        "Gozlem ufku ve donem kapsami denetimi", "Hedef dosya depolama sinifi (.aplock destekli yerel/SMB) ve salt-okunur kapisi", _
+        "Excel 1.048.576 satir kapasite siniri kontrolu", "Esik/politika guvenlik sinirlari ([0, 0.01] tolerans vb.) kontrolu", _
+        "Rapor denetim hash zinciri (AUDIT_HEAD) ve Geri Al parmak izi butunlugu", "Yazim sonrasi hedef aralik SHA-256 geri okuma ve kayit durumu (COMMIT)")
 
-    Set pnl = PanelSayfasi()
-    aktifK = AktifBlok()
-    Set lst = ListeSayfasi(aktifK)
+    K29DenetimZinciriDogrula k29Durum, k29Bulgu, k29Kanit
+    k29Engel = BellekOku("K29_ENGEL")
 
     For n = 0 To 29
         r = 6 + n
         bulguSay = 0
         kanitMetni = ""
-        k15_30_not = "Aktif panel durumu ve Ayarlar politikasi"
-        If n < 14 Then
-            karneVal = ""
-            If Not lst Is Nothing Then karneVal = Trim$(GuvenliMetin(lst.Cells(n + 1, LST_KARNE).Value))
-            If karneVal = KD_ENGEL Then
+        aciklamaMetni = aciklamalar(n)
+        stFaz = fazlar(n)
+        stDurum = "NOT_RUN"
+
+        If n + 1 = 17 Or n + 1 = 20 Or n + 1 = 22 Then
+            stDurum = "NOT_APPLICABLE"
+            If n + 1 = 17 Then
+                kanitMetni = "OOXML ZIP/XXE taramasi Studio motoruna ozgudur; Excel yerel Workbook API kullanir"
+            ElseIf n + 1 = 20 Then
+                kanitMetni = "Excel surumunde harici referans kod tablosu tanimli degil"
+            Else
+                kanitMetni = "Excel surumunde anlik/artimli donem semantigi yapilandirilmamis"
+            End If
+        ElseIf n + 1 = 29 Then
+            If k29Durum = "BLOCK" Or k29Durum = "ERROR" Then
+                stDurum = k29Durum
+                bulguSay = k29Bulgu
+                kanitMetni = k29Kanit
+            ElseIf k29Engel <> "" Then
                 stDurum = "BLOCK"
-            ElseIf karneVal = KD_DIKKAT Then
-                stDurum = "WARN"
-            ElseIf karneVal = KD_OK Then
-                stDurum = "PASS"
-            ElseIf karneVal = KD_YOK Then
-                stDurum = "NOT_APPLICABLE"
+                bulguSay = 1
+                kanitMetni = k29Engel
+            Else
+                stDurum = k29Durum
+                bulguSay = k29Bulgu
+                kanitMetni = k29Kanit
+            End If
+        ElseIf staleHam <> "" Then
+            stDurum = "NOT_RUN"
+            bulguSay = 0
+            kanitMetni = "Bayat (yeniden calistirilmali): " & staleSebep
+        ElseIf runId = "" Then
+            stDurum = "NOT_RUN"
+            bulguSay = 0
+            kanitMetni = "Bu panel icin henuz On Kontrol veya AKTAR calistirilmadi"
+        Else
+            recOk = KontrolSonucOku(aktifK, kodlar(n), recDurum, recFaz, recBulgu, recKanit, recTxId, recRunId, recZaman)
+            If recOk And recRunId = runId Then
+                stDurum = recDurum
+                If recFaz <> "" Then stFaz = recFaz
+                bulguSay = recBulgu
+                kanitMetni = recKanit
+                If stDurum = "PASS" And runId <> "" Then
+                    kanitMetni = kanitMetni & " [run=" & Left$(runId, 8) & IIf(recTxId <> "", ", tx=" & Left$(recTxId, 8), "") & "]"
+                End If
             Else
                 stDurum = "NOT_RUN"
+                bulguSay = 0
+                If n + 1 = 13 Or n + 1 = 24 Or n + 1 = 30 Then
+                    kanitMetni = "COMMIT fazinda AKTAR sirasinda calisir (run=" & Left$(runId, 8) & ")"
+                Else
+                    kanitMetni = "Bu calistirmada yurutulmedi (run=" & Left$(runId, 8) & ")"
+                End If
             End If
-            If Not kEngel Is Nothing Then bulguSay = CLng(Val(GuvenliMetin(kEngel.Item("K" & (n + 1)))))
-            If Not kDikkat Is Nothing Then bulguSay = bulguSay + CLng(Val(GuvenliMetin(kDikkat.Item("K" & (n + 1)))))
-            If Not kSon Is Nothing Then kanitMetni = GuvenliMetin(kSon.Item("K" & (n + 1)))
-        Else
-            Select Case n + 1
-                Case 17
-                    stDurum = "NOT_APPLICABLE"
-                    k15_30_not = "OOXML ZIP/XXE denetimi Studio paket motoruna ozgudur; Excel yerel Workbook API uzerinden acar."
-                Case 26
-                    If K26DepolamaUygunMu(ThisWorkbook, seb) Then
-                        stDurum = "PASS"
-                        kanitMetni = "Yerel dosya kilidi destekli (.aplock)"
-                    Else
-                        stDurum = "BLOCK"
-                        kanitMetni = seb
-                    End If
-                Case 28
-                    If K28PolitikaSinirKontrol(seb) Then
-                        stDurum = "PASS"
-                        kanitMetni = "Politika sinirlari gecerli"
-                    Else
-                        stDurum = "BLOCK"
-                        kanitMetni = seb
-                    End If
-                Case Else
-                    If hasRuns Then
-                        stDurum = "PASS"
-                        kanitMetni = "On kontrol / aktarim dongusu calisti"
-                    Else
-                        stDurum = "NOT_RUN"
-                        kanitMetni = "Henuz On Kontrol veya AKTAR calistirilmadi"
-                    End If
-            End Select
         End If
 
         Select Case stDurum
@@ -960,14 +1017,14 @@ Public Sub KontrolKataloguYaz(Optional ByVal kEngel As Sozluk = Nothing, Optiona
         ws.Cells(r, 2).Value = kodlar(n)
         ws.Cells(r, 2).Font.Bold = True
         ws.Cells(r, 3).Value = adlar(n)
-        ws.Cells(r, 4).Value = fazlar(n)
+        ws.Cells(r, 4).Value = stFaz
         ws.Cells(r, 5).Value = onemler(n)
         ws.Cells(r, 6).Value = sembol
         ws.Cells(r, 6).Font.Color = fg
         ws.Cells(r, 6).Interior.Color = bg
         ws.Cells(r, 6).Font.Bold = True
         ws.Cells(r, 7).Value = bulguSay
-        ws.Cells(r, 8).Value = k15_30_not
+        ws.Cells(r, 8).Value = aciklamaMetni
         ws.Cells(r, 9).Value = HucreMetni(kanitMetni)
         ws.Range(ws.Cells(r, 2), ws.Cells(r, 9)).Borders(xlEdgeBottom).Color = Palet(prCizgi)
     Next n

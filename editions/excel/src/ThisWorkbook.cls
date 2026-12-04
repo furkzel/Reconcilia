@@ -38,10 +38,19 @@ Private Sub Workbook_BeforeClose(Cancel As Boolean)
     KisayollariKur False
 End Sub
 
-' Analiz istek karti (sayfanin kendi kod modulu yok; olay buradan yonlenir)
+' Analiz istek karti ve Ayarlar degisiklik gecersizleme (sayfalarin kendi kod modulu yok)
 Private Sub Workbook_SheetChange(ByVal Sh As Object, ByVal Target As Range)
+    Dim k As Long
     On Error GoTo Hata
-    If Sh.Name = SAYFA_ANALIZ Then AnalizDegisti Target
+    If Sh.Name = SAYFA_ANALIZ Then
+        AnalizDegisti Target
+    ElseIf Sh.Name = SAYFA_AYARLAR Then
+        KontrolSonuclariSifirla 0, "Ayarlar esigi degisti"
+        For k = 1 To MAX_BLOK
+            BellekYaz "OKIZ|" & k, ""
+            OnayManifestosuSil k
+        Next k
+    End If
     Exit Sub
 Hata:
     Do While g_KilitDerinlik > 0
