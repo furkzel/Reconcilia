@@ -446,6 +446,8 @@ def run_main(panel_path: Path, work: Path):
         check("undo cleared rows", last_row(wsM) == MASTER_ROWS + 1, str(last_row(wsM)))
         check("Gecmis marked", gec.Cells(gl, 11).Value == "GERI ALINDI", str(gec.Cells(gl, 11).Value))
         check("master total restored", abs(xl.WorksheetFunction.Sum(wsM.Range("D:D")) - before_total) < 0.005)
+        check("undo verified on disk", mst.Saved and "Geri alma diskte dogrulandi" in dialogs_since(s, k0),
+              dialogs_since(s, k0)[-500:])
 
         # ---------------- 6. Fingerprint & K16 / K29 ----------------
         print("\n[6] Parmak izi (K16 + K29)")

@@ -290,7 +290,9 @@ Public Sub GeriAl()
         ilkS = GuvenliSayi(v(i, G_ILK))
         sonS = GuvenliSayi(v(i, G_SON))
         beklenenIz(t) = AralikSha256(hedefler(t), sutunlar(t), ilkS, sonS, True)
-        If Len(beklenenIz(t)) <> 64 Then Err.Raise vbObjectError + 1133, , "Geri alma izi hesaplanamadi."
+        If Len(beklenenIz(t)) <> Len("F;SHA256=") + 64 Or Left$(beklenenIz(t), Len("F;SHA256=")) <> "F;SHA256=" Then
+            Err.Raise vbObjectError + 1133, , "Geri alma izi hesaplanamadi."
+        End If
     Next t
     For b = 1 To kilitli.Count
         Set kilitliWb = kilitli.Item(b)
