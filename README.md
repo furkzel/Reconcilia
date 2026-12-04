@@ -26,7 +26,7 @@ docs/verification/          Cross-engine parity, 10k-1M benchmarks, migration, E
 editions/excel/             Reconcilia Excel VBA sources (M01-M20, cls) and COM build/E2E tools
 editions/studio/            Reconcilia Studio Python package, CLI, tests, and 5+1 PySide6 desktop UI
 packaging/                  Locked dependencies, CycloneDX SBOM, wheelhouse builder & offline PowerShell installers
-portal/                     Sanitized bilingual static portal & Cloudflare capability-link worker template
+portal/                     Turkish, English and French static portal and capability-link worker template
 verification/               Reference Oracle, cross-engine parity suite, 10k-1M benchmark runner, contract tests
 scripts/                    Repository hygiene & OPSEC gates
 tools/                      Guarded release publisher (Publish-ApprovedRelease.ps1)
@@ -35,6 +35,8 @@ tools/                      Guarded release publisher (Publish-ApprovedRelease.p
 ---
 
 ## Verification & Quick Start
+
+Use the [installation guide](docs/operations/INSTALLATION_USER.md) for Excel and Studio or the [technical distribution runbook](docs/operations/RC4_DISTRIBUTION.md) to build and verify a package.
 
 ```powershell
 # 1. Portable VBA source, lint, contracts, Oracle & hygiene checks

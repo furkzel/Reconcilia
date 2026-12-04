@@ -14,6 +14,8 @@ p { margin: 0 0 .8rem; }
 .intro { font-size: 1.15rem; }
 #version { font-weight: 600; }
 .status { margin-block: 1.5rem; border-left: 3px solid #267f70; padding: .7rem 1rem; background: #fff; }
+.section-links { gap: .45rem 1.2rem; margin-bottom: 1rem; }
+.section-links a, .guidance a { color: #215f56; }
 .editions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1rem; }
 .editions section { background: #fff; border: 1px solid #dce3e9; padding: clamp(1rem, 4vw, 1.6rem); border-radius: .4rem; }
 .requirements { color: #354e5e; }
@@ -21,4 +23,8 @@ p { margin: 0 0 .8rem; }
 .download a { display: inline-block; background: #215f56; color: #fff; border-radius: .25rem; padding: .6rem .85rem; text-decoration: none; }
 .checksum { font: .85rem/1.45 ui-monospace, monospace; overflow-wrap: anywhere; }
 .guidance { margin-top: 2rem; max-width: 50rem; }
+.guidance details { margin: .65rem 0; padding: .55rem .8rem; background: #fff; border: 1px solid #dce3e9; border-radius: .3rem; }
+.guidance details p { margin-top: .65rem; }
+.guidance summary { cursor: pointer; font-weight: 600; }
+.guidance pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: .65rem .8rem; background: #eaf0f4; border-radius: .3rem; }
 :focus-visible { outline: 2px solid #c27620; outline-offset: 3px; }

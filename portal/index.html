@@ -22,26 +22,46 @@
       <p class="intro" data-copy="intro">Offline tools for recurring Excel transfers and actuarial reconciliation.</p>
       <p id="version">2.0.0rc4</p>
       <p class="status" id="status" role="status" data-copy="pending">Distribution is pending approval.</p>
+      <nav class="section-links" aria-label="On this page" id="section-links">
+        <a href="#install" data-copy="installLink">Installation</a>
+        <a href="#verify" data-copy="verifyLink">Verify the archive</a>
+      </nav>
       <div class="editions">
         <section aria-labelledby="excel-title">
           <h2 id="excel-title">Reconcilia Excel</h2>
           <p data-copy="excel">Use a saved set, run preflight, reconcile and transfer in desktop Excel with native VBA.</p>
           <p class="requirements" data-copy="excelReq">Requires approved Microsoft Excel for Windows and a separately supplied signed workbook.</p>
-          <p class="download" id="excel-download"></p>
+          <p class="download" id="excel-download" data-copy="unavailable">Source ZIP unavailable</p>
           <p class="checksum" id="excel-sha"></p>
         </section>
         <section aria-labelledby="studio-title">
           <h2 id="studio-title">Reconcilia Studio</h2>
           <p data-copy="studio">Inspect, transfer and reconcile Excel files in an offline Windows desktop app.</p>
           <p class="requirements" data-copy="studioReq">Requires approved CPython 3.12 or 3.13 for Windows x64 and a separate verified wheelhouse.</p>
-          <p class="download" id="studio-download"></p>
+          <p class="download" id="studio-download" data-copy="unavailable">Source ZIP unavailable</p>
           <p class="checksum" id="studio-sha"></p>
         </section>
       </div>
-      <section class="guidance">
+      <section class="guidance" id="install">
         <h2 data-copy="setupTitle">Set up and run a transfer</h2>
         <p data-copy="setup">Extract the source ZIP to a new folder and read the included quick start. Ask your installation contact for the approved workbook or wheelhouse.</p>
+        <details>
+          <summary>Reconcilia Excel</summary>
+          <p data-copy="excelInstall">Open the approved signed workbook in Microsoft Excel for Windows. Ask your installation contact for help if Excel blocks macros.</p>
+        </details>
+        <details>
+          <summary>Reconcilia Studio</summary>
+          <p data-copy="studioInstall">Open PowerShell in the extracted Studio folder. Use the paths to your approved interpreter and offline wheelhouse.</p>
+          <pre><code data-copy="studioCommand">&amp; '&lt;approved-python.exe&gt;' -B .\Reconcilia.txt --wheelhouse '&lt;approved-wheelhouse&gt;' --lang en</code></pre>
+          <p data-copy="studioFollowup">Use the installed shortcut after setup. Keep the wheelhouse available for repair.</p>
+        </details>
         <p data-copy="run">Activate a saved set, select the current files, review preflight, and approve the transfer. Open History to undo a verified transfer.</p>
+      </section>
+      <section class="guidance" id="verify">
+        <h2 data-copy="verifyTitle">Verify the source archive</h2>
+        <p data-copy="verifyBody">Compare the calculated SHA-256 with the value provided by your distribution channel before extracting the archive.</p>
+        <pre><code>Get-FileHash -Algorithm SHA256 -LiteralPath '&lt;archive.zip&gt;'</code></pre>
+        <p><a id="checksum-download" href="./downloads/SHA256SUMS.txt" download hidden data-copy="checksumLink">Download SHA-256 list</a></p>
       </section>
       <section class="guidance">
         <h2 data-copy="notesTitle">Candidate notes</h2>

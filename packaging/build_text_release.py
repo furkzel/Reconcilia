@@ -50,6 +50,7 @@ def members(edition: str, paths: list[str]) -> dict[str, tuple[str, str | None]]
     selected = {
         "NOTICE.txt": ("NOTICE.md", None),
         "LICENSE_NOTICE.txt": ("LICENSE_NOTICE.md", None),
+        "INSTALLATION_USER.txt": ("docs/operations/INSTALLATION_USER.md", None),
         "TEAM_QUICK_START.txt": ("docs/operations/TEAM_QUICK_START.md", None),
         "TEAM_OPERATIONS.txt": ("docs/operations/TEAM_OPERATIONS.md", None),
     }
