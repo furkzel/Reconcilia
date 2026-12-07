@@ -232,3 +232,92 @@ def test_preserve_update_streaming_ooxml_fast_path(tmp_path: Path) -> None:
     assert ws.cell(row=3, column=2).value == "2025-02-15"
     assert Decimal(str(ws.cell(row=3, column=3).value)) == Decimal("349.75")
     wb.close()
+
+
+def test_rollback_blocks_corrupted_or_missing_backup_and_preserves_target(tmp_path: Path) -> None:
+    src = tmp_path / "src.xlsx"
+    tgt = tmp_path / "master.xlsx"
+    _make_clean_source_xlsx(src)
+    generate_excel_workbook(
+        tgt,
+        "Ana",
+        ["POLNO", "TUTAR", "BRANS", "CCY"],
+        [["000100", Decimal("500.00"), "OTO", "TRY"]],
+        preserve_text_cols={1},
+        amount_target_cols=[2],
+    )
+
+    engine = ReconciliaTxEngine(tmp_path / ".reconcilia")
+    mappings = suggest_column_mappings(["POLNO", "TUTAR", "BRANS", "CCY"], ["POLNO", "TUTAR", "BRANS", "CCY"])
+    plan = build_mapping_plan(
+        "11111111-1111-4111-8111-111111111111",
+        "22222222-2222-4222-8222-222222222222",
+        "append_sheet_bottom",
+        mappings,
+        control_roles={"key_cols": [1], "amount_cols": [2], "breakdown_cols": [3], "currency_col": 4},
+        period_semantics={"accounting_period": "2026-09", "valuation_date": "2026-09-30", "observation_horizon_end": "2026-09-30"},
+    )
+    pre = engine.run_preflight(src, tgt, plan, studio_mode="preserve_update", target_sheet="Ana")
+    res = engine.execute_transfer(pre["transaction"]["transaction_id"])
+    tx_id = res["transaction"]["transaction_id"]
+    committed_bytes = tgt.read_bytes()
+    backup_path = Path(res["transaction"]["backup_path"])
+
+    # Corrupt backup bytes -> rollback MUST block and preserve target + COMMITTED_VERIFIED
+    backup_bytes = backup_path.read_bytes()
+    backup_path.write_bytes(backup_bytes + b"tampered")
+    with pytest.raises(TransactionError, match="K29"):
+        engine.rollback_transaction(tx_id)
+    assert tgt.read_bytes() == committed_bytes
+    assert engine.get_transaction(tx_id)["state"] == "COMMITTED_VERIFIED"
+    events = engine.list_audit_events(limit=10)
+    assert events[0]["event_type"] == "RECOVERY_EXECUTED" and events[0]["outcome"] == "BLOCKED"
+
+    # Missing backup -> rollback MUST also block and preserve target
+    backup_path.unlink()
+    with pytest.raises(TransactionError, match="K29"):
+        engine.rollback_transaction(tx_id)
+    assert tgt.read_bytes() == committed_bytes
+    assert engine.get_transaction(tx_id)["state"] == "COMMITTED_VERIFIED"
+
+
+def test_rollback_failure_never_marks_rolled_back_verified(tmp_path: Path, monkeypatch) -> None:
+    import reconcilia_studio.tx.engine as tx_engine_mod
+
+    src = tmp_path / "src.xlsx"
+    tgt = tmp_path / "master.xlsx"
+    _make_clean_source_xlsx(src)
+    generate_excel_workbook(
+        tgt,
+        "Ana",
+        ["POLNO", "TUTAR", "BRANS", "CCY"],
+        [["000100", Decimal("500.00"), "OTO", "TRY"]],
+        preserve_text_cols={1},
+        amount_target_cols=[2],
+    )
+
+    engine = ReconciliaTxEngine(tmp_path / ".reconcilia")
+    mappings = suggest_column_mappings(["POLNO", "TUTAR", "BRANS", "CCY"], ["POLNO", "TUTAR", "BRANS", "CCY"])
+    plan = build_mapping_plan(
+        "11111111-1111-4111-8111-111111111111",
+        "22222222-2222-4222-8222-222222222222",
+        "append_sheet_bottom",
+        mappings,
+        control_roles={"key_cols": [1], "amount_cols": [2], "breakdown_cols": [3], "currency_col": 4},
+        period_semantics={"accounting_period": "2026-09", "valuation_date": "2026-09-30", "observation_horizon_end": "2026-09-30"},
+    )
+    pre = engine.run_preflight(src, tgt, plan, studio_mode="preserve_update", target_sheet="Ana")
+    res = engine.execute_transfer(pre["transaction"]["transaction_id"])
+    tx_id = res["transaction"]["transaction_id"]
+    backup_path = Path(res["transaction"]["backup_path"])
+
+    def fail_restore(*_args, **_kwargs) -> None:
+        raise TransactionError("K29: simulated restore failure")
+
+    monkeypatch.setattr(tx_engine_mod, "_restore_target", fail_restore)
+    with pytest.raises(TransactionError, match="simulated restore failure"):
+        engine.rollback_transaction(tx_id)
+    tx_after = engine.get_transaction(tx_id)
+    assert tx_after["state"] == "UNCERTAIN_REQUIRES_RECOVERY"
+    assert tx_after["error_code"] == "ROLLBACK_FAILED"
+    assert backup_path.is_file()

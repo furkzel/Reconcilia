@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Cryptographic signature verification gate for Reconcilia v2.0 RC3 release bundles.
+    Cryptographic signature verification gate for Reconcilia v2.0 release bundles.
     Verifies PowerShell Authenticode trust AND native Excel VBA project trust (never
     relying solely on the binary existence of xl/vbaProjectSignature.bin).
 #>

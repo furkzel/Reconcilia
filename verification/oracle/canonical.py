@@ -53,10 +53,19 @@ def is_excel_error(val: Any) -> bool:
     return isinstance(val, str) and val.strip().upper() in EXCEL_ERRORS
 
 
+_MAX_EXACT_DECIMAL_EXP = 1000
+
+
 def _decimal_to_canonical_str(d: Decimal) -> str:
+    if not d.is_finite():
+        raise ValueError(f"Non-finite Decimal cannot be canonicalized: {d!r}")
     if d == 0:
         return "0"
-    s = format(d.normalize(), "f")
+    tup = d.as_tuple()
+    exp = tup.exponent
+    if not isinstance(exp, int) or abs(d.adjusted()) > _MAX_EXACT_DECIMAL_EXP or abs(exp) > _MAX_EXACT_DECIMAL_EXP:
+        raise ValueError(f"Decimal outside exact canonical exponent bounds: {d!r}")
+    s = format(d, "f")
     if "." in s:
         s = s.rstrip("0").rstrip(".")
     return "0" if s in ("", "-0") else s

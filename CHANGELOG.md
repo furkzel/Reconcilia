@@ -4,6 +4,18 @@ All notable changes to **Reconcilia — Actuarial Data Operations** are document
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.0rc4] — Product Finalization, Text Distribution & Release Hardening
+
+### Added
+- **TXT Source Distribution & Offline Bootstrap (`packaging/build_text_release.py`, `packaging/Reconcilia.py`, `docs/operations/RC4_DISTRIBUTION.md`, `docs/operations/INSTALLATION_USER.md`):** Deterministic `.zip`/`.txt` source packaging (`Reconcilia-Excel-2.0.0rc4-TXT.zip`, `Reconcilia-Studio-2.0.0rc4-TXT.zip`), `PACKAGE-MANIFEST.txt` per-member SHA-256 verification, offline `Reconcilia.txt` bootstrap (`--check`, `--install-only`, `--repair`, `--version`, `--lang`), and TR/EN/FR static `portal/` preview (`publication_authorized: false`).
+- **Release Gate & Counterexample Coverage (`verification/test_release_gates.py`, `verification/oracle/test_independent_counterexamples.py`):** Independent exact-decimal and release-gate regression coverage across Oracle, Studio, and PowerShell gates.
+
+### Changed & Fixed
+- **Studio Rollback Integrity (`editions/studio/src/reconcilia_studio/tx/engine.py`):** Verified `recovery_journals` `backup_sha256` against `target_pre_hash` before explicit `rollback_transaction()`, logged `K29` `RECOVERY_EXECUTED` / `BLOCKED` audit events on missing or corrupted backups, prevented `ROLLED_BACK_VERIFIED` status on failed restores (`UNCERTAIN_REQUIRES_RECOVERY`), and synchronized `recovery_journals` state on verified undo.
+- **Exact Canonical Decimal Serialization (`editions/studio/src/reconcilia_studio/core/canonical.py`, `verification/oracle/canonical.py`):** Removed `Decimal.normalize()` context-precision rounding from `_decimal_to_canonical_str()` so distinct 29+ digit numbers never collide while preserving `-0` and trailing-zero normalization and failing closed outside `|exponent|, |adjusted| <= 1000`.
+- **Fail-Closed Publication & Offline Installer Gates (`tools/Publish-ApprovedRelease.ps1`, `packaging/Install-ReconciliaStudio.ps1`):** Required `-AcceptanceManifestPath` with `git_tree_hash`, `publication_authorized=true`, and SHA-256 `approval_token_sha256` matching for `-ConfirmPublish`; required trusted `SHA256SUMS.txt` and single-wheel match in `Install-ReconciliaStudio.ps1`.
+- **UI/UX Polish (Studio & Excel):** Fixed `QLabel` card/group background transparency, primary/secondary/stepper/badge hierarchy, theme persistence (`studio-ui.ini`), compact chart value formatting with `None` gap preservation, `M11_Analiz.bas` Col C width (`13`) preventing `##` in `A4` triangles, and `M03_Panel.bas` `SATIR_DURUM` `ShrinkToFit`.
+
 ## [2.0.0rc3] — Experience, Workflow Refinement & Product Hardening
 
 ### Added

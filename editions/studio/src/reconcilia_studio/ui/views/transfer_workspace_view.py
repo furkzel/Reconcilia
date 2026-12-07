@@ -177,13 +177,13 @@ class TransferWorkspaceView(QWidget):
         self._last_preflight = pre_result
         counts = (pre_result or {}).get("evaluation", {}).get("summary", {}).get("counts_by_status", {})
         blocked = (counts.get("BLOCK", 0) + counts.get("ERROR", 0)) if counts else "—"
-        for label, key, count in (
-            (self.lbl_badge_pass, "status_pass", counts.get("PASS", "—")),
-            (self.lbl_badge_warn, "status_warn", counts.get("WARN", "—")),
-            (self.lbl_badge_block, "status_blocked", blocked),
-            (self.lbl_badge_na, "not_applicable", counts.get("NOT_APPLICABLE", "—")),
+        for label, glyph, key, count in (
+            (self.lbl_badge_pass, "✓", "status_pass", counts.get("PASS", "—")),
+            (self.lbl_badge_warn, "!", "status_warn", counts.get("WARN", "—")),
+            (self.lbl_badge_block, "✕", "status_blocked", blocked),
+            (self.lbl_badge_na, "○", "not_applicable", counts.get("NOT_APPLICABLE", "—")),
         ):
-            label.setText(f"{t(key, self.lang)} · {count}")
+            label.setText(f"{glyph} {t(key, self.lang)} · {count}")
 
     @property
     def receipt_transaction(self) -> dict[str, Any]:

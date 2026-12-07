@@ -5,6 +5,7 @@ from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -111,6 +112,8 @@ class OverviewView(QWidget):
 
         self.tbl_recent = QTableView()
         self.tbl_recent.setModel(self.tx_model)
+        self.tbl_recent.setAlternatingRowColors(True)
+        self.tbl_recent.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.tbl_recent.horizontalHeader().setStretchLastSection(True)
         root.addWidget(self.tbl_recent, 1)
 
@@ -214,3 +217,5 @@ class OverviewView(QWidget):
         ]
         self.tx_model.set_data(headers, rows)
         self.tbl_recent.resizeColumnsToContents()
+        for col in range(len(headers)):
+            self.tbl_recent.setColumnWidth(col, min(200, max(85, self.tbl_recent.columnWidth(col))))

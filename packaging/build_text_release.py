@@ -160,9 +160,14 @@ def main() -> None:
     metadata = {"schema_version": 1, "version": version, "source_commit": commit, "source_tree": tree,
                 "publication_authorized": False, "packages": packages}
     (portal / "manifest.json").write_bytes(json_bytes(metadata))
-    (downloads / "SHA256SUMS.txt").write_text(
-        "".join(f"{p['sha256']}  {p['filename']}\n" for p in packages), encoding="ascii", newline="\n"
-    )
+    (downloads / "CHANGELOG.txt").write_bytes(blob(commit, "CHANGELOG.md"))
+    sum_lines = "".join(f"{p['sha256']}  {p['filename']}\n" for p in packages)
+    sum_lines += f"{sha((downloads / 'CHANGELOG.txt').read_bytes())}  CHANGELOG.txt\n"
+    (downloads / "SHA256SUMS.txt").write_text(sum_lines, encoding="ascii", newline="\n")
+    for p in packages:
+        shutil.copyfile(downloads / p["filename"], out / p["filename"])
+    shutil.copyfile(downloads / "CHANGELOG.txt", out / "CHANGELOG.txt")
+    shutil.copyfile(downloads / "SHA256SUMS.txt", out / "SHA256SUMS.txt")
     (out / "package-manifest.json").write_bytes(json_bytes(metadata))
     print(json_bytes(metadata).decode(), end="")
 

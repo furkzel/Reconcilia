@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QTableView, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QLabel, QPushButton, QTableView, QVBoxLayout, QWidget
 
 from ...i18n import t
 from ..models import MatrixTableModel
@@ -28,6 +28,8 @@ class AuditView(QWidget):
 
         self.tbl_audit = QTableView()
         self.tbl_audit.setModel(self.model)
+        self.tbl_audit.setAlternatingRowColors(True)
+        self.tbl_audit.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.tbl_audit.horizontalHeader().setStretchLastSection(True)
         root.addWidget(self.tbl_audit, 1)
 
@@ -57,6 +59,8 @@ class AuditView(QWidget):
         ]
         self.model.set_data(headers, rows)
         self.tbl_audit.resizeColumnsToContents()
+        for col in range(len(headers)):
+            self.tbl_audit.setColumnWidth(col, min(340, max(85, self.tbl_audit.columnWidth(col))))
 
     def set_verify_result(self, valid: bool, msg: str, count: int) -> None:
         self.lbl_chain.setText(f"{msg} ({count})")

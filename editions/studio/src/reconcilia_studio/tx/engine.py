@@ -1083,20 +1083,62 @@ class ReconciliaTxEngine:
                 raise TransactionError("K29 blocked rollback: target file modified after commit or evidence missing.")
             backup_path_s = tx.get("backup_path")
             backup = Path(backup_path_s) if backup_path_s else None
-            if previous != sha256_utf8("NEW_TARGET") and (
-                backup is None or not backup.is_file() or sha256_file(backup) != previous
+            with self._connect() as conn:
+                jrow = conn.execute(
+                    "SELECT journal_id, payload_json FROM recovery_journals WHERE transaction_id = ? ORDER BY updated_at_utc DESC LIMIT 1",
+                    (transaction_id,),
+                ).fetchone()
+            journal_backup_mismatch = False
+            if jrow:
+                try:
+                    jrec = json.loads(jrow[1])
+                except json.JSONDecodeError:
+                    jrec = {}
+                if previous != sha256_utf8("NEW_TARGET") and jrec.get("backup_sha256") != previous:
+                    journal_backup_mismatch = True
+
+            if journal_backup_mismatch or (
+                previous != sha256_utf8("NEW_TARGET")
+                and (backup is None or not backup.is_file() or sha256_file(backup) != previous)
             ):
+                self._append_audit_event(
+                    "RECOVERY_EXECUTED",
+                    "BLOCKED",
+                    f"K29 blocked rollback: verified backup for {tgt_p.name} is missing or changed.",
+                    transaction_id=transaction_id,
+                    control_statuses={"K29": "BLOCK"},
+                )
                 raise TransactionError("K29 blocked rollback: verified backup is missing or changed.")
 
             tx["state"] = "ROLLBACK_IN_PROGRESS"
             tx["updated_at_utc"] = _utc_now()
             self._save_transaction(tx)
-            _restore_target(tgt_p, backup, previous, expected_hash)
+            try:
+                _restore_target(tgt_p, backup, previous, expected_hash)
+            except Exception as rb_exc:
+                tx["state"] = "UNCERTAIN_REQUIRES_RECOVERY"
+                tx["error_code"] = "ROLLBACK_FAILED"
+                tx["error_message"] = str(rb_exc)
+                tx["updated_at_utc"] = _utc_now()
+                self._save_transaction(tx)
+                self._append_audit_event(
+                    "ROLLBACK_VERIFIED",
+                    "UNCERTAIN",
+                    f"Explicit rollback failed for {tgt_p.name}: {rb_exc}",
+                    transaction_id=transaction_id,
+                    control_statuses={"K29": "BLOCK"},
+                )
+                raise
+
             tx["state"] = "ROLLED_BACK_VERIFIED"
             tx["updated_at_utc"] = _utc_now()
             with self._connect() as conn:
                 conn.execute("BEGIN IMMEDIATE")
                 self._save_transaction(tx, conn)
+                conn.execute(
+                    "UPDATE recovery_journals SET state = ?, updated_at_utc = ? WHERE transaction_id = ?",
+                    ("ROLLED_BACK_VERIFIED", tx["updated_at_utc"], transaction_id),
+                )
                 conn.execute("UPDATE active_transfers SET undone = 1 WHERE transaction_id = ?", (transaction_id,))
                 ev = self._append_audit_event(
                     "ROLLBACK_VERIFIED", "SUCCESS", f"Verified undo of {transaction_id}.",

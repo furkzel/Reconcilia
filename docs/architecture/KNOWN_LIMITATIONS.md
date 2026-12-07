@@ -2,8 +2,9 @@
 
 ## Accepted Operational & Platform Boundaries
 
-1. **VBA Engine Financial Precision Bounds (`Reconcilia Excel`):**
-   - Excel VBA `Decimal` (`CDec`) supports up to 28–29 significant digits, whereas `WorksheetFunction` and Excel cell `Double` display remain capped at IEEE-754 15 significant digits. `K06` and `K19` flag 16+ digit identifiers unless stored as explicit text (`@` + `preserve_text_code`).
+1. **VBA Engine vs Studio/Oracle Financial Precision Bounds:**
+   - Excel cell `Double` and `WorksheetFunction` display remain capped at IEEE-754 15 significant digits; Excel VBA `Decimal` (`CDec`) supports up to 28–29 significant digits. `K06` and `K19` flag 16+ digit identifiers unless stored as explicit text (`@` + `preserve_text_code`).
+   - **Reconcilia Studio** and **Reference Oracle** serialize finite `Decimal` values exactly without context-precision truncation (within `|exponent|, |adjusted| <= 1000`) and fail closed (`ValueError`) on non-finite or out-of-bounds values rather than silently rounding.
 2. **VBA Protection Trust Boundary (`Reconcilia Excel`):**
    - `UserInterfaceOnly:=True` worksheet protection guards against accidental UI edits (`NEW-03`), not a local user with raw binary write permissions to the `.xlsm` file. Authoritative tamper detection relies on `SHA-256` canonical fingerprints (`K24`, `K29`, `AUDIT_HEAD`) and, in higher-assurance workflows, **Reconcilia Studio**.
 3. **Preserve & Update OOXML Scope Gate (`K17`, `Reconcilia Studio`):**

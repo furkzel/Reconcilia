@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QFileDialog,
     QFormLayout,
@@ -71,6 +72,7 @@ class SourcesView(QWidget):
 
         actions = QHBoxLayout()
         self.btn_inspect = QPushButton()
+        self.btn_inspect.setObjectName("PrimaryButton")
         self.lbl_safety = QLabel("-")
         self.lbl_safety.setWordWrap(True)
         actions.addWidget(self.btn_inspect)
@@ -79,6 +81,8 @@ class SourcesView(QWidget):
 
         self.tbl_preview = QTableView()
         self.tbl_preview.setModel(self.preview_model)
+        self.tbl_preview.setAlternatingRowColors(True)
+        self.tbl_preview.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.tbl_preview.horizontalHeader().setStretchLastSection(True)
         root.addWidget(self.tbl_preview, 1)
 

@@ -1,6 +1,6 @@
-# Reconcilia v2.0 RC3 — Shared Design System Specification
+# Reconcilia v2.0 RC4 — Shared Design System Specification
 
-**Version:** `2.0.0-rc3`  
+**Version:** `2.0.0rc4`  
 **Design Direction:** **Functional Minimalism** — modern, flat, compact, professional actuarial & financial workspace for both **Reconcilia Excel** and **Reconcilia Studio**.
 
 ---

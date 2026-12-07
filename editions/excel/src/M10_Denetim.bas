@@ -1128,6 +1128,7 @@ Private Sub MetrikSatiri(ByVal ws As Worksheet, ByVal r As Long, ByVal ad As Str
     ws.Cells(r, 4).Value2 = deger
     ws.Cells(r, 4).NumberFormat = bicim
     ws.Cells(r, 4).Font.Bold = True
+    ws.Cells(r, 5).NumberFormat = "@"
     ws.Cells(r, 5).Value = HucreMetni(aciklama)
     ws.Cells(r, 5).Font.Size = YZ_DIPNOT
     ws.Cells(r, 5).Font.Color = Palet(prIkincilMetin)

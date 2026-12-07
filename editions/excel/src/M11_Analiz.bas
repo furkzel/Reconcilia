@@ -104,7 +104,7 @@ Public Sub AnalizSayfasiHazirla()
     ws.Cells.Font.Size = YZ_GOVDE
     ws.Columns(1).ColumnWidth = 2
     ws.Columns(AN_ETIKET_SUTUN).ColumnWidth = 24
-    ws.Columns(AN_ETIKET_SUTUN + 1).ColumnWidth = 2
+    ws.Columns(AN_ETIKET_SUTUN + 1).ColumnWidth = 13
     ws.Columns(AN_DEGER_SUTUN).ColumnWidth = 34
     ws.Range(ws.Columns(AN_DEGER_SUTUN + 1), ws.Columns(AN_DEGER_SUTUN + 12)).ColumnWidth = 13
     ws.Range(ws.Columns(AN_LST_SUTUN), ws.Columns(AN_LST_SUTUN + LS_OLCU)).Hidden = True
@@ -596,6 +596,7 @@ Public Sub AnalizCalistir()
     SayfaAc ws
     On Error GoTo Hata
     DurumCubugu "ANALIZ calisiyor ..."
+    If ws.Columns(AN_ETIKET_SUTUN + 1).ColumnWidth < 13 Then ws.Columns(AN_ETIKET_SUTUN + 1).ColumnWidth = 13
     CiktiTemizle ws
     Select Case kod
         Case 1: sonuc = A1Profil(ws)

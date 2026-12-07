@@ -367,6 +367,7 @@ Public Sub BlokCiz(ByVal pnl As Worksheet, ByVal k As Long)
         .HorizontalAlignment = xlLeft
         .VerticalAlignment = xlCenter
         .IndentLevel = 1
+        .ShrinkToFit = True
         .Interior.Color = Palet(prDurumNotr)
         .Borders(xlEdgeTop).Color = Palet(prAyarKenar)
         .Borders(xlEdgeBottom).Color = Palet(prAyarKenar)

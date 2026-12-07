@@ -1,6 +1,7 @@
 """Native QPainter charts for Studio A1-A9 analytics (zero external plotting dependencies)."""
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from PySide6.QtCore import QRectF, Qt
@@ -8,6 +9,24 @@ from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
 from ...i18n import t
+
+
+def _fmt_compact(val: float) -> str:
+    """Format chart axis, bar, and heatmap numbers concisely without clipping."""
+    av = abs(val)
+    if av >= 1_000_000_000:
+        return f"{val / 1_000_000_000:.2f}B"
+    if av >= 1_000_000:
+        return f"{val / 1_000_000:.2f}M"
+    if av >= 100_000:
+        return f"{val / 1_000:.1f}K"
+    if av >= 100:
+        return f"{val:,.0f}"
+    if av >= 1:
+        return f"{val:,.2f}"
+    if av == 0:
+        return "0"
+    return f"{val:.3f}"
 
 
 class ReconciliaChartWidget(QWidget):
@@ -22,7 +41,7 @@ class ReconciliaChartWidget(QWidget):
         self.mode = "empty"  # "bar" | "line" | "heatmap" | "empty"
         self.title = ""
         self.labels: list[str] = []
-        self.values: list[float] = []
+        self.values: list[float | None] = []
         self.tri_origins: list[str] = []
         self.tri_devs: list[int] = []
         self.tri_matrix: dict[tuple[str, int], float | None] = {}
@@ -42,11 +61,17 @@ class ReconciliaChartWidget(QWidget):
         self.empty_message = message
         self.labels = []
         self.values = []
+        self.tri_origins = []
+        self.tri_devs = []
         self.tri_matrix = {}
         self.update()
 
     def set_bar_data(self, title: str, labels: list[str], values: list[float]) -> None:
-        clean = [(str(lbl), float(v)) for lbl, v in zip(labels, values) if v is not None]
+        clean = [
+            (str(lbl), float(v))
+            for lbl, v in zip(labels, values)
+            if v is not None and math.isfinite(float(v))
+        ]
         if not clean:
             self.set_empty(title)
             return
@@ -56,9 +81,13 @@ class ReconciliaChartWidget(QWidget):
         self.values = [c[1] for c in clean[:12]]
         self.update()
 
-    def set_line_data(self, title: str, labels: list[str], values: list[float]) -> None:
-        clean = [(str(lbl), float(v)) for lbl, v in zip(labels, values) if v is not None]
-        if not clean:
+    def set_line_data(self, title: str, labels: list[str], values: list[float | None]) -> None:
+        clean = [
+            (str(lbl), (None if v is None else float(v)))
+            for lbl, v in zip(labels, values)
+            if v is None or math.isfinite(float(v))
+        ]
+        if not any(v is not None for _, v in clean):
             self.set_empty(title)
             return
         self.mode = "line"
@@ -74,7 +103,7 @@ class ReconciliaChartWidget(QWidget):
         devs: list[int],
         matrix: dict[tuple[str, int], float | None],
     ) -> None:
-        observed = [v for v in matrix.values() if v is not None]
+        observed = [v for v in matrix.values() if v is not None and math.isfinite(v)]
         if not origins or not devs or not observed:
             self.set_empty(title)
             return
@@ -101,7 +130,7 @@ class ReconciliaChartWidget(QWidget):
             self.set_line_data(
                 title,
                 [str(r[0]) for r in rows],
-                [float(r[2]) if r[2] is not None else 0.0 for r in rows],
+                [(float(r[2]) if r[2] is not None else None) for r in rows],
             )
             return
         if tid == "A3":
@@ -143,7 +172,7 @@ class ReconciliaChartWidget(QWidget):
             self.set_line_data(
                 title,
                 [str(r[0]) for r in rows],
-                [float(r[4]) if len(r) > 4 and r[4] is not None else 0.0 for r in rows],
+                [(float(r[4]) if len(r) > 4 and r[4] is not None else None) for r in rows],
             )
             return
         self.set_empty(tid)
@@ -157,6 +186,7 @@ class ReconciliaChartWidget(QWidget):
         text_primary = QColor("#E2E8F0" if is_dark else "#1E293B")
         text_muted = QColor("#94A3B8" if is_dark else "#64748B")
         accent = QColor("#2DD4BF" if is_dark else "#267F70")
+        neg_amber = QColor("#F59E0B" if is_dark else "#D97706")
         navy = QColor("#38BDF8" if is_dark else "#1D3949")
         grid = QColor("#243647" if is_dark else "#EEF2F6")
 
@@ -183,30 +213,37 @@ class ReconciliaChartWidget(QWidget):
         plot = QRectF(14, 34, max(40, self.width() - 28), max(40, self.height() - 48))
 
         if self.mode == "bar":
-            max_v = max((abs(v) for v in self.values), default=1.0) or 1.0
-            n = len(self.values)
+            bar_vals = [float(v) for v in self.values if v is not None]
+            has_neg = any(v < 0 for v in bar_vals)
+            if has_neg:
+                p.setFont(label_font)
+                p.setPen(text_muted)
+                p.drawText(QRectF(plot.right() - 160, 8, 160, 22), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, "+ Teal   − Amber")
+            max_v = max((abs(v) for v in bar_vals), default=1.0) or 1.0
+            n = len(bar_vals)
             row_h = min(22.0, plot.height() / max(1, n))
-            label_w = min(155.0, plot.width() * 0.34)
-            bar_max_w = max(20.0, plot.width() - label_w - 78.0)
+            label_w = min(165.0, plot.width() * 0.32)
+            val_w = 88.0
+            bar_max_w = max(20.0, plot.width() - label_w - val_w - 8.0)
             p.setFont(label_font)
-            for idx, (lbl, val) in enumerate(zip(self.labels, self.values)):
+            for idx, (lbl, val) in enumerate(zip(self.labels, bar_vals)):
                 y = plot.top() + idx * row_h
                 p.setPen(text_primary)
-                elided = lbl if len(lbl) <= 20 else lbl[:19] + "…"
+                elided = lbl if len(lbl) <= 22 else lbl[:21] + "…"
                 p.drawText(QRectF(plot.left(), y, label_w - 6, row_h), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, elided)
                 bw = max(2.0, bar_max_w * (abs(val) / max_v))
                 bar_rect = QRectF(plot.left() + label_w, y + 4, bw, max(6.0, row_h - 8))
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(accent if val >= 0 else QColor("#D97706"))
+                p.setBrush(accent if val >= 0 else neg_amber)
                 p.drawRoundedRect(bar_rect, 3, 3)
                 p.setPen(text_muted)
-                p.drawText(QRectF(plot.left() + label_w + bw + 6, y, 68, row_h), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, f"{val:,.2f}")
+                p.drawText(QRectF(plot.left() + label_w + bw + 6, y, val_w, row_h), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, _fmt_compact(val))
         elif self.mode == "line":
-            vals = self.values
-            vmin = min(vals)
-            vmax = max(vals)
+            numeric_vals = [v for v in self.values if v is not None]
+            vmin = min(numeric_vals)
+            vmax = max(numeric_vals)
             span = (vmax - vmin) or 1.0
-            pad_l, pad_r, pad_t, pad_b = 56.0, 14.0, 8.0, 24.0
+            pad_l, pad_r, pad_t, pad_b = 68.0, 14.0, 8.0, 24.0
             area = QRectF(plot.left() + pad_l, plot.top() + pad_t, max(20.0, plot.width() - pad_l - pad_r), max(20.0, plot.height() - pad_t - pad_b))
             p.setFont(label_font)
             for step in range(4):
@@ -215,30 +252,42 @@ class ReconciliaChartWidget(QWidget):
                 p.drawLine(int(area.left()), int(gy), int(area.right()), int(gy))
                 gval = vmax - (span * step / 3.0)
                 p.setPen(text_muted)
-                p.drawText(QRectF(plot.left(), gy - 8, pad_l - 6, 16), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, f"{gval:,.0f}")
-            pts = []
-            cnt = len(vals)
-            for i, v in enumerate(vals):
+                p.drawText(QRectF(plot.left(), gy - 8, pad_l - 8, 16), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, _fmt_compact(gval))
+            pts: list[tuple[float, float] | None] = []
+            cnt = len(self.values)
+            for i, v in enumerate(self.values):
+                if v is None:
+                    pts.append(None)
+                    continue
                 px = area.left() + (area.width() * (i / max(1, cnt - 1))) if cnt > 1 else area.center().x()
                 py = area.bottom() - ((v - vmin) / span) * area.height()
                 pts.append((px, py))
             path = QPainterPath()
-            for i, (px, py) in enumerate(pts):
-                if i == 0:
-                    path.moveTo(px, py)
+            started = False
+            for pt in pts:
+                if pt is None:
+                    started = False
+                    continue
+                if not started:
+                    path.moveTo(pt[0], pt[1])
+                    started = True
                 else:
-                    path.lineTo(px, py)
+                    path.lineTo(pt[0], pt[1])
             p.setPen(QPen(navy, 2))
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawPath(path)
             p.setBrush(accent)
             p.setPen(Qt.PenStyle.NoPen)
-            for px, py in pts:
-                p.drawEllipse(int(px - 3), int(py - 3), 6, 6)
+            for pt in pts:
+                if pt is not None:
+                    p.drawEllipse(int(pt[0] - 3), int(pt[1] - 3), 6, 6)
             p.setPen(text_muted)
             if self.labels:
-                p.drawText(QRectF(area.left(), area.bottom() + 4, 120, 18), Qt.AlignmentFlag.AlignLeft, self.labels[0])
-                p.drawText(QRectF(area.right() - 120, area.bottom() + 4, 120, 18), Qt.AlignmentFlag.AlignRight, self.labels[-1])
+                if len(self.labels) == 1:
+                    p.drawText(QRectF(area.left(), area.bottom() + 4, area.width(), 18), Qt.AlignmentFlag.AlignCenter, self.labels[0])
+                else:
+                    p.drawText(QRectF(area.left(), area.bottom() + 4, 140, 18), Qt.AlignmentFlag.AlignLeft, self.labels[0])
+                    p.drawText(QRectF(area.right() - 140, area.bottom() + 4, 140, 18), Qt.AlignmentFlag.AlignRight, self.labels[-1])
         elif self.mode == "heatmap":
             observed = [v for v in self.tri_matrix.values() if v is not None]
             vmax = max((abs(v) for v in observed), default=1.0) or 1.0
@@ -273,5 +322,5 @@ class ReconciliaChartWidget(QWidget):
                     p.setBrush(fill)
                     p.drawRect(crect)
                     p.setPen(QColor("#FFFFFF") if ratio > 0.6 else text_primary)
-                    p.drawText(crect, Qt.AlignmentFlag.AlignCenter, f"{val:,.0f}")
+                    p.drawText(crect, Qt.AlignmentFlag.AlignCenter, _fmt_compact(val))
         p.end()

@@ -6,7 +6,7 @@ from collections import Counter
 from datetime import datetime
 from typing import Any
 
-from PySide6.QtWidgets import QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QTableView, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QTableView, QVBoxLayout, QWidget
 
 from ...i18n import t
 from ...i18n.messages import tx_state_text
@@ -37,6 +37,8 @@ class RecoveryView(QWidget):
 
         self.tbl_tx = QTableView()
         self.tbl_tx.setModel(self.model)
+        self.tbl_tx.setAlternatingRowColors(True)
+        self.tbl_tx.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.tbl_tx.horizontalHeader().setStretchLastSection(True)
         root.addWidget(self.tbl_tx, 1)
 
@@ -71,6 +73,8 @@ class RecoveryView(QWidget):
         ]
         self.model.set_data(headers, rows)
         self.tbl_tx.resizeColumnsToContents()
+        for col in range(len(headers)):
+            self.tbl_tx.setColumnWidth(col, min(175, max(75, self.tbl_tx.columnWidth(col))))
         self._update_undo_button()
         self.btn_export.setEnabled(bool(txs))
 

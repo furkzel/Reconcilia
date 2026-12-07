@@ -4,7 +4,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QTableView, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QLabel, QPushButton, QTableView, QVBoxLayout, QWidget
 
 from ...core.controls import CONTROL_CATALOG_NAMES
 from ...i18n import t
@@ -47,6 +47,7 @@ class PreflightView(QWidget):
         root = QVBoxLayout(self)
         top = QHBoxLayout()
         self.btn_preflight = QPushButton()
+        self.btn_preflight.setObjectName("PrimaryButton")
         self.lbl_summary = QLabel("-")
         self.lbl_summary.setWordWrap(True)
         top.addWidget(self.btn_preflight)
@@ -58,6 +59,8 @@ class PreflightView(QWidget):
 
         self.tbl_controls = QTableView()
         self.tbl_controls.setModel(self.model)
+        self.tbl_controls.setAlternatingRowColors(True)
+        self.tbl_controls.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.tbl_controls.horizontalHeader().setStretchLastSection(True)
         root.addWidget(self.tbl_controls, 1)
 
@@ -120,7 +123,8 @@ class PreflightView(QWidget):
                 self.lbl_reconciliation.show()
         self.model.set_data(headers, rows)
         self.tbl_controls.resizeColumnsToContents()
-        self.tbl_controls.setColumnWidth(4, min(290, self.tbl_controls.columnWidth(4)))
+        self.tbl_controls.setColumnWidth(2, max(112, self.tbl_controls.columnWidth(2)))
+        self.tbl_controls.setColumnWidth(4, min(300, self.tbl_controls.columnWidth(4)))
 
     def _summarize_amounts(self, values: dict[str, str], currency: str) -> str:
         amounts = []

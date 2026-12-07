@@ -55,12 +55,13 @@ from .workers import FunctionWorker
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, workspace: str | Path = ".reconcilia", lang: str | None = None, theme: str = "light") -> None:
+    def __init__(self, workspace: str | Path = ".reconcilia", lang: str | None = None, theme: str | None = None) -> None:
         super().__init__()
-        self.theme = "dark" if str(theme).lower() == "dark" else "light"
         self.workspace = Path(workspace)
         self.engine = ReconciliaTxEngine(self.workspace)
         self._preferences = QSettings(str(self.workspace.resolve() / "studio-ui.ini"), QSettings.Format.IniFormat)
+        pref_theme = self._preferences.value("theme", "light", type=str)
+        self.theme = "dark" if str(theme if theme is not None else pref_theme).lower() == "dark" else "light"
         self.lang = normalize_lang(lang or self._preferences.value("language", "tr", type=str))
         self.profiles = ProfileStore(self.workspace / "profiles.sqlite3")
         self.sets = TransferSetManager(self.profiles)
@@ -127,7 +128,8 @@ class MainWindow(QMainWindow):
         body.setSpacing(12)
         self.nav_rail = QListWidget()
         self.nav_rail.setObjectName("NavRail")
-        self.nav_rail.setFixedWidth(220)
+        self.nav_rail.setFixedWidth(238)
+        self.nav_rail.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.stack = QStackedWidget()
         body.addWidget(self.nav_rail)
         body.addWidget(self.stack, 1)
@@ -280,6 +282,7 @@ class MainWindow(QMainWindow):
     def set_theme(self, theme: str) -> None:
         self.theme = "dark" if str(theme).lower() == "dark" else "light"
         self.state["theme"] = self.theme
+        self._preferences.setValue("theme", self.theme)
         qss = get_stylesheet(self.theme)
         self.setStyleSheet(qss)
         app = QApplication.instance()

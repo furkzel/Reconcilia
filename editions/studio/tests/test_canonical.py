@@ -1,6 +1,7 @@
 """Canonical vector, strict parser, and K21 security tests for Reconcilia Studio."""
 from __future__ import annotations
 
+import decimal
 import json
 from decimal import Decimal
 from pathlib import Path
@@ -63,3 +64,25 @@ def test_k21_formula_security() -> None:
     assert is_dangerous_formula("='C:\\[Book.xlsx]Sheet1'!A1")
     assert is_dangerous_formula('=WEBSERVICE("https://example.com")')
     assert is_dangerous_formula("=cmd|'/c calc'!A0")
+
+
+def test_f02_high_precision_decimal_no_context_collision() -> None:
+    a = "12345678901234567890123456789"
+    b = "12345678901234567890123456788"
+    for prec in (28, 6):
+        with decimal.localcontext() as ctx:
+            ctx.prec = prec
+            enc_a = encode_cell_r2("NUMBER", a)
+            enc_b = encode_cell_r2("NUMBER", b)
+            assert enc_a == f"N:{a}"
+            assert enc_b == f"N:{b}"
+            assert enc_a != enc_b
+            assert sha256_utf8(enc_a) != sha256_utf8(enc_b)
+
+    assert encode_cell_r2("NUMBER", "100.00") == "N:100"
+    assert encode_cell_r2("NUMBER", Decimal("1E+2")) == "N:100"
+    assert encode_cell_r2("NUMBER", "-0.00") == "N:0"
+    assert encode_cell_r2("NUMBER", "448750.5000") == "N:448750.5"
+    import pytest
+    with pytest.raises(ValueError):
+        encode_cell_r2("NUMBER", Decimal("1E+5000"))

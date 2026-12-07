@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QFileDialog,
     QHBoxLayout,
@@ -102,6 +103,8 @@ class AnalyticsView(QWidget):
 
         self.tbl_out = QTableView()
         self.tbl_out.setModel(self.model)
+        self.tbl_out.setAlternatingRowColors(True)
+        self.tbl_out.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.tbl_out.horizontalHeader().setStretchLastSection(True)
         root.addWidget(self.tbl_out, 1)
 
@@ -174,9 +177,20 @@ class AnalyticsView(QWidget):
         rows = payload.get("rows", [])
         self.model.set_data(cols, rows[:200])
         self.tbl_out.resizeColumnsToContents()
+        for col in range(len(cols)):
+            self.tbl_out.setColumnWidth(col, min(280, max(95, self.tbl_out.columnWidth(col))))
+        metrics = payload.get("summary_metrics") or {}
+        metric_parts = []
+        for k, v in metrics.items():
+            if isinstance(v, list):
+                val_s = ", ".join(str(x) for x in v[:6]) + ("…" if len(v) > 6 else "")
+            else:
+                val_s = "—" if v is None else str(v)
+            metric_parts.append(f"{k}: {val_s}")
+        metrics_text = " · ".join(metric_parts) if metric_parts else "—"
         self.lbl_meta.setText(
             f"{tid} · {t('granularity', self.lang)}: {payload.get('granularity')} · "
-            f"{t('summary', self.lang)}: {json.dumps(payload.get('summary_metrics', {}), ensure_ascii=False)}"
+            f"{t('summary', self.lang)}: {metrics_text}"
         )
         self.chart_widget.apply_analytics_result(payload)
 

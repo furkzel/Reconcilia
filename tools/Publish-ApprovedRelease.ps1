@@ -9,6 +9,8 @@ param(
     [string]$BundleDir = ".local/dist/release",
     [string]$AcceptanceManifestPath = "",
     [string]$ApprovalToken = "",
+    [string]$ExpectedPublisherSubject = "",
+    [string]$ExpectedThumbprint = "",
     [switch]$AllowUnsignedInternalDryRun,
     [switch]$ConfirmPublish
 )
@@ -85,17 +87,49 @@ foreach ($af in $ActualFiles) {
 }
 
 $ActualSumsHash = (Get-FileHash -Algorithm SHA256 $SumsPath).Hash.ToLowerInvariant()
+$Acc = $null
 if (-not [string]::IsNullOrWhiteSpace($AcceptanceManifestPath)) {
-    if (-not (Test-Path $AcceptanceManifestPath)) { throw "External acceptance manifest missing: $AcceptanceManifestPath" }
-    $Acc = Get-Content $AcceptanceManifestPath -Raw | ConvertFrom-Json
+    $AccAbs = if ([IO.Path]::IsPathRooted($AcceptanceManifestPath)) { $AcceptanceManifestPath } else { Join-Path $RepoRoot $AcceptanceManifestPath }
+    if (-not (Test-Path $AccAbs)) { throw "External acceptance manifest missing: $AccAbs" }
+    $Acc = Get-Content $AccAbs -Raw | ConvertFrom-Json
     if ($Acc.git_commit -ne $HeadCommit) { throw "Acceptance manifest commit mismatch ($($Acc.git_commit) != $HeadCommit)" }
+    if (-not ($Acc.PSObject.Properties.Name -contains "git_tree_hash") -or $Acc.git_tree_hash -ne $HeadTree) {
+        throw "Acceptance manifest tree hash mismatch ($($Acc.git_tree_hash) != $HeadTree)"
+    }
     if ($Acc.sha256sums_sha256 -ne $ActualSumsHash) { throw "Acceptance manifest SHA256SUMS hash mismatch" }
+} elseif ($ConfirmPublish) {
+    throw "Refusing live publish: -AcceptanceManifestPath is required."
+}
+
+if ($ConfirmPublish) {
+    if (-not ($Acc.PSObject.Properties.Name -contains "publication_authorized") -or -not ($Acc.publication_authorized -is [bool]) -or $Acc.publication_authorized -ne $true) {
+        throw "Refusing live publish: acceptance manifest does not set publication_authorized=true."
+    }
+    if (-not ($Acc.PSObject.Properties.Name -contains "approval_token_sha256") -or ($Acc.approval_token_sha256 -notmatch '^[0-9a-f]{64}$')) {
+        throw "Refusing live publish: acceptance manifest lacks a valid SHA-256 approval_token_sha256 binding."
+    }
+    if ([string]::IsNullOrWhiteSpace($ApprovalToken)) {
+        throw "Refusing live publish: -ApprovalToken is required."
+    }
+    $TokenDigest = ([System.BitConverter]::ToString(
+        [System.Security.Cryptography.SHA256]::HashData([System.Text.Encoding]::UTF8.GetBytes($ApprovalToken))
+    ) -replace '-', '').ToLowerInvariant()
+    if ($TokenDigest -ne $Acc.approval_token_sha256) {
+        throw "Refusing live publish: -ApprovalToken digest does not match acceptance manifest approval_token_sha256."
+    }
 }
 
 # 4. Enforce full cryptographic signature verification (never mere stream presence) unless internal unsigned dry-run requested
 if (-not $AllowUnsignedInternalDryRun) {
     $VerifyScript = Join-Path $PSScriptRoot "Verify-ReleaseSignatures.ps1"
-    & $VerifyScript -BundleDir $BundleAbs
+    $VerifyParams = @{ BundleDir = $BundleAbs }
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedPublisherSubject)) {
+        $VerifyParams["ExpectedPublisherSubject"] = $ExpectedPublisherSubject
+    }
+    if (-not [string]::IsNullOrWhiteSpace($ExpectedThumbprint)) {
+        $VerifyParams["ExpectedThumbprint"] = $ExpectedThumbprint
+    }
+    & $VerifyScript @VerifyParams
     if ($LASTEXITCODE -ne 0) {
         throw "Signature verification gate failed (RT-25)."
     }
@@ -103,9 +137,9 @@ if (-not $AllowUnsignedInternalDryRun) {
 
 Write-Host "Checksum, commit ($HeadCommit), and hygiene gates verified for bundle: $BundleAbs"
 
-if (-not $ConfirmPublish -or [string]::IsNullOrWhiteSpace($ApprovalToken)) {
-    Write-Host "DRY-RUN ONLY: Supply -ConfirmPublish and a valid -ApprovalToken (with signed artifacts) to publish an approved release."
+if (-not $ConfirmPublish) {
+    Write-Host "DRY-RUN ONLY: Supply -ConfirmPublish, -AcceptanceManifestPath, and a valid -ApprovalToken (with signed artifacts) to publish an approved release."
     exit 0
 }
 
-Write-Host "Approved publish hook validated cleanly (token length=$($ApprovalToken.Length)); external transport intentionally left to organization CI/CD secret runner."
+Write-Host "Approved publish hook validated cleanly (token digest verified); external transport intentionally left to organization CI/CD secret runner."

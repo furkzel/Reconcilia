@@ -150,3 +150,34 @@ def test_ui_navigation_themes_languages_and_end_to_end_flow(tmp_path: Path) -> N
     assert win.view_recovery.lbl_status.text() == "Geri alma doğrulandı"
     win.close()
     app.processEvents()
+
+
+def test_chart_edge_states_and_theme_persistence(tmp_path: Path) -> None:
+    app = QApplication.instance() or QApplication([])
+    ws = tmp_path / ".reconcilia"
+    win = MainWindow(workspace=ws, lang="tr")
+    assert win.theme == "light"
+    win.set_theme("dark")
+    win.close()
+
+    win_reloaded = MainWindow(workspace=ws)
+    assert win_reloaded.theme == "dark"
+    chart = win_reloaded.view_analytics.chart_widget
+    chart.resize(700, 250)
+
+    chart.set_empty("A1", "Veri yok")
+    assert chart.mode == "empty"
+    assert not chart.grab().isNull()
+
+    chart.set_bar_data("A3", ["OTO", "HAYAT", "IPTAL"], [1250000.0, 450000.5, -125000.0])
+    assert chart.mode == "bar"
+    assert not chart.grab().isNull()
+
+    chart.set_line_data("A2", ["2025-01", "2025-02", "2025-03"], [100.0, None, 300.0])
+    assert chart.mode == "line"
+    assert not chart.grab().isNull()
+
+    chart.set_heatmap_data("A4", ["2024", "2025"], [1, 2], {("2024", 1): 1000.0, ("2024", 2): 1500.0, ("2025", 1): 400.0, ("2025", 2): None})
+    assert chart.mode == "heatmap"
+    assert not chart.grab().isNull()
+    win_reloaded.close()

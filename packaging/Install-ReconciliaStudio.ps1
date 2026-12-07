@@ -5,7 +5,8 @@ param(
     [string]$WheelhouseDir = ".local/dist/wheelhouse",
     [string]$PythonSpec = "3.13",
     [string]$PythonExe = "",
-    [string]$LockFile = ""
+    [string]$LockFile = "",
+    [string]$SumsFile = ""
 )
 
 Set-StrictMode -Version Latest
@@ -59,16 +60,26 @@ $env:PIP_DISABLE_PIP_VERSION_CHECK = "1"
 if ($LASTEXITCODE -ne 0) { throw "Hash-locked offline dependency install failed with exit code $LASTEXITCODE" }
 
 # 2) Verify and install the reconcilia_studio wheel without touching any index
-$AppWhl = Get-ChildItem $WheelAbs -Filter "reconcilia_studio-*.whl" | Select-Object -First 1
-if (-not $AppWhl) { throw "Missing reconcilia_studio wheel in $WheelAbs" }
+$AppWhls = @(Get-ChildItem $WheelAbs -Filter "reconcilia_studio-*.whl" -File)
+if ($AppWhls.Count -ne 1) {
+    throw "Expected exactly 1 reconcilia_studio wheel in $WheelAbs, found $($AppWhls.Count)."
+}
+$AppWhl = $AppWhls[0]
 
-$BundleSums = Join-Path (Split-Path $WheelAbs -Parent) "SHA256SUMS.txt"
-if (Test-Path $BundleSums) {
-    $ActualAppHash = (Get-FileHash -Algorithm SHA256 $AppWhl.FullName).Hash.ToLowerInvariant()
-    $Matched = Get-Content $BundleSums | Where-Object { $_ -match "^$ActualAppHash\s+.*$([regex]::Escape($AppWhl.Name))$" }
-    if (-not $Matched) {
-        throw "SHA-256 mismatch for $($AppWhl.Name) against $BundleSums ($ActualAppHash)"
-    }
+$BundleSums = if (-not [string]::IsNullOrWhiteSpace($SumsFile)) {
+    if ([IO.Path]::IsPathRooted($SumsFile)) { $SumsFile } else { Join-Path $RepoRoot $SumsFile }
+} else {
+    Join-Path (Split-Path $WheelAbs -Parent) "SHA256SUMS.txt"
+}
+if (-not (Test-Path -LiteralPath $BundleSums)) {
+    throw "Missing trusted SHA256SUMS.txt manifest at $BundleSums; refusing unverified reconcilia_studio wheel installation."
+}
+$ActualAppHash = (Get-FileHash -Algorithm SHA256 -LiteralPath $AppWhl.FullName).Hash.ToLowerInvariant()
+$Matched = Get-Content -LiteralPath $BundleSums | Where-Object {
+    $_ -match "^$ActualAppHash\s+(?:.*/)?$([regex]::Escape($AppWhl.Name))$"
+}
+if (-not $Matched) {
+    throw "SHA-256 mismatch for $($AppWhl.Name) against $BundleSums ($ActualAppHash)"
 }
 
 & $Py -B -m pip install --no-index --no-deps --force-reinstall $AppWhl.FullName

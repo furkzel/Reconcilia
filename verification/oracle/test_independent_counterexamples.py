@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import decimal
 import unittest
 from decimal import Decimal
 
@@ -77,6 +78,26 @@ class IndependentCounterexampleTests(unittest.TestCase):
         })
         k22 = next(r for r in b["results"] if r["control_id"] == "K22")
         self.assertEqual(k22["status"], "BLOCK")
+
+    def test_f02_high_precision_decimal_no_context_collision(self) -> None:
+        a = "12345678901234567890123456789"
+        b = "12345678901234567890123456788"
+        for prec in (28, 6):
+            with decimal.localcontext() as ctx:
+                ctx.prec = prec
+                enc_a = or_can.encode_cell_r2("NUMBER", a)
+                enc_b = or_can.encode_cell_r2("NUMBER", b)
+                self.assertEqual(enc_a, f"N:{a}")
+                self.assertEqual(enc_b, f"N:{b}")
+                self.assertNotEqual(enc_a, enc_b)
+                self.assertNotEqual(or_can.sha256_utf8(enc_a), or_can.sha256_utf8(enc_b))
+
+        self.assertEqual(or_can.encode_cell_r2("NUMBER", "100.00"), "N:100")
+        self.assertEqual(or_can.encode_cell_r2("NUMBER", Decimal("1E+2")), "N:100")
+        self.assertEqual(or_can.encode_cell_r2("NUMBER", "-0.00"), "N:0")
+        self.assertEqual(or_can.encode_cell_r2("NUMBER", "448750.5000"), "N:448750.5")
+        with self.assertRaises(ValueError):
+            or_can.encode_cell_r2("NUMBER", Decimal("1E+5000"))
 
 
 if __name__ == "__main__":

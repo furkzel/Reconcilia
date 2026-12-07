@@ -141,6 +141,14 @@ def test_oracle_vs_studio_filters_controls_analytics_and_transfer(tmp_path: Path
     expected_hash = or_can.hash_records_r2(rows)
     assert tr["audit_event"]["metrics"]["written_sha256"] == expected_hash
 
+    # High-precision 29-digit distinctness parity (Oracle == Studio)
+    hi_a = "12345678901234567890123456789"
+    hi_b = "12345678901234567890123456788"
+    assert or_can.encode_cell_r2("NUMBER", hi_a) == st_can.encode_cell_r2("NUMBER", hi_a) == f"N:{hi_a}"
+    assert or_can.encode_cell_r2("NUMBER", hi_b) == st_can.encode_cell_r2("NUMBER", hi_b) == f"N:{hi_b}"
+    assert or_can.hash_records_r2([[hi_a]]) == st_can.hash_records_r2([[hi_a]])
+    assert or_can.hash_records_r2([[hi_a]]) != st_can.hash_records_r2([[hi_b]])
+
 
 @pytest.mark.skipif(not (EXCEL_PYTHON.is_file() and XLSM_PATH.is_file()), reason="Native Excel COM environment not present")
 def test_three_way_oracle_studio_excel_parity(tmp_path: Path) -> None:
