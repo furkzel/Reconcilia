@@ -8,6 +8,16 @@ on:
         required: true
         type: boolean
         default: false
+      enable_txt_downloads:
+        description: "Attach owner-authorized HTTPS TXT release links (v2.0.0rc4 plain-text archives only)"
+        required: false
+        type: boolean
+        default: false
+      approved_release_tag:
+        description: "Release tag hosting the verified TXT ZIPs/text files (required if enable_txt_downloads is true)"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -41,7 +51,26 @@ jobs:
       - name: Compute deterministic candidate package metadata (ephemeral, never uploaded)
         run: python -B packaging/build_text_release.py --out .local/release-meta
       - name: Build isolated public-safe Pages output
-        run: python -B packaging/build_pages_site.py --out .local/pages-public --mode public-safe --package-manifest .local/release-meta/package-manifest.json
+        run: |
+          if [ "${{ inputs.enable_txt_downloads }}" = "true" ]; then
+            if [ -z "${{ inputs.approved_release_tag }}" ]; then
+              echo "approved_release_tag is required when enable_txt_downloads is true."
+              exit 1
+            fi
+            python -B packaging/build_pages_site.py \
+              --out .local/pages-public \
+              --mode public-safe \
+              --screenshots-dir portal/assets/screens \
+              --package-manifest .local/release-meta/package-manifest.json \
+              --authorize-txt-downloads \
+              --approved-release-base "${{ github.server_url }}/${{ github.repository }}/releases/download/${{ inputs.approved_release_tag }}"
+          else
+            python -B packaging/build_pages_site.py \
+              --out .local/pages-public \
+              --mode public-safe \
+              --screenshots-dir portal/assets/screens \
+              --package-manifest .local/release-meta/package-manifest.json
+          fi
       - name: Verify public-safe output contains no archives or forbidden assets
         run: |
           python -B -c "from pathlib import Path; p = Path('.local/pages-public'); assert not (p / 'downloads').exists(); forbidden = [x for x in p.rglob('*') if x.is_file() and x.name != '.nojekyll' and x.suffix.lower() not in {'.html', '.css', '.js', '.json', '.png', '.svg'}]; assert not forbidden, forbidden"

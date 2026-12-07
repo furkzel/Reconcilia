@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import struct
 import sys
 from pathlib import Path
 
@@ -40,6 +41,53 @@ FORBIDDEN_EXTENSIONS = {
     ".png", ".jpg", ".jpeg", ".pdf", ".pyc", ".pyo", ".whl",
 }
 
+ALLOWED_PORTAL_SCREENSHOTS = {
+    "portal/assets/screens/excel-panel.png",
+    "portal/assets/screens/excel-kontroller.png",
+    "portal/assets/screens/excel-denetim.png",
+    "portal/assets/screens/studio-overview.png",
+    "portal/assets/screens/studio-preflight.png",
+    "portal/assets/screens/studio-analytics-a4.png",
+}
+
+PNG_SIG = b"\x89PNG\r\n\x1a\n"
+PNG_SAFE_CHUNKS = {
+    b"IHDR", b"PLTE", b"IDAT", b"IEND",
+    b"tRNS", b"gAMA", b"cHRM", b"sRGB", b"iCCP", b"pHYs", b"bKGD",
+}
+PNG_MAX_BYTES = 512 * 1024
+
+
+def _validate_allowlisted_png(path: Path, rel: str) -> str | None:
+    raw = path.read_bytes()
+    if len(raw) > PNG_MAX_BYTES:
+        return f"Allowlisted PNG exceeds {PNG_MAX_BYTES} bytes: {rel} ({len(raw)})"
+    if not raw.startswith(PNG_SIG):
+        return f"Invalid PNG signature in allowlisted asset: {rel}"
+    pos = len(PNG_SIG)
+    saw_iend = False
+    while pos < len(raw):
+        if pos + 12 > len(raw):
+            return f"Truncated PNG chunk in allowlisted asset: {rel}"
+        length = struct.unpack(">I", raw[pos : pos + 4])[0]
+        ctype = raw[pos + 4 : pos + 8]
+        end = pos + 12 + length
+        if end > len(raw):
+            return f"Corrupt PNG chunk bounds in allowlisted asset: {rel}"
+        if ctype not in PNG_SAFE_CHUNKS:
+            return f"Forbidden PNG metadata/auxiliary chunk {ctype!r} in {rel}"
+        pos = end
+        if ctype == b"IEND":
+            saw_iend = True
+            break
+    if not saw_iend or pos != len(raw):
+        return f"Unexpected trailing/missing IEND chunk in allowlisted PNG: {rel}"
+    text_view = raw.decode("latin-1")
+    for name, rx in TEXT_PATTERNS.items():
+        if rx.search(text_view):
+            return f"OPSEC/HYGIENE pattern [{name}] matched in allowlisted PNG bytes: {rel}"
+    return None
+
 FORBIDDEN_DIR_NAMES = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", "dist", "build", "wheelhouse"}
 
 TEXT_PATTERNS = {
@@ -73,6 +121,12 @@ def main() -> int:
             continue
 
         rel = p.relative_to(ROOT).as_posix()
+        if rel in ALLOWED_PORTAL_SCREENSHOTS:
+            png_err = _validate_allowlisted_png(p, rel)
+            if png_err:
+                errors.append(png_err)
+            continue
+
         if p.suffix.lower() in FORBIDDEN_EXTENSIONS:
             errors.append(f"FORBIDDEN binary/artifact extension: {rel}")
             continue

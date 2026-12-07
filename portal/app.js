@@ -18,8 +18,10 @@
       ],
       statusCandidate: "Aday Sürüm (2.0.0rc4) — Kurumsal imza, lisans ve genel yayın onayı bekleniyor (publication_authorized=false).",
       statusQa: "Yerel QA Önizlemesi Aktif — Yalnızca localhost üzerinden doğrulanan aday .zip/.txt dosyaları etkin.",
+      statusPublished: "Aday Sürüm (2.0.0rc4) — Değerlendirme için yetkili TXT (.zip/.txt) indirmeleri etkin (All Rights Reserved; ayrı kurumsal imza/wheel kanalı).",
       pillCandidate: "! 2.0.0rc4 · Onay Bekliyor",
       pillQa: "✓ 2.0.0rc4 · Yerel QA Önizleme",
+      pillPublished: "✓ 2.0.0rc4 · TXT İndirme Etkin",
       heroKicker: "ÇEVRİMDIŞI AKTÜERYAL VERİ OPERASYONLARI · 2.0.0RC4",
       heroTitle: "Çift motorlu, geri alınabilir ve denetlenebilir aktüeryal veri aktarımı.",
       heroLead:
@@ -112,6 +114,8 @@
         "Yayın Onayı Bekleniyor (publication_authorized=false): Genel GitHub Pages sitesinde indirilebilir ikili/arşiv barındırılmaz. İki ayrı gereksinim not edilmelidir: (1) Yönetilen kurumlarda Excel çalışma kitabı henüz imzasızdır (RT-25); (2) Studio kurulumu ayrı olarak dağıtılan onaylı CPython 3.12/3.13 ve çevrimdışı --wheelhouse paketlerini gerektirir.",
       calloutQa:
         "Yerel QA Önizleme Modu: Aşağıdaki bağlantılar yalnızca localhost üzerindeki doğrulanmış .local/dist/r02 çıktısına işaret eder. Gerçek yayından önce imza (RT-25) ve lisans onayları gereklidir.",
+      calloutPublished:
+        "Yetkili TXT Aday İndirmeleri Etkin (2.0.0rc4): Düz metin (.zip/.txt) değerlendirme arşivleri resmi GitHub Release üzerinden SHA-256 doğrulamalı olarak sunulur (All Rights Reserved — değerlendirme amaçlı). Yönetilen kurumsal Excel ortamlarında imzalı .xlsm (RT-25) ve Studio için onaylı CPython 3.12/3.13 + ayrı --wheelhouse gereksinimleri devam eder.",
       copyHash: "SHA-256 Kopyala",
       copied: "Kopyalandı",
       copyCmd: "Komutu Kopyala",
@@ -185,7 +189,7 @@
       ],
       licenseHeaders: ["Bileşen", "Kapsam", "Lisans", "Durum"],
       licenseRows: [
-        ["Reconcilia (Excel & Studio)", "Ana uygulama ve şemalar", "All Rights Reserved", "Sahiplik / lisans onayı bekleniyor"],
+        ["Reconcilia (Excel & Studio)", "Ana uygulama ve şemalar", "All Rights Reserved", "TXT değerlendirme indirmeleri yetkili; genel lisans bekleniyor"],
         ["polars, fastexcel, openpyxl, et-xmlfile", "Studio veri motoru", "MIT", "NOTICE.md içinde atıflı"],
         ["XlsxWriter", "Excel dışa aktarım", "BSD-2-Clause", "NOTICE.md içinde atıflı"],
         ["PySide6-Essentials, shiboken6", "Studio masaüstü UI (Qt)", "LGPL-3.0-only", "Uyum değerlendirmesi bekleniyor"]
@@ -206,8 +210,10 @@
       ],
       statusCandidate: "Release Candidate (2.0.0rc4) — Corporate signing, licensing, and public release approval pending (publication_authorized=false).",
       statusQa: "Local QA Preview Active — Verified .zip/.txt artifacts enabled strictly over localhost.",
+      statusPublished: "Release Candidate (2.0.0rc4) — Authorized TXT-only (.zip/.txt) evaluation downloads active (All Rights Reserved; separate binary/wheel prerequisites apply).",
       pillCandidate: "! 2.0.0rc4 · Approval Pending",
       pillQa: "✓ 2.0.0rc4 · Local QA Preview",
+      pillPublished: "✓ 2.0.0rc4 · TXT Downloads Active",
       heroKicker: "OFFLINE ACTUARIAL DATA OPERATIONS · 2.0.0RC4",
       heroTitle: "Dual-engine, reversible, and auditable actuarial spreadsheet operations.",
       heroLead:
@@ -300,6 +306,8 @@
         "Publication Pending Approval (publication_authorized=false): Public GitHub Pages does not serve downloadable archives yet. Keep two prerequisites in mind: (1) Excel .xlsm builds remain unsigned (RT-25) pending corporate signing; (2) Studio requires separately supplied approved CPython 3.12/3.13 and offline --wheelhouse packages.",
       calloutQa:
         "Local QA Preview Mode: Download links below resolve exclusively to verified local .local/dist/r02 artifacts over localhost.",
+      calloutPublished:
+        "Authorized TXT Evaluation Downloads Active (2.0.0rc4): Official plain-text (.zip/.txt) candidate packages are served from GitHub Releases with SHA-256 verification (All Rights Reserved — inspection/evaluation only). Managed corporate Excel deployments still require an IT-signed .xlsm (RT-25), and Studio requires approved CPython 3.12/3.13 plus the separate offline --wheelhouse.",
       copyHash: "Copy SHA-256",
       copied: "Copied",
       copyCmd: "Copy Command",
@@ -373,7 +381,7 @@
       ],
       licenseHeaders: ["Component", "Role", "License", "Status"],
       licenseRows: [
-        ["Reconcilia (Excel & Studio)", "Core engines, schemas & UI", "All Rights Reserved", "Ownership & license assignment pending"],
+        ["Reconcilia (Excel & Studio)", "Core engines, schemas & UI", "All Rights Reserved", "TXT evaluation downloads authorized; general license pending"],
         ["polars, fastexcel, openpyxl, et-xmlfile", "Studio data pipeline", "MIT", "Attributed in NOTICE.md"],
         ["XlsxWriter", "Workbook writer", "BSD-2-Clause", "Attributed in NOTICE.md"],
         ["PySide6-Essentials, shiboken6", "Studio desktop UI (Qt)", "LGPL-3.0-only", "Compliance review pending"]
@@ -394,8 +402,10 @@
       ],
       statusCandidate: "Version candidate (2.0.0rc4) — Signature d’entreprise, licence et autorisation de publication en attente (publication_authorized=false).",
       statusQa: "Aperçu QA local actif — Archives .zip/.txt vérifiées disponibles uniquement via localhost.",
+      statusPublished: "Version candidate (2.0.0rc4) — Téléchargements TXT d’évaluation autorisés actifs (All Rights Reserved ; prérequis binaires séparés).",
       pillCandidate: "! 2.0.0rc4 · En attente",
       pillQa: "✓ 2.0.0rc4 · Aperçu QA local",
+      pillPublished: "✓ 2.0.0rc4 · TXT Actifs",
       heroKicker: "OPÉRATIONS ACTUARIELLES HORS LIGNE · 2.0.0RC4",
       heroTitle: "Transferts de données actuarielles réversibles, auditables et double moteur.",
       heroLead:
@@ -488,6 +498,8 @@
         "Publication en attente d’approbation (publication_authorized=false) : Aucun paquet binaire n’est servi publiquement sur GitHub Pages. Deux prérequis distincts : (1) le classeur Excel .xlsm reste non signé (RT-25) ; (2) Studio requiert CPython 3.12/3.13 approuvé et un dossier --wheelhouse hors ligne distribués séparément.",
       calloutQa:
         "Mode Aperçu QA local : Les liens ci-dessous pointent uniquement vers les paquets vérifiés dans .local/dist/r02 via localhost.",
+      calloutPublished:
+        "Téléchargements TXT d’évaluation autorisés (2.0.0rc4) : Les archives texte (.zip/.txt) officielles sont servies depuis GitHub Releases avec contrôle SHA-256 (All Rights Reserved — évaluation uniquement). Les postes Excel gérés requièrent toujours un .xlsm signé (RT-25) et Studio exige CPython 3.12/3.13 approuvé plus le --wheelhouse hors ligne séparé.",
       copyHash: "Copier SHA-256",
       copied: "Copié",
       copyCmd: "Copier la commande",
@@ -561,7 +573,7 @@
       ],
       licenseHeaders: ["Composant", "Rôle", "Licence", "Statut"],
       licenseRows: [
-        ["Reconcilia (Excel & Studio)", "Moteurs, schémas & UI", "All Rights Reserved", "Validation propriété & licence en attente"],
+        ["Reconcilia (Excel & Studio)", "Moteurs, schémas & UI", "All Rights Reserved", "Téléchargements TXT d’évaluation autorisés ; licence générale en attente"],
         ["polars, fastexcel, openpyxl, et-xmlfile", "Pipeline de données", "MIT", "Cité dans NOTICE.md"],
         ["XlsxWriter", "Écriture Excel", "BSD-2-Clause", "Cité dans NOTICE.md"],
         ["PySide6-Essentials, shiboken6", "Interface Studio (Qt)", "LGPL-3.0-only", "Revue de conformité en attente"]
@@ -710,11 +722,15 @@
       btn.setAttribute("aria-pressed", active ? "true" : "false");
     });
 
+    var packages = state.manifest.packages || [];
+    var pubActive = state.manifest.publication_authorized === true && packages.some(function (p) {
+      return isSafeHttpsUrl(p.approved_url);
+    });
     var qaActive = isLocalhost() && isPreviewQuery() && Object.keys(state.qaVerifiedDownloads).length > 0;
     var strip = document.getElementById("status-strip");
-    strip.setAttribute("data-mode", qaActive ? "qa" : "candidate");
-    setText("status-strip-text", qaActive ? t.statusQa : t.statusCandidate);
-    setText("status-strip-pill", qaActive ? t.pillQa : t.pillCandidate);
+    strip.setAttribute("data-mode", (pubActive || qaActive) ? "qa" : "candidate");
+    setText("status-strip-text", pubActive ? t.statusPublished : (qaActive ? t.statusQa : t.statusCandidate));
+    setText("status-strip-pill", pubActive ? t.pillPublished : (qaActive ? t.pillQa : t.pillCandidate));
   }
 
   function renderHeroAndEditions(t) {
@@ -883,14 +899,17 @@
     setText("downloads-title", t.downloadsTitle);
     setText("downloads-lead", t.downloadsLead);
 
+    var packages = state.manifest.packages || [];
+    var pubActive = state.manifest.publication_authorized === true && packages.some(function (p) {
+      return isSafeHttpsUrl(p.approved_url);
+    });
     var qaActive = isLocalhost() && isPreviewQuery() && Object.keys(state.qaVerifiedDownloads).length > 0;
     var callout = document.getElementById("downloads-callout");
-    callout.setAttribute("data-tone", qaActive ? "pass" : "warn");
-    callout.textContent = qaActive ? t.calloutQa : t.calloutPending;
+    callout.setAttribute("data-tone", (pubActive || qaActive) ? "pass" : "warn");
+    callout.textContent = pubActive ? t.calloutPublished : (qaActive ? t.calloutQa : t.calloutPending);
 
     var grid = document.getElementById("packages-grid");
     grid.innerHTML = "";
-    var packages = state.manifest.packages || [];
 
     if (!packages.length) {
       var empty = el("div", "empty-note", t.calloutPending);
@@ -926,6 +945,7 @@
         if (approved) {
           var pubLink = el("a", "btn btn-primary", t.downloadBtn);
           pubLink.href = pkg.approved_url;
+          pubLink.rel = "noopener noreferrer";
           actions.appendChild(pubLink);
         } else if (localVerified) {
           var qaLink = el("a", "btn btn-primary", t.downloadBtn);

@@ -221,6 +221,8 @@ def build_pages_site(
     screenshots_dir: Path | None = None,
     source_dir: Path | None = None,
     allow_dirty: bool = False,
+    authorize_txt_downloads: bool = False,
+    approved_release_base: str = "",
 ) -> dict[str, Any]:
     if mode not in {"public-safe", "qa-preview"}:
         raise ValueError(f"Unsupported mode: {mode}")
@@ -268,6 +270,21 @@ def build_pages_site(
 
     packages_manifest = _load_package_metadata(package_manifest, release_dir=release_dir)
 
+    publication_authorized = False
+    downloads_enabled = False
+    if authorize_txt_downloads:
+        if mode != "public-safe":
+            raise ValueError("--authorize-txt-downloads is supported only in public-safe mode")
+        if not packages_manifest:
+            raise ValueError("--authorize-txt-downloads requires non-empty --package-manifest metadata")
+        base = approved_release_base.strip().rstrip("/")
+        if not base.startswith("https://") or any(ch.isspace() for ch in base):
+            raise ValueError(f"--approved-release-base must be a valid https:// URL without spaces: {approved_release_base!r}")
+        for pkg in packages_manifest:
+            pkg["approved_url"] = f"{base}/{pkg['name']}"
+        publication_authorized = True
+        downloads_enabled = True
+
     if mode == "qa-preview":
         if release_dir is None or package_manifest is None:
             raise ValueError("qa-preview mode requires both --release-dir and --package-manifest")
@@ -300,8 +317,8 @@ def build_pages_site(
         "version": "2.0.0rc4",
         "status": "release-candidate",
         "mode": mode,
-        "publication_authorized": False,
-        "downloads_enabled": False,
+        "publication_authorized": publication_authorized,
+        "downloads_enabled": downloads_enabled,
         "source_commit": commit,
         "packages": packages_manifest,
         "screenshots": screenshots_manifest,
@@ -324,6 +341,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--screenshots-dir", help="Optional directory containing sanitized PNG previews")
     parser.add_argument("--source-dir", help="Optional portal source directory (default: committed Git HEAD)")
     parser.add_argument("--allow-dirty", action="store_true", help="Allow building from HEAD even with unstaged local edits")
+    parser.add_argument(
+        "--authorize-txt-downloads",
+        action="store_true",
+        help="Attach verified HTTPS GitHub Release download URLs to TXT candidate packages (owner-authorized only)",
+    )
+    parser.add_argument(
+        "--approved-release-base",
+        default="",
+        help="Approved HTTPS base URL hosting the 4 TXT/ZIP assets (e.g. https://.../releases/download/v2.0.0rc4)",
+    )
     args = parser.parse_args(argv)
 
     manifest = build_pages_site(
@@ -334,6 +361,8 @@ def main(argv: list[str] | None = None) -> int:
         screenshots_dir=Path(args.screenshots_dir) if args.screenshots_dir else None,
         source_dir=Path(args.source_dir) if args.source_dir else None,
         allow_dirty=args.allow_dirty,
+        authorize_txt_downloads=args.authorize_txt_downloads,
+        approved_release_base=args.approved_release_base,
     )
     print(
         f"Built Pages output ({manifest['mode']}) at {args.out}: "

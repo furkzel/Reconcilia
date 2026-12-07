@@ -164,6 +164,41 @@ class PagesSiteTests(unittest.TestCase):
             ])
             self.assertFalse((pub_out / "downloads").exists())
 
+    def test_authorize_txt_downloads_attaches_https_urls_and_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            release_dir = tmp_path / "release"
+            release_dir.mkdir()
+            pkg_manifest = self._write_fake_release(release_dir)
+
+            pub_out = tmp_path / "pages-public-auth"
+            base_url = "https://github.com/example/Reconcilia/releases/download/v2.0.0rc4"
+            manifest = build_pages_site.build_pages_site(
+                out_dir=pub_out,
+                mode="public-safe",
+                package_manifest=pkg_manifest,
+                screenshots_dir=ROOT / "portal" / "assets" / "screens",
+                source_dir=ROOT / "portal",
+                authorize_txt_downloads=True,
+                approved_release_base=base_url + "/",
+            )
+            self.assertTrue(manifest["publication_authorized"])
+            self.assertTrue(manifest["downloads_enabled"])
+            self.assertFalse((pub_out / "downloads").exists())
+            self.assertEqual(len(manifest["screenshots"]), len(build_pages_site.SCREENSHOT_CATALOG))
+            for pkg in manifest["packages"]:
+                self.assertEqual(pkg["approved_url"], f"{base_url}/{pkg['name']}")
+
+            with self.assertRaises(ValueError):
+                build_pages_site.build_pages_site(
+                    out_dir=tmp_path / "pages-bad-scheme",
+                    mode="public-safe",
+                    package_manifest=pkg_manifest,
+                    source_dir=ROOT / "portal",
+                    authorize_txt_downloads=True,
+                    approved_release_base="http://github.com/example/Reconcilia/releases/download/v2.0.0rc4",
+                )
+
     def test_pages_deploy_workflow_invariants(self) -> None:
         wf = (ROOT / ".github" / "workflows" / "pages-deploy.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", wf)
@@ -172,6 +207,8 @@ class PagesSiteTests(unittest.TestCase):
         self.assertIn("default: false", wf)
         self.assertIn("name: github-pages", wf)
         self.assertIn("--mode public-safe", wf)
+        self.assertIn("--screenshots-dir portal/assets/screens", wf)
+        self.assertIn("--package-manifest .local/release-meta/package-manifest.json", wf)
         self.assertIn("actions/configure-pages@v5", wf)
         self.assertIn("actions/upload-pages-artifact@v3", wf)
         self.assertIn("actions/deploy-pages@v4", wf)
