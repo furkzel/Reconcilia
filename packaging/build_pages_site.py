@@ -154,17 +154,19 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _load_package_metadata(manifest_path: Path | None) -> list[dict[str, Any]]:
+def _load_package_metadata(manifest_path: Path | None, release_dir: Path | None = None) -> list[dict[str, Any]]:
     if manifest_path is None:
         return []
     raw = json.loads(manifest_path.read_text(encoding="utf-8"))
     packages_raw = raw.get("packages") or []
     entries: list[dict[str, Any]] = []
+    seen: set[str] = set()
     allowed = set(ALLOWED_RELEASE_FILES)
     for item in packages_raw:
-        name = str(item.get("name", ""))
-        if name not in allowed:
+        name = str(item.get("name") or item.get("filename") or "")
+        if name not in allowed or name in seen:
             continue
+        seen.add(name)
         entries.append(
             {
                 "name": name,
@@ -173,6 +175,22 @@ def _load_package_metadata(manifest_path: Path | None) -> list[dict[str, Any]]:
                 "kind": "zip" if name.endswith(".zip") else "txt",
             }
         )
+    search_dir = release_dir if release_dir is not None else manifest_path.parent
+    for extra in ("SHA256SUMS.txt", "CHANGELOG.txt"):
+        if extra in seen:
+            continue
+        extra_path = search_dir / extra
+        if extra_path.is_file():
+            raw_bytes = extra_path.read_bytes()
+            seen.add(extra)
+            entries.append(
+                {
+                    "name": extra,
+                    "bytes": len(raw_bytes),
+                    "sha256": _sha256_bytes(raw_bytes),
+                    "kind": "txt",
+                }
+            )
     return entries
 
 
@@ -248,7 +266,7 @@ def build_pages_site(
                 }
             )
 
-    packages_manifest = _load_package_metadata(package_manifest)
+    packages_manifest = _load_package_metadata(package_manifest, release_dir=release_dir)
 
     if mode == "qa-preview":
         if release_dir is None or package_manifest is None:

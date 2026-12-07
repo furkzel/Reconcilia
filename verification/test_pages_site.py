@@ -111,6 +111,59 @@ class PagesSiteTests(unittest.TestCase):
                     source_dir=ROOT / "portal",
                 )
 
+    def test_accepts_build_text_release_filename_schema_and_sidecars(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            release_dir = tmp_path / "release"
+            release_dir.mkdir()
+            excel_bytes = b"PK\x05\x06" + b"\x00" * 18
+            studio_bytes = b"PK\x05\x06" + b"\x00" * 18
+            changelog_bytes = b"Reconcilia 2.0.0rc4\n"
+            (release_dir / "Reconcilia-Excel-2.0.0rc4-TXT.zip").write_bytes(excel_bytes)
+            (release_dir / "Reconcilia-Studio-2.0.0rc4-TXT.zip").write_bytes(studio_bytes)
+            (release_dir / "CHANGELOG.txt").write_bytes(changelog_bytes)
+            sums = (
+                f"{hashlib.sha256(excel_bytes).hexdigest()}  Reconcilia-Excel-2.0.0rc4-TXT.zip\n"
+                f"{hashlib.sha256(studio_bytes).hexdigest()}  Reconcilia-Studio-2.0.0rc4-TXT.zip\n"
+                f"{hashlib.sha256(changelog_bytes).hexdigest()}  CHANGELOG.txt\n"
+            )
+            (release_dir / "SHA256SUMS.txt").write_text(sums, encoding="utf-8")
+            pkg_manifest = release_dir / "package-manifest.json"
+            pkg_manifest.write_text(
+                json.dumps(
+                    {
+                        "version": "2.0.0rc4",
+                        "packages": [
+                            {
+                                "filename": "Reconcilia-Excel-2.0.0rc4-TXT.zip",
+                                "bytes": len(excel_bytes),
+                                "sha256": hashlib.sha256(excel_bytes).hexdigest(),
+                            },
+                            {
+                                "filename": "Reconcilia-Studio-2.0.0rc4-TXT.zip",
+                                "bytes": len(studio_bytes),
+                                "sha256": hashlib.sha256(studio_bytes).hexdigest(),
+                            },
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            pub_out = tmp_path / "pages-public"
+            manifest = build_pages_site.build_pages_site(
+                out_dir=pub_out,
+                mode="public-safe",
+                package_manifest=pkg_manifest,
+                source_dir=ROOT / "portal",
+            )
+            self.assertEqual([p["name"] for p in manifest["packages"]], [
+                "Reconcilia-Excel-2.0.0rc4-TXT.zip",
+                "Reconcilia-Studio-2.0.0rc4-TXT.zip",
+                "SHA256SUMS.txt",
+                "CHANGELOG.txt",
+            ])
+            self.assertFalse((pub_out / "downloads").exists())
+
     def test_pages_deploy_workflow_invariants(self) -> None:
         wf = (ROOT / ".github" / "workflows" / "pages-deploy.yml").read_text(encoding="utf-8")
         self.assertIn("workflow_dispatch:", wf)

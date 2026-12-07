@@ -898,9 +898,10 @@
       grid.appendChild(empty);
     } else {
       packages.forEach(function (pkg) {
+        var pkgName = pkg.name || pkg.filename || "package";
         var card = el("article", "card");
         var head = el("div", "pkg-head");
-        head.appendChild(el("h3", "pkg-name", pkg.name || "package"));
+        head.appendChild(el("h3", "pkg-name", pkgName));
         var sizeText = typeof pkg.bytes === "number" ? pkg.bytes.toLocaleString(state.lang) + " " + t.bytesSuffix : "-";
         head.appendChild(el("span", "pkg-size", sizeText));
         card.appendChild(head);
@@ -920,7 +921,7 @@
 
         var actions = el("div", "pkg-actions");
         var approved = state.manifest.publication_authorized === true && isSafeHttpsUrl(pkg.approved_url);
-        var localVerified = isLocalhost() && isPreviewQuery() && Boolean(state.qaVerifiedDownloads[pkg.name]);
+        var localVerified = isLocalhost() && isPreviewQuery() && Boolean(state.qaVerifiedDownloads[pkgName]);
 
         if (approved) {
           var pubLink = el("a", "btn btn-primary", t.downloadBtn);
@@ -928,8 +929,8 @@
           actions.appendChild(pubLink);
         } else if (localVerified) {
           var qaLink = el("a", "btn btn-primary", t.downloadBtn);
-          qaLink.href = "./downloads/" + encodeURIComponent(pkg.name);
-          qaLink.setAttribute("download", pkg.name);
+          qaLink.href = "./downloads/" + encodeURIComponent(pkgName);
+          qaLink.setAttribute("download", pkgName);
           actions.appendChild(qaLink);
         } else {
           actions.appendChild(el("span", "status-badge-pending", t.pendingBadge));
@@ -1053,11 +1054,15 @@
       return Promise.resolve();
     }
     var checks = packages.map(function (pkg) {
-      var url = "./downloads/" + encodeURIComponent(pkg.name);
+      var pkgName = pkg.name || pkg.filename || "";
+      if (!pkgName) {
+        return Promise.resolve();
+      }
+      var url = "./downloads/" + encodeURIComponent(pkgName);
       return fetch(url, { method: "HEAD", cache: "no-store" })
         .then(function (resp) {
           if (resp.ok) {
-            state.qaVerifiedDownloads[pkg.name] = true;
+            state.qaVerifiedDownloads[pkgName] = true;
           }
         })
         .catch(function () {});
