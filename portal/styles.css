@@ -110,6 +110,17 @@ a:hover {
   padding: 0 1.25rem;
 }
 
+section[id] {
+  scroll-margin-top: 78px;
+}
+
+.hero-grid > *,
+.card-grid-2 > *,
+.card-grid-3 > *,
+.pkg-grid > * {
+  min-width: 0;
+}
+
 /* Header */
 .site-header {
   position: sticky;
@@ -517,6 +528,7 @@ a:hover {
 /* Tables */
 .table-wrap {
   margin-top: 1.25rem;
+  max-width: 100%;
   overflow-x: auto;
   background: var(--surface);
   border: 1px solid var(--border);
@@ -724,6 +736,7 @@ tr:last-child td {
 /* Code blocks */
 .code-block-wrap {
   margin-top: 1rem;
+  max-width: 100%;
   background: var(--code-bg);
   color: var(--code-fg);
   border-radius: var(--radius-md);
@@ -890,7 +903,7 @@ dialog.lightbox::backdrop {
 @media (max-width: 900px) {
   .hero-grid,
   .card-grid-3 {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -903,6 +916,36 @@ dialog.lightbox::backdrop {
   }
   .card-grid-2,
   .pkg-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .container {
+    padding: 0 0.9rem;
+  }
+  .header-inner {
+    gap: 0.5rem;
+  }
+  .brand-sub {
+    display: none;
+  }
+  .header-controls {
+    gap: 0.4rem;
+  }
+  .lang-btn {
+    padding: 0.25rem 0.46rem;
+    font-size: 0.74rem;
+  }
+  .menu-toggle {
+    padding: 0.34rem 0.55rem;
+    font-size: 0.8rem;
+  }
+  .spec-row {
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+  }
+  .spec-val {
+    text-align: left;
   }
 }

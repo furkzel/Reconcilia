@@ -1124,6 +1124,12 @@
       })
       .then(function () {
         renderAll();
+        if (window.location.hash) {
+          var anchor = document.getElementById(window.location.hash.slice(1));
+          if (anchor) {
+            anchor.scrollIntoView({ behavior: "auto", block: "start" });
+          }
+        }
       })
       .catch(function () {});
   }
