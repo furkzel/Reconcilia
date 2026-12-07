@@ -12,6 +12,10 @@ jobs:
         with:
           python-version: '3.13'
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - name: Install Linux Qt offscreen libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 libxcb-cursor0
       - name: Install Linux CI dependencies (separate from win_amd64 hash-locked distribution)
         run: |
           python -B -m pip install --upgrade pip
@@ -24,7 +28,7 @@ jobs:
         run: |
           python -B -m unittest test_source_checks test_vba_lint -v
           python -B -m unittest verification/legacy_regression/test_karma_model.py verification/contracts/test_contracts_valid.py verification/oracle/test_oracle.py verification/oracle/test_independent_counterexamples.py -v
-          python -B -m unittest verification/test_text_distribution.py verification/test_release_gates.py -v
+          python -B -m unittest verification/test_text_distribution.py verification/test_release_gates.py verification/test_pages_site.py -v
       - name: Reconcilia Studio unit, transaction & GUI tests
         env:
           PYTHONPATH: ${{ github.workspace }}/editions/studio/src:${{ github.workspace }}

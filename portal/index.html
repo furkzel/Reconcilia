@@ -1,72 +1,160 @@
 <!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="referrer" content="no-referrer">
-    <title>Reconcilia · Downloads</title>
-    <link rel="stylesheet" href="./styles.css">
-    <script src="./app.js" defer></script>
-  </head>
-  <body>
-    <header><div class="shell top">
-      <strong>Reconcilia</strong>
-      <nav aria-label="Language" id="languages">
-        <button type="button" data-lang="tr" lang="tr">Türkçe</button>
-        <button type="button" data-lang="en" lang="en" aria-pressed="true">English</button>
-        <button type="button" data-lang="fr" lang="fr">Français</button>
-      </nav>
-    </div></header>
-    <main class="shell">
-      <h1 data-copy="title">Downloads</h1>
-      <p class="intro" data-copy="intro">Offline tools for recurring Excel transfers and actuarial reconciliation.</p>
-      <p id="version">2.0.0rc4</p>
-      <p class="status" id="status" role="status" data-copy="pending">Distribution is pending approval.</p>
-      <nav class="section-links" aria-label="On this page" id="section-links">
-        <a href="#install" data-copy="installLink">Installation</a>
-        <a href="#verify" data-copy="verifyLink">Verify the archive</a>
-      </nav>
-      <div class="editions">
-        <section aria-labelledby="excel-title">
-          <h2 id="excel-title">Reconcilia Excel</h2>
-          <p data-copy="excel">Use a saved set, run preflight, reconcile and transfer in desktop Excel with native VBA.</p>
-          <p class="requirements" data-copy="excelReq">Requires approved Microsoft Excel for Windows and a separately supplied signed workbook.</p>
-          <p class="download" id="excel-download" data-copy="unavailable">Source ZIP unavailable</p>
-          <p class="checksum" id="excel-sha"></p>
-        </section>
-        <section aria-labelledby="studio-title">
-          <h2 id="studio-title">Reconcilia Studio</h2>
-          <p data-copy="studio">Inspect, transfer and reconcile Excel files in an offline Windows desktop app.</p>
-          <p class="requirements" data-copy="studioReq">Requires approved CPython 3.12 or 3.13 for Windows x64 and a separate verified wheelhouse.</p>
-          <p class="download" id="studio-download" data-copy="unavailable">Source ZIP unavailable</p>
-          <p class="checksum" id="studio-sha"></p>
-        </section>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reconcilia — Actuarial Data Operations (2.0.0rc4)</title>
+  <meta name="description" content="Reconcilia: offline actuarial spreadsheet reconciliation, K01-K30 integrity controls, and A1-A9 analytics across Excel VBA and Windows Python Studio.">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content" id="skip-link">İçeriğe atla</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="#top" aria-label="Reconcilia">
+        <svg class="brand-mark" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+          <rect width="36" height="36" rx="8" fill="#1D3949"/>
+          <path d="M9 11h12a4 4 0 0 1 0 8H9V11Z" stroke="#FFFFFF" stroke-width="2.4"/>
+          <path d="M16 19l9 7" stroke="#A7F3D0" stroke-width="2.6" stroke-linecap="round"/>
+          <circle cx="25.5" cy="11.5" r="2.2" fill="#267F70"/>
+        </svg>
+        <span class="brand-text">
+          <span class="brand-name">Reconcilia</span>
+          <span class="brand-sub" data-i18n="brandSub">Actuarial Data Operations</span>
+        </span>
+      </a>
+
+      <nav class="desktop-nav" id="desktop-nav" aria-label="Primary"></nav>
+
+      <div class="header-controls">
+        <div class="lang-group" role="group" aria-label="Language">
+          <button type="button" class="lang-btn" data-lang-btn="tr" aria-pressed="true">TR</button>
+          <button type="button" class="lang-btn" data-lang-btn="en" aria-pressed="false">EN</button>
+          <button type="button" class="lang-btn" data-lang-btn="fr" aria-pressed="false">FR</button>
+        </div>
+        <button type="button" class="menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="mobile-drawer">Menu</button>
       </div>
-      <section class="guidance" id="install">
-        <h2 data-copy="setupTitle">Set up and run a transfer</h2>
-        <p data-copy="setup">Extract the source ZIP to a new folder and read the included quick start. Ask your installation contact for the approved workbook or wheelhouse.</p>
-        <details>
-          <summary>Reconcilia Excel</summary>
-          <p data-copy="excelInstall">Open the approved signed workbook in Microsoft Excel for Windows. Ask your installation contact for help if Excel blocks macros.</p>
-        </details>
-        <details>
-          <summary>Reconcilia Studio</summary>
-          <p data-copy="studioInstall">Open PowerShell in the extracted Studio folder. Use the paths to your approved interpreter and offline wheelhouse.</p>
-          <pre><code data-copy="studioCommand">&amp; '&lt;approved-python.exe&gt;' -B .\Reconcilia.txt --wheelhouse '&lt;approved-wheelhouse&gt;' --lang en</code></pre>
-          <p data-copy="studioFollowup">Use the installed shortcut after setup. Keep the wheelhouse available for repair.</p>
-        </details>
-        <p data-copy="run">Activate a saved set, select the current files, review preflight, and approve the transfer. Open History to undo a verified transfer.</p>
-      </section>
-      <section class="guidance" id="verify">
-        <h2 data-copy="verifyTitle">Verify the source archive</h2>
-        <p data-copy="verifyBody">Compare the calculated SHA-256 with the value provided by your distribution channel before extracting the archive.</p>
-        <pre><code>Get-FileHash -Algorithm SHA256 -LiteralPath '&lt;archive.zip&gt;'</code></pre>
-        <p><a id="checksum-download" href="./downloads/SHA256SUMS.txt" download hidden data-copy="checksumLink">Download SHA-256 list</a></p>
-      </section>
-      <section class="guidance">
-        <h2 data-copy="notesTitle">Candidate notes</h2>
-        <p data-copy="notes">RC4 updates the daily Excel and Studio workflows and adds a text-source distribution route. Shared writes require verification in the approved environment.</p>
-      </section>
-    </main>
-  </body>
+    </div>
+
+    <div class="mobile-drawer" id="mobile-drawer" hidden>
+      <nav class="mobile-nav" id="mobile-nav" aria-label="Mobile"></nav>
+    </div>
+  </header>
+
+  <div class="status-strip" id="status-strip" data-mode="candidate">
+    <div class="container status-strip-inner">
+      <span id="status-strip-text">Aday Sürüm 2.0.0rc4 — Kurumsal imza, lisans ve yayın onayı bekleniyor.</span>
+      <span class="status-pill" id="status-strip-pill">! 2.0.0rc4</span>
+    </div>
+  </div>
+
+  <main id="main-content">
+    <section class="hero" id="top">
+      <div class="container hero-grid">
+        <div>
+          <div class="hero-kicker" id="hero-kicker">OFFLINE ACTUARIAL DATA OPERATIONS · 2.0.0RC4</div>
+          <h1 id="hero-title">Çift motorlu, geri alınabilir ve denetlenebilir aktüeryal veri aktarımı.</h1>
+          <p class="hero-lead" id="hero-lead"></p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#downloads" id="hero-cta-downloads">Paketler &amp; Doğrulama</a>
+            <a class="btn btn-ghost" href="#docs" id="hero-cta-docs">Kurulum Kılavuzu</a>
+          </div>
+        </div>
+
+        <aside class="hero-spec-card" aria-label="Release Summary">
+          <ul class="spec-list" id="hero-specs"></ul>
+        </aside>
+      </div>
+    </section>
+
+    <section class="section" id="editions">
+      <div class="container">
+        <div class="section-header">
+          <h2 id="editions-title">İki Bağımsız Sürüm</h2>
+          <p id="editions-lead"></p>
+        </div>
+        <div class="card-grid-2" id="editions-cards"></div>
+        <div class="table-wrap" id="editions-table-wrap"></div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="capabilities">
+      <div class="container">
+        <div class="section-header">
+          <h2 id="capabilities-title">Temel Yetenekler</h2>
+          <p id="capabilities-lead"></p>
+        </div>
+        <div class="card-grid-3" id="capabilities-grid"></div>
+      </div>
+    </section>
+
+    <section class="section" id="screenshots">
+      <div class="container">
+        <div class="section-header">
+          <h2 id="screenshots-title">Ürün Ekran Görüntüleri</h2>
+          <p id="screenshots-lead"></p>
+        </div>
+        <div class="filter-bar" id="screen-filters" role="group" aria-label="Screenshot Filter"></div>
+        <div class="card-grid-3" id="screenshots-grid"></div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="downloads">
+      <div class="container">
+        <div class="section-header">
+          <h2 id="downloads-title">Dağıtım Paketleri &amp; SHA-256 Doğrulama</h2>
+          <p id="downloads-lead"></p>
+        </div>
+        <div class="callout" id="downloads-callout"></div>
+        <div class="pkg-grid" id="packages-grid"></div>
+        <div id="verify-command-wrap"></div>
+      </div>
+    </section>
+
+    <section class="section" id="docs">
+      <div class="container">
+        <div class="section-header">
+          <h2 id="docs-title">Kullanıcı Dokümantasyonu</h2>
+          <p id="docs-lead"></p>
+        </div>
+        <div class="tablist" role="tablist" id="docs-tablist"></div>
+        <div id="docs-panels"></div>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="governance">
+      <div class="container">
+        <div class="section-header">
+          <h2 id="gov-title">Sürüm Notları, Lisans ve Güvenlik</h2>
+          <p id="gov-lead"></p>
+        </div>
+        <div class="card-grid-2" id="gov-cards"></div>
+        <div class="table-wrap" id="licenses-table-wrap"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <strong>Reconcilia</strong> — <span id="footer-note"></span>
+      </div>
+      <nav class="footer-links" id="footer-links" aria-label="Footer"></nav>
+    </div>
+  </footer>
+
+  <dialog class="lightbox" id="screen-lightbox" aria-labelledby="lightbox-title">
+    <div class="lightbox-head">
+      <h3 id="lightbox-title">Preview</h3>
+      <button type="button" class="btn btn-secondary" id="lightbox-close">Close</button>
+    </div>
+    <div class="lightbox-body">
+      <img id="lightbox-img" src="" alt="">
+      <p class="lightbox-caption" id="lightbox-caption"></p>
+    </div>
+  </dialog>
+
+  <script src="./app.js" defer></script>
+</body>
 </html>

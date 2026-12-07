@@ -1,0 +1,128 @@
+"""Tests for isolated GitHub Pages site generation and deployment workflow invariants."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT / "packaging") not in sys.path:
+    sys.path.insert(0, str(ROOT / "packaging"))
+
+import build_pages_site  # noqa: E402
+
+SAMPLE_PNG = (
+    b"\x89PNG\r\n\x1a\n"
+    b"\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15c4"
+    b"\x00\x00\x00\x0bIDATx\x9cc`\x00\x02\x00\x00\x05\x00\x01\r\n-\xb4"
+    b"\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+
+
+class PagesSiteTests(unittest.TestCase):
+    def _write_fake_release(self, release_dir: Path) -> Path:
+        files = {
+            "Reconcilia-Excel-2.0.0rc4-TXT.zip": b"PK\x05\x06" + b"\x00" * 18,
+            "Reconcilia-Studio-2.0.0rc4-TXT.zip": b"PK\x05\x06" + b"\x00" * 18,
+            "CHANGELOG.txt": b"Reconcilia 2.0.0rc4\n",
+        }
+        pkg_rows = []
+        sums_lines = []
+        for name, content in files.items():
+            (release_dir / name).write_bytes(content)
+            digest = hashlib.sha256(content).hexdigest()
+            pkg_rows.append({"name": name, "bytes": len(content), "sha256": digest})
+            sums_lines.append(f"{digest}  {name}")
+        sums_bytes = ("\n".join(sums_lines) + "\n").encode("utf-8")
+        (release_dir / "SHA256SUMS.txt").write_bytes(sums_bytes)
+        pkg_rows.append(
+            {
+                "name": "SHA256SUMS.txt",
+                "bytes": len(sums_bytes),
+                "sha256": hashlib.sha256(sums_bytes).hexdigest(),
+            }
+        )
+        manifest_path = release_dir / "package-manifest.json"
+        manifest_path.write_text(json.dumps({"version": "2.0.0rc4", "packages": pkg_rows}), encoding="utf-8")
+        return manifest_path
+
+    def test_public_safe_excludes_downloads_and_archives(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            screens = tmp_path / "screens"
+            screens.mkdir()
+            for spec in build_pages_site.SCREENSHOT_CATALOG:
+                (screens / spec["file"]).write_bytes(SAMPLE_PNG)
+
+            release_dir = tmp_path / "release"
+            release_dir.mkdir()
+            pkg_manifest = self._write_fake_release(release_dir)
+
+            out_dir = tmp_path / "pages-public"
+            manifest = build_pages_site.build_pages_site(
+                out_dir=out_dir,
+                mode="public-safe",
+                package_manifest=pkg_manifest,
+                screenshots_dir=screens,
+                source_dir=ROOT / "portal",
+            )
+
+            self.assertFalse((out_dir / "downloads").exists())
+            self.assertTrue((out_dir / ".nojekyll").is_file())
+            self.assertFalse(manifest["publication_authorized"])
+            self.assertFalse(manifest["downloads_enabled"])
+            self.assertEqual(len(manifest["screenshots"]), len(build_pages_site.SCREENSHOT_CATALOG))
+            self.assertEqual(len(manifest["packages"]), 4)
+            for f in out_dir.rglob("*"):
+                if f.is_file() and f.name != ".nojekyll":
+                    self.assertIn(f.suffix.lower(), build_pages_site.PUBLIC_ALLOWED_EXTS)
+
+    def test_qa_preview_verifies_checksums_and_rejects_tampering(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            release_dir = tmp_path / "release"
+            release_dir.mkdir()
+            pkg_manifest = self._write_fake_release(release_dir)
+
+            qa_out = tmp_path / "pages-qa"
+            manifest = build_pages_site.build_pages_site(
+                out_dir=qa_out,
+                mode="qa-preview",
+                package_manifest=pkg_manifest,
+                release_dir=release_dir,
+                source_dir=ROOT / "portal",
+            )
+            self.assertFalse(manifest["publication_authorized"])
+            for name in ("Reconcilia-Excel-2.0.0rc4-TXT.zip", "Reconcilia-Studio-2.0.0rc4-TXT.zip", "SHA256SUMS.txt", "CHANGELOG.txt"):
+                self.assertTrue((qa_out / "downloads" / name).is_file())
+
+            # Tamper a release file and verify fail-closed error
+            (release_dir / "CHANGELOG.txt").write_bytes(b"TAMPERED\n")
+            with self.assertRaises(RuntimeError):
+                build_pages_site.build_pages_site(
+                    out_dir=tmp_path / "pages-qa-tampered",
+                    mode="qa-preview",
+                    package_manifest=pkg_manifest,
+                    release_dir=release_dir,
+                    source_dir=ROOT / "portal",
+                )
+
+    def test_pages_deploy_workflow_invariants(self) -> None:
+        wf = (ROOT / ".github" / "workflows" / "pages-deploy.yml").read_text(encoding="utf-8")
+        self.assertIn("workflow_dispatch:", wf)
+        self.assertNotIn("\n  push:", wf)
+        self.assertIn("confirm_public_docs_deploy:", wf)
+        self.assertIn("default: false", wf)
+        self.assertIn("name: github-pages", wf)
+        self.assertIn("--mode public-safe", wf)
+        self.assertIn("actions/configure-pages@v5", wf)
+        self.assertIn("actions/upload-pages-artifact@v3", wf)
+        self.assertIn("actions/deploy-pages@v4", wf)
+
+
+if __name__ == "__main__":
+    unittest.main()

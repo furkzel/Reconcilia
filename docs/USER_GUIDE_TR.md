@@ -38,3 +38,16 @@ reconcilia-studio --json analyze kaynak.xlsx --template A4 --date-col HASAR --de
 reconcilia-studio --json audit-verify
 reconcilia-studio --json rollback <transaction_id>
 ```
+
+
+## Depolama, Onarım, Sorun Giderme ve Sınırlar
+
+- **Yerel Çalışma Alanı Depolama:** Reconcilia Studio setleri, SQLite WAL durumunu (`reconcilia_studio.db`) ve kurtarma yedeklerini yalnızca yerel `workspace/` klasöründe tutar. Aktarım sırasında SQLite veritabanını ağ/SMB veya bulut senkronizasyonlu klasörde tutmayın.
+- **Onarım (Repair):** Setlerinizi ve işlem geçmişinizi kaybetmeden `.venv` ortamını onarmak için:
+  `& '<onaylı-python.exe>' -B .\Reconcilia.txt --repair --wheelhouse '<onaylı-wheel-klasörü>' --lang tr`
+- **Kilitli Hedef Dosya veya İzin Hatası:** Onaylamadan önce hedef `.xlsx`/`.xlsm` dosyasını kullanan Excel pencerelerini kapatın; yazma sonrası doğrulama başarısız olursa Studio atomik geri alma (`ROLLED_BACK_VERIFIED`) uygular.
+- **Excel Makroları Engelleniyorsa:** Kurumsal iş istasyonları imzasız `.xlsm` dosyalarını engeller (`RT-25` imzalama bekleniyor). Makro güvenlik ilkelerini devre dışı bırakmayın; [CORPORATE_SIGNING_WORKFLOW.md](operations/CORPORATE_SIGNING_WORKFLOW.md) üzerinden IT onaylı imzalı kopya talep edin.
+- **Bilinen Teknik Sınırlar:**
+  - Desteklenen Python sürümleri: **CPython 3.12 ve 3.13** (yalnızca `win_amd64`).
+  - Excel hassasiyet sınırı: IEEE-754 Double (15 anlamlı basamak) karşısında Studio/Oracle tam `Decimal` (sayfa başına `1.048.576` satır sınırı; OOXML `K17` ön kontrolü).
+  - İlgili belgeler: [INSTALLATION_USER.md](operations/INSTALLATION_USER.md), [KNOWN_LIMITATIONS.md](architecture/KNOWN_LIMITATIONS.md), [LICENSE_NOTICE.md](../LICENSE_NOTICE.md), [NOTICE.md](../NOTICE.md), [SECURITY.md](../SECURITY.md).

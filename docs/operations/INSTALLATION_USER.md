@@ -1,53 +1,126 @@
-# Reconcilia 2.0.0rc4 kurulum kılavuzu
+# Reconcilia 2.0.0rc4 Kurulum Kılavuzu / Installation Guide / Guide d’installation
 
-[English](#english) · [Français](#français)
+> **Aday Sürüm / Release Candidate (`2.0.0rc4`) — Üretim Yayını Onayı Bekliyor (`publication_authorized=false`)**  
+> Bu kılavuz **yalnızca yetkili dahili / QA değerlendirmesi** içindir. Excel `.xlsm` çalışma kitabı şu anda **imzasızdır (unsigned)**; kurumsal dağıtımdan önce `RT-25` kod imzalama ve `LICENSE_NOTICE.md` / `LGPL-3.0` onayları tamamlanmalıdır.  
+> **Güvenlik sınırı:** Hiçbir durumda Excel makro güvenliğini devre dışı bırakmayın veya `Mark-of-the-Web` (`Unblock-File`) korumasını toplu ya da izinsiz biçimde aşmayın; kurum dışı/imzasız uyarısı alırsanız IT / Bilgi Güvenliği onayını bekleyin.
 
-## Türkçe
+---
 
-1. Kurulum sorumlusundan edisyonunuzun TXT kaynak ZIP dosyasını, beklenen SHA-256 değerini ve aşağıdaki onaylı önkoşulları alın. İndirdiğiniz arşivin özetini karşılaştırın.
+## Türkçe (TR)
 
-   ```powershell
-   Get-FileHash -Algorithm SHA256 -LiteralPath '.\Reconcilia-Studio-2.0.0rc4-TXT.zip'
-   ```
+### 1. İndirme ve SHA-256 Bütünlük Doğrulaması
 
-2. **Excel:** Onaylı Windows masaüstü Excel’i ve ayrı kanaldan sağlanan imzalı `.xlsm` çalışma kitabını kullanın. Kitabı onaylı yerel klasörden açın. TXT arşivi VBA kaynaklarını içerir. Excel makroları engelliyorsa kurulum sorumlusuna iletin.
-3. **Studio:** TXT arşivini boş bir klasöre çıkarın. Onaylı Windows x64 CPython **3.12 veya 3.13** ve ayrı wheel deposuyla, arşivin çıkarıldığı klasörde ilk çalıştırmayı yapın.
+Yalnızca yetkili dağıtım kanalınızdan alınan `.zip` ve `.txt` dosyalarını kullanın:
 
-   ```powershell
-   & '<onaylı-python.exe>' -B .\Reconcilia.txt --wheelhouse '<onaylı-wheel-klasörü>' --lang tr
-   ```
+```powershell
+Get-FileHash .\Reconcilia-Excel-2.0.0rc4-TXT.zip, .\Reconcilia-Studio-2.0.0rc4-TXT.zip, .\SHA256SUMS.txt, .\CHANGELOG.txt -Algorithm SHA256
+Get-Content .\SHA256SUMS.txt
+```
 
-   Studio pencereyi açtığında kurulum tamamlanır. Günlük kullanım için kurulum sorumlunuzun sağladığı kısayolu kullanın. Aynı kurulum için PowerShell’den tekrar açarken `--wheelhouse` parametresi isteğe bağlıdır. İlk kurulum ve onarım için wheel deposunu elinizde tutun.
-4. İlk denemede sentetik dosyalar kullanın. Kayıtlı seti etkinleştirin, kaynak ve hedefi seçin, ön kontrolü inceleyip aktarımı onaylayın. Excel’de `Yenile → Eşleştir → Ön Kontrol → Aktar` adımlarını izleyin. Doğrulanmış son aktarım için **Geri Al** seçeneğini kullanın.
+Her iki paketin SHA-256 özetinin `SHA256SUMS.txt` ile birebir eşleştiğini doğrulamadan kurulum yapmayın.
 
-Dosya özeti uyuşmazsa, onaylı bileşen eksikse veya uygulama kurtarma isterse durun. Destek için edisyonu, sürümü ve ekrandaki uyarıyı iletin. Hedefi ve kurtarma kanıtlarını koruyun. Ayrıntılı günlük işlemler arşivdeki `TEAM_QUICK_START.txt` dosyasında yer alır.
+### 2. Reconcilia Excel (VBA) Kurulumu ve İlk Kontrol
 
-## English
+- **Önkoşullar:** Windows 10/11 x64, onaylı Microsoft Excel Masaüstü (VBA etkin).
+- Kurumsal ortamda **imzalı `Reconcilia_Excel_2.0.0rc4.xlsm`** gerekir. İndirilen veya oluşturulan dosya imzasızsa Excel açılışında makroları engeller — bu durumda kurumsal imzalı kopya için IT ekibine başvurun.
+- İsteğe bağlı olarak TXT kaynağından derleme yalnızca dahili geliştirme/doğrulama ortamında yapılır; kaynak dosyaları boş bir çalışma klasörüne çıkarın (`Reconcilia-Excel-2.0.0rc4-TXT.zip`) ve `docs/operations/CORPORATE_SIGNING_WORKFLOW.md` prosedürünü izleyin.
+- **İlk doğrulama:** İlk kez gerçek veri yerine `scripts/build_operator_fixture.py` ile üretilen sentetik test verisini açın, bir eşleştirme/aktarım deneyin ve **Geri Al (Undo)** adımının hedef sayfayı önceki durumuna döndürdüğünü doğrulayın.
 
-1. Obtain the TXT source ZIP, its expected SHA-256, and the approved prerequisites from your installation contact. Verify the ZIP with PowerShell’s `Get-FileHash -Algorithm SHA256 -LiteralPath '<archive.zip>'`.
-2. **Excel:** Use approved Microsoft Excel for Windows and the signed `.xlsm` supplied separately. Open the workbook from the approved local folder. The TXT ZIP contains VBA source. Contact your installer if Excel blocks the macros.
-3. **Studio:** Extract the TXT ZIP into an empty folder. From that folder use approved Windows x64 CPython **3.12 or 3.13** and the separate wheelhouse.
+### 3. Reconcilia Studio (Python Desktop + CLI) Kurulumu, Doğrulama ve Onarım
 
-   ```powershell
-   & '<approved-python.exe>' -B .\Reconcilia.txt --wheelhouse '<approved-wheelhouse>' --lang en
-   ```
+- **Önkoşullar:** Windows x64, onaylı **CPython 3.12 veya 3.13** (`python.org` / kurumsal paket; Python 3.14/3.15 desteklenmez) ve ayrı onaylı **wheel deposu (`--wheelhouse`)** (`PySide6-Essentials`, `polars`, `openpyxl`, `XlsxWriter`, `fastexcel`).
+- `Reconcilia-Studio-2.0.0rc4-TXT.zip` arşivini **boş bir kurulum klasörüne** çıkarın (önerilen: yerel disk üzerinde `C:\Tools\ReconciliaStudio` gibi senkronize edilmeyen bir yol; ağ/SMB veya OneDrive klasörü önerilmez).
 
-   Use the shortcut supplied by your installer for routine launches. Subsequent runs against the same installation only need the wheelhouse for repair.
-4. Start with synthetic files. Activate a saved set, select the source and target, review preflight and approve Transfer. Use **Undo** for the last verified transfer.
+```powershell
+# 1) Ortam ve wheel deposu ön kontrolü (değişiklik yapmaz)
+& '<onaylı-python.exe>' -B .\Reconcilia.txt --check --wheelhouse '<onaylı-wheel-klasörü>'
 
-Stop if a digest differs, a prerequisite is missing, or the app requests recovery. Preserve the target and recovery evidence and give support the edition, version and message. See `TEAM_QUICK_START.txt` in the archive.
+# 2) Kurulumu gerçekleştir ve Desktop arayüzünü başlat
+& '<onaylı-python.exe>' -B .\Reconcilia.txt --wheelhouse '<onaylı-wheel-klasörü>' --lang tr
 
-## Français
+# 3) Başlatmadan yalnızca kurulum veya mevcut kurulumu onarım (workspace/ ve install-logs/ korunur)
+& '<onaylı-python.exe>' -B .\Reconcilia.txt --install-only --wheelhouse '<onaylı-wheel-klasörü>' --lang tr
+& '<onaylı-python.exe>' -B .\Reconcilia.txt --repair --wheelhouse '<onaylı-wheel-klasörü>' --lang tr
+```
 
-1. Demandez à votre responsable l’archive ZIP des sources TXT, son empreinte SHA-256 et les prérequis approuvés. Vérifiez l’archive avec `Get-FileHash -Algorithm SHA256 -LiteralPath '<archive.zip>'` dans PowerShell.
-2. **Excel** — utilisez Microsoft Excel pour Windows approuvé et le classeur `.xlsm` signé fourni séparément. Ouvrez le classeur depuis le dossier local approuvé. L’archive TXT contient les sources VBA. Si les macros sont bloquées, contactez votre responsable.
-3. **Studio** — extrayez l’archive TXT dans un dossier vide. Depuis ce dossier, lancez le programme d’installation avec CPython **3.12 ou 3.13** approuvé pour Windows x64 et le dépôt de paquets `.whl` fourni séparément.
+- **İlk sentetik test:** Açılan Studio penceresinde gönderilen/üretilen sentetik fixture çalışma kitaplarını seçin -> **Preflight (Ön Kontrol)** çalıştırın -> küçük bir aktarımı onaylayın -> **History / Undo** sekmesinden işlemi geri alıp makbuzu (`receipt`) doğrulayın.
+- **Kaldırma (Uninstall):** Studio yalnızca kurulum klasörü içindeki `.venv/`, `workspace/` ve `install-logs/` dizinlerini kullanır; sistem genelinde PATH, kayıt defteri veya global Python ortamını değiştirmez. Kaldırmak için `.venv/` ve uygulama klasörünü silmeniz yeterlidir (`workspace/` yedeğini gerekiyorsa önceden alın).
 
-   ```powershell
-   & '<python-approuvé.exe>' -B .\Reconcilia.txt --wheelhouse '<dépôt-approuvé>' --lang fr
-   ```
+---
 
-   Utilisez ensuite le raccourci fourni par votre responsable. Le dépôt est nécessaire pour l’installation initiale et la réparation.
-4. Commencez avec des fichiers synthétiques. Activez un jeu enregistré, choisissez la source et la cible, examinez le contrôle préalable et confirmez le transfert. Utilisez **Annuler le transfert** pour le dernier transfert vérifié.
+## English (EN)
 
-Arrêtez si une empreinte diffère, si un prérequis manque ou si une récupération est demandée. Conservez le fichier cible et les preuves de récupération et transmettez à l’assistance l’édition, la version et le message. Le guide figure dans `TEAM_QUICK_START.txt` dans l’archive.
+### 1. Download & SHA-256 Integrity Verification
+
+Use only the `.zip` and `.txt` packages obtained from your authorized distribution channel:
+
+```powershell
+Get-FileHash .\Reconcilia-Excel-2.0.0rc4-TXT.zip, .\Reconcilia-Studio-2.0.0rc4-TXT.zip, .\SHA256SUMS.txt, .\CHANGELOG.txt -Algorithm SHA256
+Get-Content .\SHA256SUMS.txt
+```
+
+Do not proceed if any SHA-256 digest differs from `SHA256SUMS.txt`.
+
+### 2. Reconcilia Excel (VBA) Installation & First Check
+
+- **Prerequisites:** Windows 10/11 x64, approved Microsoft Excel Desktop (VBA enabled).
+- Managed corporate workstations require a **signed `Reconcilia_Excel_2.0.0rc4.xlsm`**. If Excel blocks macros because the workbook is unsigned, request an Authenticode/VBE-signed build via IT following `docs/operations/CORPORATE_SIGNING_WORKFLOW.md`. Do not disable global macro policies or bypass Mark-of-the-Web checks.
+- **First synthetic check:** Open a synthetic operator fixture first (never production insurer data), run Preflight and a small test transfer, and verify **Undo** restores the target sheet cleanly.
+
+### 3. Reconcilia Studio (Python Desktop + CLI) Install, Repair & Uninstall
+
+- **Prerequisites:** Windows x64, approved **CPython 3.12 or 3.13** (3.14/3.15 unsupported), and the separate offline **`--wheelhouse`** directory containing hash-locked `win_amd64` wheels.
+- Extract `Reconcilia-Studio-2.0.0rc4-TXT.zip` into an **empty local directory** (avoid SMB network shares or cloud-sync folders for SQLite WAL safety).
+
+```powershell
+# 1) Pre-flight environment & wheelhouse check (read-only)
+& '<approved-python.exe>' -B .\Reconcilia.txt --check --wheelhouse '<approved-wheelhouse>'
+
+# 2) Install into local .venv and launch Reconcilia Studio
+& '<approved-python.exe>' -B .\Reconcilia.txt --wheelhouse '<approved-wheelhouse>' --lang en
+
+# 3) Install without launching, or repair .venv while preserving workspace/ and install-logs/
+& '<approved-python.exe>' -B .\Reconcilia.txt --install-only --wheelhouse '<approved-wheelhouse>' --lang en
+& '<approved-python.exe>' -B .\Reconcilia.txt --repair --wheelhouse '<approved-wheelhouse>' --lang en
+```
+
+- **First synthetic run:** Load synthetic source/target workbooks -> run **Preflight** -> confirm transfer -> inspect the **Receipt** and verify **Rollback / Undo** from **History**.
+- **Uninstall:** Studio stays self-contained inside its extraction folder (`.venv/`, `workspace/`, `install-logs/`) with zero global PATH or registry changes. Back up `workspace/` if needed, then remove the folder.
+
+---
+
+## Français (FR)
+
+### 1. Téléchargement et vérification SHA-256
+
+Utilisez uniquement les fichiers `.zip` et `.txt` provenant de votre canal autorisé :
+
+```powershell
+Get-FileHash .\Reconcilia-Excel-2.0.0rc4-TXT.zip, .\Reconcilia-Studio-2.0.0rc4-TXT.zip, .\SHA256SUMS.txt, .\CHANGELOG.txt -Algorithm SHA256
+Get-Content .\SHA256SUMS.txt
+```
+
+### 2. Reconcilia Excel (VBA) — Installation et premier contrôle
+
+- **Prérequis :** Windows 10/11 x64 et Microsoft Excel Desktop approuvé (VBA autorisé).
+- Les postes d’entreprise exigent un classeur **`Reconcilia_Excel_2.0.0rc4.xlsm` signé** (`docs/operations/CORPORATE_SIGNING_WORKFLOW.md`). Ne désactivez jamais la sécurité des macros et ne contournez pas Mark-of-the-Web ; sollicitez le support IT si le classeur n’est pas signé.
+- **Premier essai synthétique :** Testez d’abord sur un jeu de données synthétique (jamais sur des données réelles), lancez le pré-contrôle, exécutez un transfert et vérifiez la fonction **Annuler (Undo)**.
+
+### 3. Reconcilia Studio (Python Desktop + CLI) — Installation, réparation et désinstallation
+
+- **Prérequis :** Windows x64, **CPython 3.12 ou 3.13** approuvé (3.14/3.15 non pris en charge) et le dossier hors ligne **`--wheelhouse`** contenant les paquets `.whl` `win_amd64` verrouillés par empreinte.
+- Extrayez `Reconcilia-Studio-2.0.0rc4-TXT.zip` dans un **dossier local vide** (évitez les partages réseau SMB pour le journal SQLite WAL).
+
+```powershell
+# 1) Vérification préalable de Python et du wheelhouse
+& '<python-approuve.exe>' -B .\Reconcilia.txt --check --wheelhouse '<dossier-wheelhouse>'
+
+# 2) Installer dans .venv local et lancer l'interface Desktop
+& '<python-approuve.exe>' -B .\Reconcilia.txt --wheelhouse '<dossier-wheelhouse>' --lang fr
+
+# 3) Installer sans lancer ou réparer .venv en conservant workspace/ et install-logs/
+& '<python-approuve.exe>' -B .\Reconcilia.txt --install-only --wheelhouse '<dossier-wheelhouse>' --lang fr
+& '<python-approuve.exe>' -B .\Reconcilia.txt --repair --wheelhouse '<dossier-wheelhouse>' --lang fr
+```
+
+- **Désinstallation :** Tous les fichiers restent isolés dans le dossier d’installation (`.venv/`, `workspace/`, `install-logs/`), sans modification globale du `PATH` ni du registre Windows. Sauvegardez `workspace/` si nécessaire puis supprimez le dossier.

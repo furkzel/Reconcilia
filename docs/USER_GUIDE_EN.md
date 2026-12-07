@@ -38,3 +38,16 @@ reconcilia-studio --json analyze source.xlsx --template A4 --date-col HASAR --de
 reconcilia-studio --json audit-verify
 reconcilia-studio --json rollback <transaction_id>
 ```
+
+
+## Storage, Repair, Troubleshooting & Limits
+
+- **Local Workspace Storage:** Reconcilia Studio keeps sets, SQLite WAL state (`reconcilia_studio.db`), and recovery backups strictly inside your local `workspace/` directory. Never store active SQLite databases on SMB network shares or cloud-synced folders while running transfers.
+- **Repair & Reinstall:** To repair a broken `.venv` without losing sets or transaction history, run:
+  `& '<approved-python.exe>' -B .\Reconcilia.txt --repair --wheelhouse '<approved-wheelhouse>' --lang en`
+- **Target File Locked or Permission Denied:** Close open Excel windows locking the destination workbook before confirming transfer; Studio rolls back atomically (`ROLLED_BACK_VERIFIED`) if a post-commit check fails.
+- **Blocked Macros in Excel:** Managed workstations block unsigned `.xlsm` files (`RT-25` signing pending). Do not disable Excel macro policies—request an IT-signed build via [CORPORATE_SIGNING_WORKFLOW.md](operations/CORPORATE_SIGNING_WORKFLOW.md).
+- **Known Technical Limits:**
+  - Supported Python versions: **CPython 3.12 and 3.13** (`win_amd64` only).
+  - Excel precision limit: IEEE-754 double (15 significant digits) vs Studio/Oracle exact `Decimal` (up to `1,048,576` rows per worksheet; OOXML `K17` preflight check).
+  - Full references: [INSTALLATION_USER.md](operations/INSTALLATION_USER.md), [KNOWN_LIMITATIONS.md](architecture/KNOWN_LIMITATIONS.md), [LICENSE_NOTICE.md](../LICENSE_NOTICE.md), [NOTICE.md](../NOTICE.md), [SECURITY.md](../SECURITY.md).
