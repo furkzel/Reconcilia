@@ -32,10 +32,12 @@ if (-not (Test-Path $LockAbs)) {
 
 $Py = Join-Path $TargetVenv "Scripts/python.exe"
 if (-not (Test-Path $Py)) {
-    if (-not [string]::IsNullOrWhiteSpace($PythonExe)) {
-        & $PythonExe -B -c "import struct, sys; assert sys.platform == 'win32' and struct.calcsize('P') == 8, 'Requires Windows x64'; assert sys.version_info[:2] in ((3, 12), (3, 13)), f'Unsupported Python {sys.version_info.major}.{sys.version_info.minor}: only Python 3.12 and 3.13 win_amd64 are supported offline (Python 3.15 unverified)'"
-        if ($LASTEXITCODE -ne 0) { throw "Python compatibility guard rejected $PythonExe" }
-        & $PythonExe -B -m venv $TargetVenv
+    $HostPy = if (-not [string]::IsNullOrWhiteSpace($PythonExe)) { $PythonExe } else { "python" }
+    $HostCmd = Get-Command $HostPy -ErrorAction SilentlyContinue
+    if ($HostCmd) {
+        & $HostPy -B -c "import struct, sys; assert sys.platform == 'win32' and struct.calcsize('P') == 8, 'Requires Windows x64'; assert sys.version_info[:2] in ((3, 12), (3, 13)), f'Unsupported Python {sys.version_info.major}.{sys.version_info.minor}: only Python 3.12 and 3.13 win_amd64 are supported offline (Python 3.15 unverified)'"
+        if ($LASTEXITCODE -ne 0) { throw "Python compatibility guard rejected $HostPy" }
+        & $HostPy -B -m venv $TargetVenv
         if ($LASTEXITCODE -ne 0) { throw "python -m venv failed with exit code $LASTEXITCODE" }
     } else {
         $uvCmd = Get-Command uv -ErrorAction SilentlyContinue
@@ -43,8 +45,7 @@ if (-not (Test-Path $Py)) {
             & uv venv --offline --seed $TargetVenv --python $PythonSpec | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "uv venv --offline failed with exit code $LASTEXITCODE" }
         } else {
-            & python -B -m venv $TargetVenv
-            if ($LASTEXITCODE -ne 0) { throw "python -m venv failed with exit code $LASTEXITCODE" }
+            throw "Approved Python interpreter ($HostPy) not found."
         }
     }
 }
