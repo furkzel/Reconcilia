@@ -38,8 +38,10 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.13'
+      - name: Compute deterministic candidate package metadata (ephemeral, never uploaded)
+        run: python -B packaging/build_text_release.py --out .local/release-meta
       - name: Build isolated public-safe Pages output
-        run: python -B packaging/build_pages_site.py --out .local/pages-public --mode public-safe
+        run: python -B packaging/build_pages_site.py --out .local/pages-public --mode public-safe --package-manifest .local/release-meta/package-manifest.json
       - name: Verify public-safe output contains no archives or forbidden assets
         run: |
           python -B -c "from pathlib import Path; p = Path('.local/pages-public'); assert not (p / 'downloads').exists(); forbidden = [x for x in p.rglob('*') if x.is_file() and x.name != '.nojekyll' and x.suffix.lower() not in {'.html', '.css', '.js', '.json', '.png', '.svg'}]; assert not forbidden, forbidden"
