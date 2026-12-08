@@ -83,7 +83,7 @@ def package(folder: Path) -> tuple[dict, dict[str, bytes]]:
     if (
         data["schema_version"] != 1 or data["edition"] != "studio"
         or not re.fullmatch(r"[0-9a-f]{40}", data["source_commit"])
-        or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+rc[0-9]+", data["version"])
+        or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:rc[0-9]+)?", data["version"])
     ):
         raise SetupError("Unrecognized package version or edition.")
     members: set[str] = set()
@@ -307,7 +307,7 @@ def main() -> int:
             if args.repair and not info:
                 raise SetupError("Run initial setup before repair.")
             if not current and info and not args.repair:
-                raise SetupError("A different candidate is installed. Use --repair to upgrade.")
+                raise SetupError(f"Reconcilia {info.get('version', '?')} is installed here. Use --repair to upgrade to {metadata['version']}.")
             if current and not args.repair:
                 runtime = verify_runtime(root, info, files)
             else:

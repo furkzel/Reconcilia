@@ -4,6 +4,39 @@ All notable changes to **Reconcilia — Actuarial Data Operations** are document
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.0] — Reconcilia v2.0 Stable
+
+### Workflow (Studio)
+- **Four explicit actions:** Files & sheets → Mapping → one **Run Preflight** → one **Approve & Transfer**. Heavy preflight now runs only when the operator clicks it. Diagnostic type choices, workbook reloads, navigation, theme/language changes, the guide and report views never start it.
+- **Stale instead of silently discarded:** after a meaningful change (files, sheets, mode, mappings, type choices, filters, period, roles, currency, policy, set) the last result stays visible, is marked out of date and cannot authorize a transfer until a fresh preflight runs. Reverting the change restores it.
+- **Mapping approval:** exact header matches are approved automatically. Fuzzy suggestions stay *suggested* (K01 blocks them) until the operator approves selected or all suggestions. Harmless target-sheet rediscovery keeps the operator's mapping decisions, and header reads run off the UI thread.
+- **Real warning approval:** every preflight `WARN` must be acknowledged individually or as an explicit group, with a reason of at least 3 characters. Only catalog `override_eligible` controls can be acknowledged; `BLOCK`, `ERROR` and mandatory `NOT_RUN` cannot. Acknowledgements are bound to the control evidence hash, stored in a re-hashed, single-use approval manifest and recorded in the audit trail. The CLI has parity via `transfer --approve-warning KXX=REASON` (and `--approve-suggestions` for fuzzy mappings).
+- **Clear outcomes:** the receipt distinguishes verified transfer, verified undo, stopped before writing (no data changed), cancelled (no data changed) and recovery required.
+
+### Correctness
+- **S03:** blocking ingestion diagnostics now rebuild K05 and the whole evaluation summary atomically (valid `critical_controls_status`, consistent counts, fresh evidence hash; validated against `control_result.schema.json`).
+- **Prepared vs approved:** the preflight manifest records no approver; the approver, time and acknowledgements are added only at the actual authorization, under the exclusive lock. Expired approvals (12 h) are refused.
+- **Phase-scoped gates:** the pre-commit and post-commit gates evaluate only their catalog controls (K01/K02/K14–K17/K21/K26–K29, and K07/K13/K24/K29/K30) and report the others as not applicable for that phase. Mandatory fresh checks still run under the lock: source/target SHA-256, plan/policy/manifest binding, duplicate/replay (K02 against active transfers), unresolved recovery, capacity, read-only/storage, audit chain, and K07/K13/K24/K30 verification against the actual persisted workbook.
+- **Evidence reuse only when byte-identical:** the authorized transfer reuses the preflight parse only if the source and target SHA-256, re-verified under the lock, are identical. Any change forces a full re-read and blocks on content drift.
+- **Type choices scoped by workbook role:** a source-column choice no longer applies to a same-named target column (`target::<column>` keys for target choices).
+- **Dates:** fixed the fallback conversion for date columns containing out-of-range serials in 1904-system workbooks (Polars `Date` values are always Unix-based), honoured `ms`/`us`/`ns` datetime units, and preserved sub-second times at midnight.
+- **CSV identifiers:** leading-zero codes and ≥16-digit numbers in CSV sources stay text, so they are no longer turned into integers (previously caught by K24 with a safe rollback).
+- **Generate mode:** only configured amount columns get number formatting (identifier-like numeric columns are no longer shown as `1,234.00`), and the ledger's `source_sum` is the exact total of the first amount column instead of the total across all numeric columns.
+- **S10:** background failures are attributed to the stage that actually ran (inspect, preflight, transfer, rollback, analytics) and no longer reset unrelated results. Modal dialogs are reserved for write and undo failures.
+
+### Reports
+- Each verified transfer stores an immutable operator report: rows read, excluded, eligible, planned, written and verified; exact Decimal source totals, target before/after/change and difference per amount column with tolerance (no cross-currency totals; unavailable values shown as "—"); preflight status counts and applicable coverage; post-write checks; acknowledged warnings; automatic diagnostic corrections; stage times; persisted target SHA-256. Export on demand as TXT, CSV or XLSX (JSON evidence retained).
+
+### Performance (same machine, same interpreter, alternating RC6/Stable runs; see `docs/verification/PERFORMANCE_BENCHMARKS.md`)
+- Faster OOXML scan (per-shared-string flags, numeric fast paths, bounded row memory), a byte-identical fast path for the canonical cell encoder, no duplicate source re-read or content hashing at transfer, and phase-scoped gates.
+- Faster startup: one consolidated startup refresh, lazy audit history, and deferred `openpyxl`/`XlsxWriter` imports.
+
+### UI polish
+- Issue-first preflight table with an expandable all-controls view, a single next-action line, a stale banner, clearer checkbox indicators, a compact receipt with a **New transfer** action, file names instead of local paths on the Overview, and a persisted **Reduce motion** setting (guide transitions ≤120 ms when enabled).
+
+### Packaging
+- Version `2.0.0` (display: *Reconcilia v2.0 Stable*). The launcher and Pages tooling accept stable versions and still accept supported `2.0.0rcN` upgrades. `requires-python` now excludes 3.14 explicitly (`>=3.12,!=3.14.*,<3.16`). The verified interpreters are Windows x64 CPython 3.12, 3.13 and 3.15.
+
 ## [2.0.0rc6] — Real-World Robustness, Smart Diagnostics & Guided Experience
 
 ### Added & Fixed

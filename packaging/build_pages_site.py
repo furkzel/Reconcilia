@@ -16,7 +16,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 
 PORTAL_FILES = ("index.html", "app.js", "styles.css")
-RELEASE_TXT_NAME_RE = re.compile(r"^Reconcilia-(?:Excel|Studio)-[0-9]+\.[0-9]+\.[0-9]+rc[0-9]+-TXT\.zip$")
+RELEASE_TXT_NAME_RE = re.compile(r"^Reconcilia-(?:Excel|Studio)-[0-9]+\.[0-9]+\.[0-9]+(?:rc[0-9]+)?-TXT\.zip$")
 ALLOWED_STATIC_RELEASE_FILES = {
     "wheels.zip",
     "SHA256SUMS.txt",
@@ -173,7 +173,7 @@ def _default_version() -> str:
     pyproject = ROOT / "editions" / "studio" / "pyproject.toml"
     if pyproject.is_file():
         return str(tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"])
-    return "2.0.0rc6"
+    return "2.0.0"
 
 
 def _load_package_metadata(manifest_path: Path | None, release_dir: Path | None = None) -> tuple[str, list[dict[str, Any]]]:
@@ -339,7 +339,7 @@ def build_pages_site(
     manifest_obj = {
         "schema_version": 2,
         "version": version,
-        "status": "release-candidate",
+        "status": "release-candidate" if "rc" in version else "stable",
         "mode": mode,
         "publication_authorized": publication_authorized,
         "downloads_enabled": downloads_enabled,

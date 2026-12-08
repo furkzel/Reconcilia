@@ -8,6 +8,7 @@ from typing import Any
 
 from PySide6.QtWidgets import (
     QFileDialog,
+    QMenu,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...core.reporting import format_report_csv, format_report_text, write_report_xlsx
 from ...i18n import t
 from .filters_view import FiltersView
 from .mapping_view import MappingView
@@ -129,8 +131,11 @@ class TransferWorkspaceView(QWidget):
         self.lbl_rcpt_tgt_sum = QLabel("Target Delta: —")
         self.lbl_rcpt_rec = QLabel("Reconciliation: —")
         self.lbl_rcpt_difference = QLabel()
+        self.lbl_rcpt_warn = QLabel()
+        self.lbl_rcpt_warn.setObjectName("MutedLabel")
         for label in (
             self.lbl_rcpt_rows, self.lbl_rcpt_src_sum, self.lbl_rcpt_tgt_sum, self.lbl_rcpt_rec, self.lbl_rcpt_difference,
+            self.lbl_rcpt_warn,
         ):
             label.setWordWrap(True)
         self.btn_export_receipt = QPushButton()
@@ -138,13 +143,18 @@ class TransferWorkspaceView(QWidget):
         self.btn_undo.setObjectName("DangerButton")
         self.btn_toggle_raw = QPushButton()
         self.btn_toggle_raw.setCheckable(True)
+        self.btn_new_transfer = QPushButton()
+        self.btn_new_transfer.setObjectName("PrimaryButton")
+        self.btn_new_transfer.clicked.connect(lambda: self.set_step(0))
         r_grid.addWidget(self.lbl_rcpt_title, 0, 0, 1, 2)
         r_grid.addWidget(self.lbl_rcpt_rows, 1, 0)
         r_grid.addWidget(self.lbl_rcpt_rec, 1, 1)
         r_grid.addWidget(self.lbl_rcpt_src_sum, 2, 0)
         r_grid.addWidget(self.lbl_rcpt_tgt_sum, 2, 1)
-        r_grid.addWidget(self.lbl_rcpt_difference, 3, 0, 1, 2)
+        r_grid.addWidget(self.lbl_rcpt_difference, 3, 0)
+        r_grid.addWidget(self.lbl_rcpt_warn, 3, 1)
         btn_bar = QHBoxLayout()
+        btn_bar.addWidget(self.btn_new_transfer)
         btn_bar.addWidget(self.btn_undo)
         btn_bar.addWidget(self.btn_export_receipt)
         btn_bar.addWidget(self.btn_toggle_raw)
@@ -158,7 +168,13 @@ class TransferWorkspaceView(QWidget):
         self.txt_raw_manifest.setMaximumHeight(160)
         s4_lay.addWidget(self.txt_raw_manifest)
         self.btn_toggle_raw.toggled.connect(self.txt_raw_manifest.setVisible)
-        self.btn_export_receipt.clicked.connect(self._export_receipt_json)
+        self._export_menu = QMenu(self.btn_export_receipt)
+        self._export_actions = {}
+        for fmt in ("txt", "csv", "xlsx", "json"):
+            act = self._export_menu.addAction(fmt.upper())
+            act.triggered.connect(lambda _c=False, f=fmt: self.export_report(f))
+            self._export_actions[fmt] = act
+        self.btn_export_receipt.setMenu(self._export_menu)
         self.btn_undo.clicked.connect(lambda: on_undo(self.receipt_transaction.get("transaction_id")))
         s4_lay.addStretch(1)
         self.step_stack.addWidget(step4)
@@ -173,8 +189,9 @@ class TransferWorkspaceView(QWidget):
         for i, b in enumerate(self.step_buttons):
             b.setChecked(i == idx)
 
-    def update_preflight_badges(self, pre_result: dict[str, Any] | None) -> None:
+    def update_preflight_badges(self, pre_result: dict[str, Any] | None, stale: bool = False) -> None:
         self._last_preflight = pre_result
+        self._badges_stale = stale
         counts = (pre_result or {}).get("evaluation", {}).get("summary", {}).get("counts_by_status", {})
         blocked = (counts.get("BLOCK", 0) + counts.get("ERROR", 0)) if counts else "—"
         for label, glyph, key, count in (
@@ -184,6 +201,7 @@ class TransferWorkspaceView(QWidget):
             (self.lbl_badge_na, "○", "not_applicable", counts.get("NOT_APPLICABLE", "—")),
         ):
             label.setText(f"{glyph} {t(key, self.lang)} · {count}")
+            label.setEnabled(not stale)
 
     @property
     def receipt_transaction(self) -> dict[str, Any]:
@@ -210,7 +228,11 @@ class TransferWorkspaceView(QWidget):
         }
         currency_policy = tx.get("plan", {}).get("currency_policy", {})
         currency_role = tx.get("plan", {}).get("control_roles", {}).get("currency_col")
-        observed_currencies = controls.get("K18", {}).get("metrics", {}).get("currencies", [])
+        # K18 is a preflight-phase control: its currency evidence is carried in the bound preflight summary.
+        observed_currencies = (
+            controls.get("K18", {}).get("metrics", {}).get("currencies")
+            or (tx.get("preflight_summary") or {}).get("currencies", [])
+        )
         currency = observed_currencies[0] if len(observed_currencies) == 1 else None
         if not currency_role:
             currency = currency_policy.get("default_currency")
@@ -235,17 +257,43 @@ class TransferWorkspaceView(QWidget):
             "max_abs_diff": recon.get("max_abs_diff", metrics.get("max_abs_diff")) if has_comparable_amounts else None,
         }
 
+    def operator_report(self) -> dict[str, Any] | None:
+        """The persisted commit-time report (never recomputed from current inputs)."""
+        return self.receipt_transaction.get("report")
+
+    def _outcome_key(self, tx: dict[str, Any]) -> str:
+        state = tx.get("state")
+        if state == "FAILED_SAFE":
+            return "cancelled_no_change" if tx.get("error_code") == "TransactionCancelled" else "failed_safe"
+        return {
+            "COMMITTED_VERIFIED": "verified",
+            "ROLLED_BACK_VERIFIED": "rolled_back",
+            "UNCERTAIN_REQUIRES_RECOVERY": "recovery_needed",
+        }.get(state or "", "recovery_uncertain")
+
     def _render_receipt(self) -> None:
         report = self._receipt_report()
         state = report["outcome"]
         self.card_receipt.setVisible(bool(state))
         self.btn_undo.setVisible(state == "COMMITTED_VERIFIED")
-        status = {
-            "COMMITTED_VERIFIED": "verified",
-            "ROLLED_BACK_VERIFIED": "rolled_back",
-            "UNCERTAIN_REQUIRES_RECOVERY": "recovery_needed",
-        }.get(state, "status_blocked")
-        self.lbl_rcpt_rows.setText(t("written_rows", self.lang, count=report["written_rows"] or 0))
+        self.btn_export_receipt.setEnabled(bool(state))
+        for fmt in ("txt", "csv", "xlsx"):
+            self._export_actions[fmt].setEnabled(bool(self.operator_report()))
+        status = self._outcome_key(self.receipt_transaction)
+        warns = (self.operator_report() or {}).get("approved_warnings") or []
+        self.lbl_rcpt_warn.setText(
+            t("rpt_approved_warnings", self.lang) + ": " + "; ".join(f'{w["control_id"]} — {w["justification"]}' for w in warns)
+            if warns else ""
+        )
+        self.lbl_rcpt_warn.setVisible(bool(warns))
+        rows = (self.operator_report() or {}).get("rows") or {}
+        if rows:
+            self.lbl_rcpt_rows.setText(t(
+                "receipt_rows_detail", self.lang, read=rows.get("read", "—"), eligible=rows.get("eligible", "—"),
+                written=rows.get("written", "—"), verified="—" if rows.get("verified") is None else rows.get("verified"),
+            ))
+        else:
+            self.lbl_rcpt_rows.setText(t("written_rows", self.lang, count=report["written_rows"] or 0))
         self.lbl_rcpt_rec.setText(t(status, self.lang))
         self.lbl_rcpt_rec.setToolTip(f"{state or ''} · {report['transaction_id'] or ''}")
         currency = report["currency"] or ""
@@ -285,15 +333,36 @@ class TransferWorkspaceView(QWidget):
             decimal = f"{whole}.{fraction.ljust(minor_scale, '0')}"
         return decimal if self.lang == "en" else decimal.replace(".", ",")
 
-    def _export_receipt_json(self) -> None:
+    def export_report(self, fmt: str, dest: str | Path | None = None) -> Path | None:
+        """Local, on-demand export of the operator report (TXT/CSV/XLSX) or raw receipt evidence (JSON)."""
         if not self._last_receipt:
-            return
-        path, _ = QFileDialog.getSaveFileName(self, t("btn_export_json", self.lang), "reconcilia_receipt.json", "JSON (*.json)")
-        if path:
-            try:
-                Path(path).write_text(self.txt_raw_manifest.toPlainText(), encoding="utf-8")
-            except OSError as exc:
-                QMessageBox.warning(self, t("receipt_title", self.lang), f'{t("operation_failed", self.lang)}\n{exc}')
+            return None
+        report = self.operator_report()
+        if fmt != "json" and not report:
+            return None
+        tx_short = str(self.receipt_transaction.get("transaction_id") or "receipt")[:8]
+        if dest is None:
+            filters = {"txt": "Text (*.txt)", "csv": "CSV (*.csv)", "xlsx": "Excel (*.xlsx)", "json": "JSON (*.json)"}
+            chosen, _ = QFileDialog.getSaveFileName(
+                self, t("btn_export_report", self.lang), f"reconcilia_report_{tx_short}.{fmt}", filters[fmt],
+            )
+            if not chosen:
+                return None
+            dest = chosen
+        out = Path(dest)
+        try:
+            if fmt == "txt":
+                out.write_text(format_report_text(report, self.lang), encoding="utf-8")
+            elif fmt == "csv":
+                out.write_text(format_report_csv(report, self.lang), encoding="utf-8-sig")
+            elif fmt == "xlsx":
+                write_report_xlsx(report, out, self.lang)
+            else:
+                out.write_text(self.txt_raw_manifest.toPlainText(), encoding="utf-8")
+        except OSError as exc:
+            QMessageBox.warning(self, t("receipt_title", self.lang), t("operation_failed", self.lang) + chr(10) + str(exc))
+            return None
+        return out
 
     def retranslate_ui(self, lang: str) -> None:
         self.lang = lang
@@ -301,8 +370,9 @@ class TransferWorkspaceView(QWidget):
             button.setText(t(key, lang).replace("&", "&&"))
         self.btn_toggle_filters.setText(t("btn_filters_drawer", lang).replace("&", "&&"))
         self.lbl_rcpt_title.setText(t("receipt_title", lang))
-        self.btn_export_receipt.setText(t("btn_export_json", lang))
+        self.btn_export_receipt.setText(t("btn_export_report", lang))
         self.btn_toggle_raw.setText(t("receipt_details", lang))
         self.btn_undo.setText(t("btn_rollback", lang))
-        self.update_preflight_badges(self._last_preflight)
+        self.btn_new_transfer.setText(t("btn_new_transfer", lang))
+        self.update_preflight_badges(self._last_preflight, getattr(self, "_badges_stale", False))
         self._render_receipt()

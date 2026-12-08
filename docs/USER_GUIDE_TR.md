@@ -1,4 +1,4 @@
-# Reconcilia 2.0.0rc6 — Kullanım Kılavuzu (Türkçe)
+# Reconcilia v2.0 Kararlı (2.0.0) — Kullanım Kılavuzu (Türkçe)
 
 ## Genel Bakış
 
@@ -28,6 +28,19 @@ reconcilia-studio --lang tr --workspace .reconcilia gui
 Günlük işlemlerde kurulu başlatıcıyı kullanın. **Aktarım Çalışma Alanı**’nda kaynak ve hedef dosyaları seçin (mevcut hedef çalışma kitaplarındaki sayfalar gizli/korumalı/boş etiketleriyle otomatik listelenir ve sessiz geri dönüş yapılmaz), eşleştirmeleri, sütun veri tipi tercihlerini ve kuralları inceleyin, ön kontrolü çalıştırın; tarih biçimli sayısal kimlik veya karma sütun uyarısı çıkarsa satır içi çözüm düğmelerini (`Sayısal kimlik olarak kullan`, `Metin olarak koru`, `Tarih olarak yorumla`) kullanın, ardından aktarımı onaylayın ve makbuzu inceleyin. Çalışma kitabı destekleniyorsa **Koruyarak Güncelle** modunu seçin. K17, güncellemeden önce çalışma kitabının yapısını denetler. Eşleştirme ve kurallar bölümünde kod metni koruması, profiller, filtreler (`>3000`, `100..500`, `BOS`, `DOLU`), muhasebe dönemi, değerleme tarihi, gözlem ufku ve tolerans bulunur.
 
 **Set Kütüphanesi**’nden kayıtlı bir düzen kullanabilir veya `.rset.json` dosyasını içe veya dışa aktarabilirsiniz. **Geçmiş ve Kurtarma** işlem ve denetim kanıtlarını, **Zinciri Doğrula** ise denetim bütünlüğünü gösterir. **Analiz** A1–A9 şablonlarını içerir. **Ayarlar ve Tanılama** bölümünde dil, tema, çalışma alanı bilgisi ve dosya değiştirmeyen **Yerel Tanılama ve Sistem Sağlığı** kontrolü yer alır. 7 adımlı isteğe bağlı rehber için **Rehber**, günlük işletim açıklamaları için **Yardım** düğmesini kullanabilirsiniz.
+
+### Günlük iş akışı: dört adım
+
+1. **Dosyalar ve sayfalar** — kaynak ve hedefi seçin, sayfaları açılır listeden belirleyin; *Oluştur* veya *Koru ve Güncelle* modunu seçin. Bu adımda yalnızca sayfa bilgileri okunur.
+2. **Eşleştirme** — başlıkları birebir eşleşen sütunlar otomatik onaylanır. Belirsiz öneriler *Öneri — onay bekliyor* olarak işaretlenir; seçili önerileri veya tümünü onaylayın. Roller, dönem, filtreler, veri tipi tercihleri ve tolerans alttaki çekmecededir.
+3. **Ön Kontrolü Çalıştır** — tek tıklama, dondurulmuş bir anlık görüntü üzerinde K01–K30 kontrollerini çalıştırır. Gezinme, tema, dil, rehber veya tanılama tercihleri ön kontrolü başlatmaz. Sonrasında bir girdiyi değiştirirseniz sonuç görünür kalır ama **güncel değil** olarak işaretlenir; ön kontrolü yeniden çalıştırana kadar aktarım kilitlidir.
+4. **Onayla ve Aktar** — tek ve bilinçli bir onay. Kilit, kimlik ve bütünlük kontrolleri ile yazım sonrası doğrulama otomatik çalışır. Makbuz; okunan, uygun, yazılan ve doğrulanan satırları ve kesin toplamları gösterir; **Geri Al** ve rapor dışa aktarma (TXT/CSV/XLSX) sunar.
+
+Kayıtlı bir sette yalnızca dosya ve sayfaları seçer, ön kontrolü bir kez çalıştırır, varsa uyarıları inceler ve onaylarsınız.
+
+**Durumlar:** `PASS` geçti · `WARN` inceleme gerekli · `BLOCK` devam edilemez · `ERROR` değerlendirilemedi · `NOT_RUN` çalışmadı · `NOT_APPLICABLE` ilgili değil (gerekçesi gösterilir). Yazım sonrası aşamaya ait kontroller ön kontrolde hiçbir zaman başarısız olarak gösterilmez. Kapsam yalnızca uygulanabilir kontrolleri sayar ve onay yerine geçmez.
+
+**Uyarılar:** her `WARN` işaretlenmeli ve kısa bir gerekçe (en az 3 karakter) yazılmalı ya da tek bir açık gerekçeyle toplu onaylanmalıdır. Yalnızca politika gereği onaylanabilir uyarılar onaylanabilir; `BLOCK`, `ERROR` ve zorunlu `NOT_RUN` çözülmelidir. Onay, o ön kontrolün kanıtına bağlıdır ve bir kez kullanılır.
 
 ### Komut Satırı (CLI) Kullanımı
 ```powershell

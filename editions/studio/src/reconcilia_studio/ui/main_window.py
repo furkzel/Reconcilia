@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core import analytics as an_mod
-from ..core.canonical import normalize
+from ..core.canonical import normalize, sha256_cjson
 from ..core.diagnostics import format_sanitized_report, run_health_check
 from ..core.profiles import ProfileStore, build_mapping_plan, make_company_profile, suggest_column_mappings
 from ..core.readers import (
@@ -43,7 +43,7 @@ from ..core.readers import (
 )
 from ..core.sets import SetConflictError, SetValidationError, TransferSetManager, check_set_compatibility, make_transfer_set
 from ..i18n import normalize_lang, t
-from ..tx.engine import ReconciliaTxEngine
+from ..tx.engine import ReconciliaTxEngine, WarningAcknowledgementError
 from .guided_tour import GuideStepSpec, GuidedWorkflowOverlay
 from .theme import get_stylesheet
 from .views import (
@@ -85,7 +85,12 @@ class MainWindow(QMainWindow):
         self._discard_cancelled_result = True
         self._busy = False
         self._last_preflight: dict[str, Any] | None = None
+        self._preflight_revision: str | None = None
+        self._tgt_header_gen = 0
         self._set_panel: dict[str, Any] | None = None
+        # Instrumentation for tests/benchmarks: how many heavy preflights actually ran.
+        self.preflight_run_count = 0
+        self._history_dirty = True
 
         self.state: dict[str, Any] = {
             "workspace": str(self.workspace),
@@ -230,6 +235,8 @@ class MainWindow(QMainWindow):
             lambda aid, f: self._handle_diagnostic_action(aid, f, origin="preflight")
         )
         self.view_mapping.override_changed.connect(self._set_column_override)
+        self.view_mapping.approve_requested.connect(self.approve_mappings)
+        self.view_preflight.acknowledgements_changed.connect(self._update_approval_button)
         self.view_settings.run_health_check_requested.connect(self.start_health_check)
         self.view_settings.copy_report_requested.connect(self.copy_diagnostic_report)
         self.view_settings.export_report_requested.connect(self.export_diagnostic_report)
@@ -260,6 +267,10 @@ class MainWindow(QMainWindow):
             self.navigate_to,
         )
         self.guided_tour.dismissed.connect(self._on_guide_dismissed)
+        reduced = str(self._preferences.value("reduced_motion", "false", type=str)).lower() in ("true", "1", "yes")
+        self.guided_tour.reduced_motion = reduced
+        self.view_settings.chk_reduced_motion.setChecked(reduced)
+        self.view_settings.reduced_motion_changed.connect(self.set_reduced_motion)
         self.set_theme(self.theme)
         self.retranslate_ui()
         self.nav_rail.setCurrentRow(0)
@@ -269,10 +280,9 @@ class MainWindow(QMainWindow):
         if default_set:
             self.activate_set(default_set["set_name"])
 
-        self.refresh_audit()
+        # One consolidated startup refresh (recovery state stays visible on the Overview);
+        # the audit list is loaded lazily when History is opened.
         self.refresh_transactions()
-        self.refresh_sets()
-        self._refresh_overview()
 
     def navigate_to(self, section: str, step: int | None = None) -> None:
         order = {"overview": 0, "transfer": 1, "analytics": 2, "history": 3, "sets": 4, "settings": 5}
@@ -285,6 +295,8 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentIndex(index)
         if index == 0:
             self._refresh_overview()
+        elif index == 3 and self._history_dirty:
+            self.refresh_audit()
 
     def closeEvent(self, event: Any) -> None:  # noqa: N802
         if self._busy:
@@ -306,6 +318,10 @@ class MainWindow(QMainWindow):
         self.guided_tour.retranslate_ui(self.lang)
         self.guided_tour.start(0)
 
+    def set_reduced_motion(self, enabled: bool) -> None:
+        self.guided_tour.reduced_motion = bool(enabled)
+        self._preferences.setValue("reduced_motion", "true" if enabled else "false")
+
     def _on_guide_dismissed(self, _completed: bool) -> None:
         self._preferences.setValue("guide_dismissed", "true")
 
@@ -315,7 +331,51 @@ class MainWindow(QMainWindow):
 
     def _on_inputs_mutated(self, *_args: Any) -> None:
         self._sync_sources_state()
-        self._invalidate_preflight()
+        self._refresh_preflight_validity()
+
+    def _file_identity(self, path_text: str) -> list[Any]:
+        try:
+            st = Path(path_text).stat()
+            return [path_text, st.st_size, st.st_mtime_ns]
+        except (OSError, ValueError):
+            return [path_text, None, None]
+
+    def _input_revision(self) -> str:
+        """Semantic identity of everything a preflight result depends on (UI staleness only).
+
+        The engine independently re-verifies source/target SHA-256 under the exclusive lock, so this
+        identity never authorizes a write; it only decides whether the shown result is still current.
+        """
+        cfg = self.view_filters.collect_settings()
+        mappings = [
+            [m.get("source_col_index"), m.get("source_header_normalized"), m.get("target_col_index"),
+             m.get("target_header_normalized"), m.get("approval_state"), bool(m.get("preserve_text_code")),
+             m.get("expected_data_type")]
+            for m in self.state.get("mappings") or []
+        ]
+        return sha256_cjson({
+            "source": self._file_identity(str(self.state.get("source_path") or "")),
+            "source_sheet": self.state.get("source_sheet"),
+            "target": self._file_identity(str(self.state.get("target_path") or "")),
+            "target_sheet": self.state.get("target_sheet"),
+            "requested_target_sheet": self.view_sources.ed_tgt_sheet.text().strip(),
+            "mode": self.state.get("studio_mode"),
+            "mappings": mappings,
+            "overrides": dict(sorted((self.state.get("column_overrides") or {}).items())),
+            "cfg": cfg,
+            "set": [self.state.get("active_set_name"), self.state.get("active_set_version"), self.state.get("active_set_panel")],
+        })
+
+    def _refresh_preflight_validity(self) -> None:
+        """Mark (not discard) the shown result stale when a meaningful input differs from its snapshot."""
+        if self._last_preflight is None:
+            return
+        stale = self._input_revision() != self._preflight_revision
+        if stale != self.view_preflight.is_stale:
+            self.view_preflight.set_stale(stale)
+            self.view_transfer_ws.update_preflight_badges(self._last_preflight, stale=stale)
+            self._update_approval_button()
+            self._refresh_overview()
 
     def _clear_source_inspection(self) -> None:
         self.state["source_headers"] = []
@@ -361,7 +421,7 @@ class MainWindow(QMainWindow):
 
     def _on_target_sheet_changed(self, _sheet: str) -> None:
         self._sync_sources_state()
-        self._invalidate_preflight()
+        self._refresh_preflight_validity()
         self._refresh_target_mapping_on_change()
 
     def _reload_workbook_discovery(self) -> None:
@@ -381,28 +441,54 @@ class MainWindow(QMainWindow):
             self._on_target_path_changed(tgt)
 
     def _refresh_target_mapping_on_change(self) -> None:
-        if self.state.get("source_headers") and not self.state.get("active_set_name"):
-            tgt = self.state.get("target_path")
-            tgt_sheet = self.state.get("target_sheet")
-            if tgt and Path(tgt).is_file() and self.state.get("studio_mode") == "preserve_update" and tgt_sheet:
-                try:
-                    self.run_automap()
-                except Exception:
-                    pass
+        """Re-suggest mappings only when the target header row actually changed (read off the UI thread)."""
+        if not self.state.get("source_headers") or self.state.get("active_set_name"):
+            return
+        tgt = self.state.get("target_path")
+        tgt_sheet = self.state.get("target_sheet")
+        if not (tgt and Path(tgt).is_file() and self.state.get("studio_mode") == "preserve_update" and tgt_sheet):
+            return
+        self._tgt_header_gen += 1
+        gen = self._tgt_header_gen
+
+        def _apply(headers: list[str]) -> None:
+            if gen != self._tgt_header_gen or self._busy:
+                return
+            if list(headers) == list(self.state.get("target_headers") or []) and self.state.get("mappings"):
+                return  # harmless discovery refresh: keep the operator's mapping decisions
+            self._apply_automap(list(headers))
+
+        self._run_bg_task(read_dataset_headers, _apply, tgt, tgt_sheet)
 
     def _invalidate_preflight(self) -> None:
+        """Discard the current result entirely (consumed approval, new set, explicit reset)."""
         had_preflight = self._last_preflight is not None
         self.state["last_tx_id"] = None
         self._last_preflight = None
+        self._preflight_revision = None
         self.view_preflight.clear_preflight()
         self.view_transfer_ws.update_preflight_badges(None)
         self._update_approval_button()
         if had_preflight:
             self._refresh_overview()
 
+    def _transfer_block_reason(self) -> str | None:
+        preflight = self._last_preflight or {}
+        if not preflight:
+            return "preflight_required"
+        if not preflight.get("manifest"):
+            return "next_action_blocked"
+        if self.view_preflight.is_stale or self._input_revision() != self._preflight_revision:
+            return "transfer_stale_blocked"
+        if self.view_preflight.pending_warning_count():
+            return "warn_review_needed"
+        return None
+
     def _update_approval_button(self) -> None:
         preflight = self._last_preflight or {}
-        self.view_transfer.btn_transfer.setEnabled(not self._busy and bool(preflight.get("manifest")))
+        reason = self._transfer_block_reason()
+        self.view_transfer.btn_transfer.setEnabled(not self._busy and reason is None)
+        self.view_transfer.set_block_reason(None if reason is None else t(reason, self.lang))
         self.view_transfer.setVisible(bool(preflight.get("manifest")) or not self.view_transfer_ws.receipt_transaction)
 
     def set_theme(self, theme: str) -> None:
@@ -441,10 +527,12 @@ class MainWindow(QMainWindow):
 
     def _run_async(
         self, fn: Any, on_ok: Any, *args: Any, pass_cancel_event: bool = False,
-        cancellable: bool = True, on_error: Any = None, **kwargs: Any,
-    ) -> None:
+        cancellable: bool = True, on_error: Any = None, stage: str = "operation", **kwargs: Any,
+    ) -> bool:
+        """Run one operator-triggered operation off the UI thread. Re-entrant requests are refused."""
         if self._busy:
-            return
+            self.statusBar().showMessage(t("working", self.lang))
+            return False
         cancel_ev = threading.Event()
         self._cancel_event = cancel_ev if cancellable else None
         self._discard_cancelled_result = not pass_cancel_event
@@ -466,25 +554,32 @@ class MainWindow(QMainWindow):
 
         def _on_err(error: Exception) -> None:
             if on_error is not None:
-                on_error()
-            self._invalidate_preflight()
+                on_error(error)
+            if cancel_ev.is_set() and stage in ("preflight", "inspect", "analytics"):
+                self.statusBar().showMessage(t("cancelled_no_change", self.lang))
+                return
+            # Errors are attributed to the stage that actually ran; unrelated results are kept.
             if isinstance(error, IngestionError):
-                finding_dict = error.finding.to_dict()
-                self._present_inline_finding(finding_dict)
+                self._present_inline_finding(error.finding.to_dict(), stage=stage)
+            elif isinstance(error, SetValidationError):
+                self._show_operation_error(str(error), "localized", modal=False)
+            elif isinstance(error, WarningAcknowledgementError):
+                self.statusBar().showMessage(t("warn_review_needed", self.lang))
+                self.navigate_to("transfer", step=2)
             else:
-                recorded = self.engine.diagnostics.record_exception("preflight", error)
-                self._present_inline_finding(recorded.to_dict())
-            if isinstance(error, SetValidationError):
-                self._show_operation_error(str(error), "localized")
-            elif not isinstance(error, IngestionError):
-                self._show_operation_error(str(error))
-            self.refresh_audit()
-            self.refresh_transactions()
+                recorded = self.engine.diagnostics.record_exception(stage, error)
+                self._present_inline_finding(recorded.to_dict(), stage=stage)
+                # A modal dialog only where data safety needs an explicit read (writes and undo).
+                self._show_operation_error(str(error), modal=stage in ("transfer", "rollback"))
+            if stage in ("transfer", "rollback"):
+                self._mark_history_dirty()
+                self.refresh_transactions()
 
         w.finished_ok.connect(_on_ok)
         w.failed.connect(_on_err)
         w.finished.connect(_cleanup)
         w.start()
+        return True
 
     def set_language(self, lang: str) -> None:
         self.lang = normalize_lang(lang)
@@ -496,9 +591,8 @@ class MainWindow(QMainWindow):
         self.state["shared_sets_folder"] = folder
         self._preferences.setValue("shared_sets_folder", folder)
 
-    def _present_inline_finding(self, finding_dict: dict[str, Any]) -> None:
-        current_ws = self.stack.currentWidget()
-        if current_ws is self.view_transfer_ws and self.view_transfer_ws.step_stack.currentIndex() == 2:
+    def _present_inline_finding(self, finding_dict: dict[str, Any], stage: str = "operation") -> None:
+        if stage in ("preflight", "transfer"):
             self.view_preflight.set_diagnostics([finding_dict])
         else:
             self.view_sources.set_diagnostics([finding_dict])
@@ -514,14 +608,20 @@ class MainWindow(QMainWindow):
         else:
             overrides[column_name] = mode
         self.state["column_overrides"] = overrides
+        if column_name.startswith("target::"):
+            self.view_mapping.refresh_mappings(self.state.get("mappings", []), self.profiles.list_profiles())
+            self._refresh_preflight_validity()
+            self.statusBar().showMessage(t("override_saved_rerun", self.lang))
+            return
         for m in self.state.get("mappings") or []:
             sh = str(m.get("source_header_normalized") or "")
             if column_name == "*" or normalize(sh) == normalize(column_name):
                 if mode in ("numeric_id", "text"):
                     m["preserve_text_code"] = True
                 m["expected_data_type"] = None if mode == "auto" else mode
-        self._invalidate_preflight()
         self.view_mapping.refresh_mappings(self.state.get("mappings", []), self.profiles.list_profiles())
+        self._refresh_preflight_validity()
+        self.statusBar().showMessage(t("override_saved_rerun", self.lang))
 
     def _handle_diagnostic_action(self, action_id: str, finding: dict[str, Any], *, origin: str = "preflight") -> None:
         col_name = str(finding.get("column_name") or "").strip()
@@ -530,12 +630,14 @@ class MainWindow(QMainWindow):
             dlg.exec()
             return
         if action_id == "reload_workbook":
+            # Explicit retry of read-only work: refresh sheet metadata; re-read the source preview only when
+            # the operator asked from the Sources step. Heavy preflight is never started automatically.
             self._reload_workbook_discovery()
-            if self.state.get("source_path"):
-                if origin == "preflight":
-                    self.start_preflight()
-                else:
-                    self.start_inspect()
+            if origin != "preflight" and self.state.get("source_path"):
+                self.start_inspect()
+            else:
+                self._refresh_preflight_validity()
+                self.statusBar().showMessage(t("override_saved_rerun", self.lang))
             return
         mode_map = {
             "use_numeric_id": "numeric_id",
@@ -543,13 +645,10 @@ class MainWindow(QMainWindow):
             "interpret_as_date": "date",
         }
         if action_id in mode_map and col_name:
-            self._set_column_override(col_name, mode_map[action_id])
-            if origin == "preflight":
-                if self.state.get("source_path") and self.state.get("target_path"):
-                    self.start_preflight()
-            else:
-                if self.state.get("source_path"):
-                    self.start_inspect()
+            # Scope the type choice to the affected workbook role and column; the result becomes stale and
+            # the operator runs preflight once after making all corrections.
+            key = f"target::{col_name}" if str(finding.get("role") or "") == "target" else col_name
+            self._set_column_override(key, mode_map[action_id])
 
     def start_health_check(self) -> None:
         def _done(health: dict[str, Any]) -> None:
@@ -675,8 +774,8 @@ class MainWindow(QMainWindow):
         self.lbl_active_set.setText(self.lbl_active_set.fontMetrics().elidedText(label, Qt.TextElideMode.ElideRight, 275))
         self.lbl_active_set.setToolTip(label)
 
-    def _refresh_overview(self) -> None:
-        txs = self.engine.list_transactions()
+    def _refresh_overview(self, txs: list[dict[str, Any]] | None = None) -> None:
+        txs = self.engine.list_transactions() if txs is None else txs
         unresolved = sum(1 for tx in txs if tx.get("state") in (
             "UNCERTAIN_REQUIRES_RECOVERY", "STAGING_WRITTEN", "COMMITTING", "POST_WRITE_VERIFYING", "ROLLBACK_IN_PROGRESS",
         ))
@@ -866,7 +965,7 @@ class MainWindow(QMainWindow):
                 "expected_data_type": item.get("expected_data_type"),
                 "transfer_mode": "value",
                 "preserve_text_code": item["preserve_text_code"],
-                "approval_state": "approved_exact",
+                "approval_state": "approved_set",
                 "confidence_score": 1.0,
             })
         return rows
@@ -977,13 +1076,15 @@ class MainWindow(QMainWindow):
         self._invalidate_preflight()
 
     def _apply_inspect_result(self, res: dict[str, Any]) -> None:
-        self._invalidate_preflight()
-        self.state["source_headers"] = res.get("preview_headers", [])
+        headers = list(res.get("preview_headers", []))
+        headers_changed = headers != list(self.state.get("source_headers") or [])
+        self.state["source_headers"] = headers
         self.view_sources.apply_inspection(res)
         self.view_analytics.set_headers(self.state["source_headers"])
-        if not self.state.get("active_set_name"):
+        if not self.state.get("active_set_name") and (headers_changed or not self.state.get("mappings")):
             self.run_automap()
-        self.refresh_audit()
+        self._mark_history_dirty()
+        self._refresh_preflight_validity()
         self._refresh_overview()
 
     def start_inspect(self) -> None:
@@ -998,6 +1099,7 @@ class MainWindow(QMainWindow):
             src,
             self.state.get("source_sheet"),
             column_overrides=dict(self.state.get("column_overrides") or {}),
+            stage="inspect",
         )
 
     def run_inspect(self) -> None:
@@ -1013,21 +1115,50 @@ class MainWindow(QMainWindow):
         self._apply_inspect_result(res)
 
     def run_automap(self) -> None:
-        self._clear_active_set()
+        """Explicit Auto-Map: exact header matches are approved; fuzzy suggestions need operator approval."""
+        if self.state.get("active_set_name"):
+            self._clear_active_set()
         src_hdrs = self.state.get("source_headers", [])
         tgt = self.state.get("target_path")
         if tgt and Path(tgt).is_file() and self.state["studio_mode"] == "preserve_update":
-            tgt_hdrs = read_dataset_headers(tgt, self.state.get("target_sheet"))
+            tgt_hdrs = read_dataset_headers(tgt, self.state.get("target_sheet"))  # header row only
         else:
             tgt_hdrs = list(src_hdrs)
-        self.state["target_headers"] = tgt_hdrs
+        self._apply_automap(tgt_hdrs)
+
+    def _apply_automap(self, tgt_hdrs: list[str]) -> None:
+        src_hdrs = self.state.get("source_headers", [])
+        previous = {
+            (m.get("source_header_normalized"), m.get("target_header_normalized")): m.get("approval_state")
+            for m in self.state.get("mappings") or []
+        }
+        self.state["target_headers"] = list(tgt_hdrs)
         mappings = suggest_column_mappings(src_hdrs, tgt_hdrs)
         for m in mappings:
-            m["approval_state"] = "approved_exact"
+            # Keep an operator's earlier explicit approval of the same pair; never auto-approve fuzzy matches.
+            if m["approval_state"] == "suggested" and previous.get(
+                (m["source_header_normalized"], m["target_header_normalized"])
+            ) in ("approved_manual", "approved_set"):
+                m["approval_state"] = "approved_manual"
         self.state["mappings"] = mappings
         self.view_mapping.refresh_mappings(mappings, self.profiles.list_profiles())
-        self.refresh_sets()
+        self._refresh_preflight_validity()
         self._refresh_overview()
+
+    def approve_mappings(self, rows: list[int] | None = None) -> int:
+        """Explicit operator approval of selected (or all) fuzzy mapping suggestions."""
+        mappings = self.state.get("mappings") or []
+        targets = range(len(mappings)) if rows is None else [r for r in rows if 0 <= r < len(mappings)]
+        changed = 0
+        for idx in targets:
+            if mappings[idx].get("approval_state") == "suggested":
+                mappings[idx]["approval_state"] = "approved_manual"
+                changed += 1
+        if changed:
+            self.view_mapping.refresh_mappings(mappings, self.profiles.list_profiles())
+            self._refresh_preflight_validity()
+            self.statusBar().showMessage(t("mappings_approved", self.lang, count=changed))
+        return changed
 
     def save_profile(self, name: str) -> None:
         cfg = self.view_filters.collect_settings()
@@ -1064,7 +1195,7 @@ class MainWindow(QMainWindow):
                 "target_header_normalized": th,
                 "transfer_mode": "value",
                 "preserve_text_code": any(k in sh.upper() for k in ("POL", "TC", "VKN", "NO", "KOD", "ID")),
-                "approval_state": "approved_exact",
+                "approval_state": "approved_set",
                 "confidence_score": 1.0,
             })
         if restored:
@@ -1084,32 +1215,44 @@ class MainWindow(QMainWindow):
             tol = -1.0
         return {"K7_TOLERANS": tol}
 
-    def _apply_preflight_result(self, res: dict[str, Any]) -> None:
+    def _apply_preflight_result(self, res: dict[str, Any], launch_files: list[Any] | None = None) -> None:
         self.state["last_tx_id"] = res["transaction"]["transaction_id"]
         self._last_preflight = res
         actual_mappings = res["transaction"]["plan"]["column_mappings"]
         self.state["mappings"] = actual_mappings
         self.view_mapping.refresh_mappings(actual_mappings, self.profiles.list_profiles())
         self.view_preflight.apply_preflight(res)
-        self.view_transfer_ws.update_preflight_badges(res)
+        # Bind the result to the input revision it was computed from. A file that changed while the
+        # preflight was running makes the result stale immediately.
+        self._preflight_revision = self._input_revision()
+        files_now = [self._file_identity(str(self.state.get(k) or "")) for k in ("source_path", "target_path")]
+        stale = launch_files is not None and files_now != launch_files
+        self.view_preflight.set_stale(stale)
+        self.view_transfer_ws.update_preflight_badges(res, stale=stale)
         self._update_approval_button()
-        self.refresh_audit()
+        self._mark_history_dirty()
         self.refresh_transactions()
-        self._refresh_overview()
 
     def start_preflight(self) -> None:
+        """The single explicit heavy validation action (never triggered by navigation or settings)."""
+        if self._busy:
+            return
         args = self._preflight_inputs()
         if args is None:
             return
-        self._run_async(self._evaluate_preflight, self._apply_preflight_result, *args)
+        launch_files = [self._file_identity(str(self.state.get(k) or "")) for k in ("source_path", "target_path")]
+        self.preflight_run_count += 1
+        self._run_async(
+            self._evaluate_preflight, lambda res: self._apply_preflight_result(res, launch_files), *args, stage="preflight",
+        )
 
     def run_preflight(self) -> None:
         args = self._preflight_inputs()
         if args is not None:
+            self.preflight_run_count += 1
             self._apply_preflight_result(self._evaluate_preflight(*args))
 
     def _preflight_inputs(self) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None, dict[str, Any]] | None:
-        self._invalidate_preflight()
         self._sync_sources_state()
         if not self.state["source_path"] or not self.state["target_path"]:
             self.statusBar().showMessage(t("missing_files", self.lang))
@@ -1162,9 +1305,8 @@ class MainWindow(QMainWindow):
                     raise SetValidationError(t("set_missing_headers", self.lang, headers=", ".join(missing)))
                 mappings = self._bind_set_mappings(panel, src_index, tgt_index)
             else:
+                # Fuzzy suggestions stay "suggested": K01 blocks them until the operator approves.
                 mappings = suggest_column_mappings(src_headers, tgt_headers)
-                for mapping in mappings:
-                    mapping["approval_state"] = "approved_exact"
 
         set_roles = dict((panel or {}).get("control_roles", {}))
         if cfg["amount_column"]:
@@ -1181,6 +1323,11 @@ class MainWindow(QMainWindow):
             control_roles=roles,
             currency_policy={**(panel or {}).get("currency_policy", {}), "default_currency": cfg["default_currency"]},
         )
+        set_ref = (
+            {"name": state.get("active_set_name"), "version": state.get("active_set_version"),
+             "panel": state.get("active_set_panel")}
+            if state.get("active_set_name") else None
+        )
         return self.engine.run_preflight(
             src,
             tgt,
@@ -1190,6 +1337,7 @@ class MainWindow(QMainWindow):
             studio_mode=studio_mode,
             policy=policy,
             column_overrides=overrides,
+            set_ref=set_ref,
         )
 
     def _set_header_index(self, headers: list[str]) -> dict[str, int]:
@@ -1220,52 +1368,70 @@ class MainWindow(QMainWindow):
         return resolved
 
     def _apply_transfer_result(self, res: dict[str, Any]) -> None:
-        self._last_preflight = None
+        # The approval is single-use: whatever the outcome, this preflight cannot authorize another write.
+        self._invalidate_preflight()
+        self.state["last_tx_id"] = (res.get("transaction") or {}).get("transaction_id")
         self.view_transfer.apply_transfer_result(res)
         self.view_transfer_ws.update_receipt(res)
         self._update_approval_button()
-        self.refresh_audit()
+        self._mark_history_dirty()
         self.refresh_transactions()
-        self._refresh_overview()
 
     def confirm_transfer(self) -> None:
         preflight = self._last_preflight or {}
-        if self._busy or not preflight.get("manifest"):
+        if self._busy:
+            return
+        self._refresh_preflight_validity()
+        reason = self._transfer_block_reason()
+        if reason is not None:
+            self._update_approval_button()
+            self.statusBar().showMessage(t(reason, self.lang))
             return
         tx = preflight["transaction"]
+        acks = self.view_preflight.acknowledgements()
         confirmed = self._confirm(
-            "transfer_title", "transfer_confirm", rows=preflight["filtered_row_count"], target=Path(tx["target_path"]).name,
+            "transfer_title", "transfer_confirm_warn" if acks else "transfer_confirm",
+            rows=preflight["filtered_row_count"], target=Path(tx["target_path"]).name, warnings=len(acks),
         )
-        if confirmed and self._last_preflight is preflight:
-            self.start_transfer("ONAYLIYORUM")
+        if confirmed and self._last_preflight is preflight and self._transfer_block_reason() is None:
+            self.start_transfer("ONAYLIYORUM", acks)
 
-    def start_transfer(self, ack_phrase: str) -> None:
+    def start_transfer(self, ack_phrase: str, acknowledgements: list[dict[str, str]] | None = None) -> None:
         tx_id = self.state.get("last_tx_id")
-        if not tx_id or not (self._last_preflight or {}).get("manifest"):
+        if self._busy or not tx_id or not (self._last_preflight or {}).get("manifest"):
             self.statusBar().showMessage(t("preflight_required", self.lang))
             return
+        if self._transfer_block_reason() is not None:
+            self._update_approval_button()
+            return
+        acks = list(acknowledgements if acknowledgements is not None else self.view_preflight.acknowledgements())
 
         def _exec_with_cancel(cancel_event: threading.Event) -> dict[str, Any]:
             return self.engine.execute_transfer(
                 tx_id,
                 operator_ack_phrase=ack_phrase or None,
+                overridden_warnings=acks,
                 cancel_check=cancel_event.is_set,
             )
 
-        def _show_transfer_state() -> None:
+        def _show_transfer_state(_error: Exception | None = None) -> None:
             tx = self.engine.get_transaction(tx_id)
-            if tx and tx["state"] in ("ROLLED_BACK_VERIFIED", "UNCERTAIN_REQUIRES_RECOVERY", "FAILED_SAFE"):
+            if tx and tx["state"] not in ("PREFLIGHT_PASSED", "PREFLIGHT_WARN"):
                 self._apply_transfer_result({"transaction": tx})
 
-        self._last_preflight = None
+        self.view_transfer.btn_transfer.setEnabled(False)  # no double submission
         self.view_transfer_ws.update_receipt({})
-        self._run_async(_exec_with_cancel, self._apply_transfer_result, pass_cancel_event=True, on_error=_show_transfer_state)
+        self._run_async(
+            _exec_with_cancel, self._apply_transfer_result, pass_cancel_event=True, on_error=_show_transfer_state,
+            stage="transfer",
+        )
 
-    def run_transfer(self, ack_phrase: str) -> None:
+    def run_transfer(self, ack_phrase: str, acknowledgements: list[dict[str, str]] | None = None) -> None:
         tx_id = self.state.get("last_tx_id")
-        if not tx_id or not (self._last_preflight or {}).get("manifest"):
+        if not tx_id or not (self._last_preflight or {}).get("manifest") or self._transfer_block_reason() is not None:
             return
-        res = self.engine.execute_transfer(tx_id, operator_ack_phrase=ack_phrase or None)
+        acks = list(acknowledgements if acknowledgements is not None else self.view_preflight.acknowledgements())
+        res = self.engine.execute_transfer(tx_id, operator_ack_phrase=ack_phrase or None, overridden_warnings=acks)
         self._apply_transfer_result(res)
 
     def _apply_rollback_result(self, res: dict[str, Any]) -> None:
@@ -1274,9 +1440,8 @@ class MainWindow(QMainWindow):
         if tx["transaction_id"] == self.view_transfer_ws.receipt_transaction.get("transaction_id"):
             self.view_transfer_ws.update_receipt(res)
         self._invalidate_preflight()
-        self.refresh_audit()
+        self._mark_history_dirty()
         self.refresh_transactions()
-        self._refresh_overview()
 
     def confirm_rollback(self, tx_id: str | None) -> None:
         if not tx_id or self._busy:
@@ -1296,7 +1461,7 @@ class MainWindow(QMainWindow):
         box.exec()
         return box.clickedButton() is confirm
 
-    def _show_operation_error(self, error: str, key: str = "operation_failed") -> None:
+    def _show_operation_error(self, error: str, key: str = "operation_failed", modal: bool = True) -> None:
         detail = error.casefold()
         if key == "operation_failed":
             if "k29" in detail and ("changed" in detail or "modified" in detail):
@@ -1309,7 +1474,7 @@ class MainWindow(QMainWindow):
                 key = "busy_target"
         message = error if key == "localized" else t(key, self.lang)
         self.statusBar().showMessage(message)
-        if self.isVisible():
+        if modal and self.isVisible():
             box = QMessageBox(QMessageBox.Icon.Warning, t("app_name", self.lang), message, parent=self)
             box.setTextFormat(Qt.TextFormat.PlainText)
             if key != "localized":
@@ -1318,7 +1483,7 @@ class MainWindow(QMainWindow):
             box.exec()
 
     def start_rollback(self, tx_id: str) -> None:
-        self._run_async(self.engine.rollback_transaction, self._apply_rollback_result, tx_id, cancellable=False)
+        self._run_async(self.engine.rollback_transaction, self._apply_rollback_result, tx_id, cancellable=False, stage="rollback")
 
     def run_rollback(self, tx_id: str) -> None:
         res = self.engine.rollback_transaction(tx_id)
@@ -1327,8 +1492,16 @@ class MainWindow(QMainWindow):
     def refresh_audit(self) -> None:
         events = self.engine.list_audit_events()
         self.view_history.set_events(events)
+        self._history_dirty = False
+
+    def _mark_history_dirty(self) -> None:
+        if self.stack.currentIndex() == 3:
+            self.refresh_audit()
+        else:
+            self._history_dirty = True
 
     def verify_audit(self) -> None:
+        self.refresh_audit()
         ok, _, cnt = self.engine.verify_audit_chain()
         msg = t("msg_chain_valid", self.lang) if ok else t("msg_chain_broken", self.lang)
         self.view_audit.set_verify_result(ok, msg, cnt)
@@ -1336,7 +1509,7 @@ class MainWindow(QMainWindow):
     def refresh_transactions(self) -> None:
         txs = self.engine.list_transactions()
         self.view_recovery.set_transactions(txs)
-        self._refresh_overview()
+        self._refresh_overview(txs)
 
     def _compute_analytics(
         self, template_id: str, date_col: str, amount_col: str, dev_col: str = "", key_col: str = ""
@@ -1427,6 +1600,7 @@ class MainWindow(QMainWindow):
             amount_col,
             dev_col,
             key_col,
+            stage="analytics",
         )
 
     def run_analytics(self, template_id: str, date_col: str, amount_col: str, dev_col: str = "", key_col: str = "") -> None:

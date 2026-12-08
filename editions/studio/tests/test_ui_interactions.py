@@ -90,12 +90,15 @@ def test_real_qtest_journey_set_persistence_and_stale_approval(tmp_path: Path, m
     _wait_workers(win)
     assert win.state["last_tx_id"] is not None
 
-    # Mutating tolerance after preflight MUST invalidate prior preflight tx_id
+    # Mutating tolerance after preflight keeps the old result for reference but marks it stale:
+    # transfer stays disabled until a fresh preflight; reverting the change restores validity.
     win.view_filters.ed_tol.setText("0.002")
     app.processEvents()
-    assert win.state["last_tx_id"] is None
-    assert win.view_preflight.model.rowCount() == 0
+    assert win.view_preflight.is_stale
+    assert win.view_preflight.model.rowCount() > 0
     assert not win.view_transfer.btn_transfer.isEnabled()
+    win.run_transfer("ONAYLIYORUM")  # programmatic path must refuse a stale approval too
+    assert not tgt.exists()
 
     # Re-run preflight, dismiss approval once, then approve explicitly through the dialog.
     QTest.mouseClick(win.view_preflight.btn_preflight, click)
@@ -110,7 +113,7 @@ def test_real_qtest_journey_set_persistence_and_stale_approval(tmp_path: Path, m
     QTest.mouseClick(win.view_transfer.btn_transfer, click)
     _wait_workers(win)
     assert tgt.is_file()
-    assert win.view_transfer_ws.lbl_rcpt_rows.text() == "Yazılan satır: 2"
+    assert win.view_transfer_ws.lbl_rcpt_rows.text() == "Okunan 2 · Uygun 2 · Yazılan 2 · Doğrulanan 2"
     receipt = win.view_transfer_ws._receipt_report()
     assert receipt["outcome"] == "COMMITTED_VERIFIED"
     assert Decimal(receipt["source_totals"]["4"]) == Decimal("3000.75")

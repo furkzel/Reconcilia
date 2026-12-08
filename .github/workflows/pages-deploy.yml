@@ -9,7 +9,7 @@ on:
         type: boolean
         default: false
       enable_txt_downloads:
-        description: "Attach owner-authorized HTTPS TXT release links (v2.0.0rc4 plain-text archives only)"
+        description: "Attach owner-authorized HTTPS TXT release links (owner-approved release tag; plain-text archives and wheels.zip)"
         required: false
         type: boolean
         default: false

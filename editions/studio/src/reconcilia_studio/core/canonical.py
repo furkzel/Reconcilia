@@ -254,6 +254,26 @@ def encode_cell_r2(kind: str, value: Any) -> str:
 
 
 def encode_auto_cell_r2(val: Any, is_formula: bool = False) -> str:
+    # Exact-type fast paths for the dominant reader output types. They produce byte-identical
+    # output to the general dispatch below (verified against canonical vectors and randomized tests).
+    tp = type(val)
+    if not is_formula:
+        if tp is str:
+            if val.strip().upper() in EXCEL_ERRORS:
+                return f"X:{val.strip().upper()}"
+            return f"T:{len(val.encode('utf-8'))}:{val}"
+        if val is None:
+            return "E:"
+        if tp is float:
+            if not math.isfinite(val):
+                raise ValueError(f"Invalid NUMBER for R2-CELL-v1: {val!r}")
+            return f"N:{_decimal_to_canonical_str(Decimal(str(val)))}"
+        if tp is int:
+            return f"N:{_decimal_to_canonical_str(Decimal(val))}"
+    return _encode_auto_cell_r2_general(val, is_formula)
+
+
+def _encode_auto_cell_r2_general(val: Any, is_formula: bool = False) -> str:
     if is_formula and isinstance(val, str):
         return encode_cell_r2("FORMULA", val)
     if val is None:

@@ -34,6 +34,7 @@ _CELL_REF_RE = re.compile(r"^([A-Z]+)(\d+)$")
 _BUILTIN_DATE_FMT_IDS = frozenset({14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47})
 _DATE_FMT_TOKEN_RE = re.compile(r"[dmyhs]", re.IGNORECASE)
 _LONG_INT_TEXT_RE = re.compile(r"^-?\d{16,}$")
+_LEADING_ZERO_TEXT_RE = re.compile(r"0\d+")
 
 _OVERRIDE_MODES = frozenset({"auto", "numeric_id", "text", "date", "decimal"})
 
@@ -558,88 +559,130 @@ def _inspect_ooxml_sheet_details(
                         if elem.tag.split("}")[-1] == "si":
                             shared_strings.append("".join(elem.itertext()))
                             elem.clear()
+        # Per-shared-string flags computed once (not once per referencing cell).
+        n_ss = len(shared_strings)
+        ss_leading_zero = [bool(_LEADING_ZERO_TEXT_RE.fullmatch(s.strip())) for s in shared_strings]
+        ss_error = [is_excel_error(s) for s in shared_strings]
+
+        is_1904 = details["date1904"]
+        row1_headers = details["row1_headers"]
+        error_cells = details["error_cells"]
+        raw_overrides = details["raw_cell_overrides"]
+        uncached = details["uncached_formulas"]
+        serial60 = details["serial60_cells"]
+        date_cells = details["date_formatted_cells"]
+        large_cells = details["large_numeric_cells"]
+        lz_cols = details["leading_zero_text_cells"]
+        max_col = max(1, headers_count)
+        cached_formulas = 0
+        col_cache: dict[str, int] = {}
 
         with zf.open(target_xml, "r") as sf:
             for _, elem in ET.iterparse(sf, events=("end",)):
-                if elem.tag.split("}")[-1] != "c":
+                tag = elem.tag
+                if tag[-2:] != "}c" and tag != "c":
+                    if tag[-4:] == "}row" or tag == "row":
+                        elem.clear()
                     continue
-                ref = elem.attrib.get("r", "")
-                col1, row1 = _parse_cell_ref(ref)
-                if col1 is None or row1 is None:
-                    elem.clear()
-                    continue
+                ref = elem.get("r", "")
+                letters = ref.rstrip("0123456789")
+                digits = ref[len(letters):]
+                col1 = col_cache.get(letters)
+                if col1 is None:
+                    col1, _unused = _parse_cell_ref(f"{letters}1") if letters else (None, None)
+                    if col1 is not None:
+                        col_cache[letters] = col1
+                if col1 is None or not digits or not digits.isascii():
+                    col1, row1 = _parse_cell_ref(ref)
+                    if col1 is None or row1 is None:
+                        elem.clear()
+                        continue
+                else:
+                    row1 = int(digits)
 
-                cell_type = elem.attrib.get("t", "n")
-                style_str = elem.attrib.get("s")
-                style_idx = int(style_str) if style_str and style_str.isdigit() else None
-
+                cell_type = elem.get("t", "n")
                 v_text: str | None = None
                 f_present = False
                 is_inline = ""
                 for child in elem:
-                    ctag = child.tag.split("}")[-1]
-                    if ctag == "f":
+                    ctag = child.tag
+                    if ctag[-2:] == "}v" or ctag == "v":
+                        if child.text is not None:
+                            v_text = child.text
+                    elif ctag[-2:] == "}f" or ctag == "f":
                         f_present = True
-                    elif ctag == "v" and child.text is not None:
-                        v_text = child.text
-                    elif ctag == "is":
+                    elif ctag[-3:] == "}is" or ctag == "is":
                         is_inline = "".join(child.itertext())
 
                 if row1 == 1:
                     if cell_type == "s" and v_text is not None and v_text.isdigit():
                         si_idx = int(v_text)
-                        hdr_txt = shared_strings[si_idx] if 0 <= si_idx < len(shared_strings) else ""
+                        hdr_txt = shared_strings[si_idx] if 0 <= si_idx < n_ss else ""
                     elif is_inline:
                         hdr_txt = is_inline
                     else:
                         hdr_txt = v_text or ""
-                    details["row1_headers"][col1] = hdr_txt
+                    row1_headers[col1] = hdr_txt
                     elem.clear()
                     continue
 
-                if row1 < 2 or col1 > max(1, headers_count):
+                if row1 < 2 or col1 > max_col:
+                    elem.clear()
+                    continue
+
+                if cell_type == "s":
+                    if f_present:
+                        if v_text is None and not is_inline:
+                            uncached.append((row1, col1, ref))
+                        else:
+                            cached_formulas += 1
+                    if v_text is not None and v_text.isdigit():
+                        si_idx = int(v_text)
+                        if 0 <= si_idx < n_ss:
+                            if ss_leading_zero[si_idx]:
+                                lz_cols.add(col1)
+                            if ss_error[si_idx]:
+                                error_cells.append((row1, col1, ref, shared_strings[si_idx].strip()))
                     elem.clear()
                     continue
 
                 if cell_type == "e":
                     err_tok = (v_text or "#VALUE!").strip()
-                    details["error_cells"].append((row1, col1, ref, err_tok))
-                    details["raw_cell_overrides"][(row1, col1)] = err_tok
+                    error_cells.append((row1, col1, ref, err_tok))
+                    raw_overrides[(row1, col1)] = err_tok
                 elif f_present and v_text is None and not is_inline:
-                    details["uncached_formulas"].append((row1, col1, ref))
+                    uncached.append((row1, col1, ref))
                 elif f_present and v_text is not None:
-                    details["cached_formula_count"] += 1
+                    cached_formulas += 1
 
-                if cell_type == "s" and v_text is not None and v_text.isdigit():
-                    si_idx = int(v_text)
-                    if 0 <= si_idx < len(shared_strings):
-                        sval = shared_strings[si_idx]
-                        if re.fullmatch(r"0\d+", sval.strip()):
-                            details["leading_zero_text_cells"].add(col1)
-                        if is_excel_error(sval):
-                            details["error_cells"].append((row1, col1, ref, sval.strip()))
-                elif cell_type == "str" and v_text is not None:
-                    if re.fullmatch(r"0\d+", v_text.strip()):
-                        details["leading_zero_text_cells"].add(col1)
+                if cell_type == "str" and v_text is not None:
+                    if _LEADING_ZERO_TEXT_RE.fullmatch(v_text.strip()):
+                        lz_cols.add(col1)
                     if is_excel_error(v_text):
-                        details["error_cells"].append((row1, col1, ref, v_text.strip()))
-                elif cell_type in ("n", "") and v_text is not None:
-                    raw_clean = _format_raw_number_str(v_text)
-                    if style_idx is not None and style_idx in date_styles:
-                        details["date_formatted_cells"].setdefault(col1, []).append(
-                            (row1, ref, raw_clean, fmt_codes.get(style_idx, "date"))
-                        )
-                        try:
-                            serial_num = float(v_text)
-                            if not details["date1904"] and abs(serial_num - 60.0) < 1e-6:
-                                details["serial60_cells"].append((row1, col1, ref))
-                        except ValueError:
-                            pass
-                    if _LONG_INT_TEXT_RE.match(raw_clean):
-                        details["large_numeric_cells"].setdefault(col1, []).append((row1, ref, raw_clean))
-                        details["raw_cell_overrides"][(row1, col1)] = raw_clean
+                        error_cells.append((row1, col1, ref, v_text.strip()))
+                elif (cell_type == "n" or cell_type == "") and v_text is not None:
+                    style_str = elem.get("s")
+                    style_idx = int(style_str) if style_str and style_str.isdigit() else None
+                    is_date_style = style_idx is not None and style_idx in date_styles
+                    # Only dates and potentially >=16-digit integers need the exact raw string.
+                    if is_date_style or len(v_text) >= 16 or "E" in v_text or "e" in v_text:
+                        raw_clean = _format_raw_number_str(v_text)
+                        if is_date_style:
+                            date_cells.setdefault(col1, []).append(
+                                (row1, ref, raw_clean, fmt_codes.get(style_idx, "date"))
+                            )
+                            try:
+                                serial_num = float(v_text)
+                                if not is_1904 and abs(serial_num - 60.0) < 1e-6:
+                                    serial60.append((row1, col1, ref))
+                            except ValueError:
+                                pass
+                        if _LONG_INT_TEXT_RE.match(raw_clean):
+                            large_cells.setdefault(col1, []).append((row1, ref, raw_clean))
+                            raw_overrides[(row1, col1)] = raw_clean
 
                 elem.clear()
+        details["cached_formula_count"] = cached_formulas
     return details
 
 
@@ -659,30 +702,52 @@ def _safe_polars_column_values(
     if not bad_indices:
         return series.to_list(), []
 
-    # Materialize via underlying Int64 representation in Polars so Python datetime/date ctor is skipped cleanly
+    # Materialize via the underlying Int64 representation so the Python date ctor never sees year > 9999.
+    # Polars physical values are always relative to the Unix epoch (Date: days; Datetime: time_unit ticks),
+    # independent of the workbook's 1900/1904 date system (fastexcel already applied that system).
+    unit_per_ms = {"ms": 1, "us": 1_000, "ns": 1_000_000}.get(getattr(series.dtype, "time_unit", None) or "ms", 1)
     raw_ints = series.cast(pl.Int64).to_list()
-    epoch = dt.date(1904, 1, 1) if date1904 else dt.date(1970, 1, 1)
+    unix_epoch_date = dt.date(1970, 1, 1)
+    unix_epoch_dt = dt.datetime(1970, 1, 1)
+    bad_set = set(bad_indices)
     safe_vals: list[Any] = []
     for idx, raw_v in enumerate(raw_ints):
         if raw_v is None:
             safe_vals.append(None)
             continue
-        if idx in set(bad_indices):
-            safe_vals.append(_serial_from_polars_raw(raw_v, is_datetime=is_datetime, date1904=date1904))
+        if idx in bad_set:
+            safe_vals.append(_serial_from_polars_raw(raw_v / unit_per_ms if is_datetime else raw_v,
+                                                     is_datetime=is_datetime, date1904=date1904))
             continue
         try:
             if is_datetime:
-                # Unix ms
-                seconds, millis = divmod(int(raw_v), 1000)
-                dval = dt.datetime(1970, 1, 1) + dt.timedelta(seconds=seconds, milliseconds=millis)
-                safe_vals.append(dval if (dval.hour or dval.minute or dval.second) else dval.date())
+                micros = (int(raw_v) * 1000) // unit_per_ms  # exact for ms/us; ns truncated to Python's us precision
+                dval = unix_epoch_dt + dt.timedelta(microseconds=micros)
+                safe_vals.append(dval if (dval.hour or dval.minute or dval.second or dval.microsecond) else dval.date())
             else:
-                safe_vals.append(epoch + dt.timedelta(days=int(raw_v)))
+                safe_vals.append(unix_epoch_date + dt.timedelta(days=int(raw_v)))
         except (OverflowError, ValueError):
-            safe_vals.append(_serial_from_polars_raw(raw_v, is_datetime=is_datetime, date1904=date1904))
-            if idx not in bad_indices:
-                bad_indices.append(idx)
-    return safe_vals, sorted(set(bad_indices))
+            safe_vals.append(_serial_from_polars_raw(raw_v / unit_per_ms if is_datetime else raw_v,
+                                                     is_datetime=is_datetime, date1904=date1904))
+            bad_set.add(idx)
+    return safe_vals, sorted(bad_set)
+
+
+def _raw_unix_value(series: pl.Series, row0: int, is_datetime: bool) -> float | int | None:
+    """Physical Unix-epoch value of one Date/Datetime cell (days, or milliseconds for Datetime)."""
+    cache = _RAW_INT_CACHE.get(id(series))
+    if cache is None or cache[0] is not series:
+        _RAW_INT_CACHE.clear()
+        cache = (series, series.cast(pl.Int64).to_list())
+        _RAW_INT_CACHE[id(series)] = cache
+    raw = cache[1][row0]
+    if raw is None or not is_datetime:
+        return raw
+    unit_per_ms = {"ms": 1, "us": 1_000, "ns": 1_000_000}.get(getattr(series.dtype, "time_unit", None) or "ms", 1)
+    return raw / unit_per_ms
+
+
+_RAW_INT_CACHE: dict[int, tuple[pl.Series, list[Any]]] = {}
 
 
 def _normalize_overrides(column_overrides: dict[str, str] | None) -> dict[str, str]:
@@ -743,7 +808,16 @@ def read_dataset_df(path: str | Path, sheet_name: str | None = None) -> tuple[pl
     p = Path(path)
     ext = p.suffix.lower()
     if ext == ".csv":
-        df = pl.read_csv(p, infer_schema_length=10000, try_parse_dates=False, ignore_errors=False)
+        # Identifier fidelity: columns holding leading-zero codes or >=16-digit integers stay text, so
+        # schema inference can never turn "000123" into 123 or round a long policy number.
+        raw = pl.read_csv(p, infer_schema=False)
+        text_cols = {
+            c: pl.Utf8 for c in raw.columns
+            if raw[c].str.strip_chars().str.contains(r"^(?:0\d+|-?\d{16,})$").any()
+        }
+        df = pl.read_csv(
+            p, infer_schema_length=10000, try_parse_dates=False, ignore_errors=False, schema_overrides=text_cols or None,
+        )
         return df, "CSV"
     if ext == ".parquet":
         df = pl.read_parquet(p)
@@ -1016,7 +1090,7 @@ def read_dataset_bundle(
                             converted.append(None)
                         elif isinstance(v, (dt.date, dt.datetime)):
                             # Fallback to Polars raw serial if OOXML raw string absent
-                            raw_num = series.cast(pl.Int64)[r0]
+                            raw_num = _raw_unix_value(series, r0, is_dt)
                             converted.append(
                                 _serial_from_polars_raw(raw_num, is_datetime=is_dt, date1904=date1904)
                                 if raw_num is not None
@@ -1190,7 +1264,7 @@ def read_dataset_bundle(
                             elif v is None:
                                 recovered_col.append(None)
                             elif isinstance(v, (dt.date, dt.datetime)):
-                                raw_num = series.cast(pl.Int64)[r0]
+                                raw_num = _raw_unix_value(series, r0, is_dt)
                                 recovered_col.append(
                                     _serial_from_polars_raw(raw_num, is_datetime=is_dt, date1904=date1904)
                                     if raw_num is not None
@@ -1406,7 +1480,8 @@ def read_dataset_bundle(
             )
         )
 
-    rows = [[cols_values[c_idx][r_idx] for c_idx in range(len(headers))] for r_idx in range(n_rows)]
+    _RAW_INT_CACHE.clear()
+    rows = [list(r) for r in zip(*cols_values)] if cols_values else [[] for _ in range(n_rows)]
     return DatasetBundle(
         df=df,
         sheet_name=chosen,

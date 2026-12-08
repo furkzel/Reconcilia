@@ -278,7 +278,7 @@ QFrame#DiagBannerBlock, QFrame#DiagBannerError {
     border: 1px solid #EF4444;
     border-radius: 8px;
 }
-QLabel#SheetWarnLabel {
+QLabel#SheetWarnLabel, QLabel#StaleBanner, QLabel#WarnLabel {
     color: #92400E;
     background-color: #FEF3C7;
     border: 1px solid #FCD34D;
@@ -564,7 +564,7 @@ QFrame#DiagBannerBlock, QFrame#DiagBannerError {
     border: 1px solid #EF4444;
     border-radius: 8px;
 }
-QLabel#SheetWarnLabel {
+QLabel#SheetWarnLabel, QLabel#StaleBanner, QLabel#WarnLabel {
     color: #FDE68A;
     background-color: #78350F;
     border: 1px solid #F59E0B;
@@ -588,5 +588,24 @@ QFrame#GuideHighlight {
 STUDIO_QSS = LIGHT_QSS
 
 
+_CHECKBOX_LIGHT = """
+QCheckBox { spacing: 8px; }
+QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid #64748B; border-radius: 3px; background: #FFFFFF; }
+QCheckBox::indicator:checked { background: #1E3A5F; border-color: #1E3A5F; }
+QCheckBox::indicator:disabled { background: #E2E8F0; border-color: #CBD5E1; }
+QCheckBox:focus { outline: none; }
+QCheckBox::indicator:focus { border: 2px solid #2563EB; }
+"""
+_CHECKBOX_DARK = """
+QCheckBox { spacing: 8px; }
+QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid #94A3B8; border-radius: 3px; background: #0F172A; }
+QCheckBox::indicator:checked { background: #38BDF8; border-color: #38BDF8; }
+QCheckBox::indicator:disabled { background: #1E293B; border-color: #334155; }
+QCheckBox::indicator:focus { border: 2px solid #7DD3FC; }
+"""
+
+
 def get_stylesheet(theme: str = "light") -> str:
-    return DARK_QSS if str(theme).strip().lower() == "dark" else LIGHT_QSS
+    if str(theme).strip().lower() == "dark":
+        return DARK_QSS + _CHECKBOX_DARK
+    return LIGHT_QSS + _CHECKBOX_LIGHT

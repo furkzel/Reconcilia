@@ -84,7 +84,8 @@ class GuidedWorkflowOverlay(QWidget):
         self._opacity = QGraphicsOpacityEffect(self.card)
         self.card.setGraphicsEffect(self._opacity)
         self._fade_anim = QPropertyAnimation(self._opacity, b"opacity", self)
-        self._fade_anim.setDuration(140)
+        self._fade_anim.setDuration(120)
+        self.reduced_motion = False  # persisted preference; when on, steps switch without transitions
         self._fade_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
 
         self.btn_close.clicked.connect(lambda: self.stop(completed=False))
@@ -184,7 +185,7 @@ class GuidedWorkflowOverlay(QWidget):
         self._render_step_text()
         self.reposition()
         QTimer.singleShot(0, self.reposition)
-        if animate and self.isVisible():
+        if animate and self.isVisible() and not self.reduced_motion:
             self._fade_anim.stop()
             self._fade_anim.setStartValue(0.35)
             self._fade_anim.setEndValue(1.0)

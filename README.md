@@ -1,4 +1,4 @@
-# Reconcilia — Actuarial Data Operations (v2.0 Release Candidate)
+# Reconcilia — Actuarial Data Operations (v2.0 Stable)
 
 **Reconcilia** is an offline-first, dual-edition actuarial data operations platform reformed from legacy *pnL / Aktarım Paneli v1.1* (`162f314e978c16a57baeed29b4915dbda9625c18`). Both engines enforce shared domain contracts (`K01`–`K30`, `A1`–`A9`, `R2-CELL-v1`, `CJSON-R2`) with zero telemetry or cloud data uploads.
 
