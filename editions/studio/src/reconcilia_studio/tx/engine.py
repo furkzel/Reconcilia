@@ -27,13 +27,17 @@ from ..core.canonical import (
     sha256_utf8,
 )
 from ..core.controls import DEFAULT_POLICY, compute_policy_hash, evaluate_controls
+from ..core.diagnostics import DiagnosticFinding, DiagnosticLogStore, finding_from_exception
 from ..core.filters import filter_table_rows
 from ..core.readers import (
+    IngestionError,
     build_dataset_schema,
     build_workbook_identity,
     classify_storage_path,
     df_to_headers_rows,
+    discover_worksheets,
     inspect_ooxml_safety,
+    read_dataset_bundle,
     read_dataset_df,
 )
 
@@ -97,6 +101,7 @@ class ReconciliaTxEngine:
     def __init__(self, workspace_dir: str | Path) -> None:
         self.workspace_dir = local_write_path(Path(workspace_dir))
         self.installation_id = validate_installation(self.workspace_dir)
+        self.diagnostics = DiagnosticLogStore(self.workspace_dir)
         self._target_handles: dict[str, tuple[Path, BinaryIO]] = {}
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
         self.backups_dir = self.workspace_dir / "backups"
@@ -330,11 +335,37 @@ class ReconciliaTxEngine:
             _, handle = self._target_handles.pop(token)
             handle.close()
 
-    def inspect_source(self, source_path: str | Path, sheet_name: str | None = None) -> dict[str, Any]:
+    def inspect_source(
+        self,
+        source_path: str | Path,
+        sheet_name: str | None = None,
+        *,
+        column_overrides: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
         p = Path(source_path).resolve()
-        df, chosen_sheet = read_dataset_df(p, sheet_name)
-        schema = build_dataset_schema(p, df, chosen_sheet)
-        safety = inspect_ooxml_safety(p) if p.suffix.lower() in (".xlsx", ".xlsm") else None
+        try:
+            bundle = read_dataset_bundle(p, sheet_name, role="source", column_overrides=column_overrides)
+            ws_disc = discover_worksheets(p, role="source")
+            df = bundle.df
+            chosen_sheet = bundle.sheet_name
+            schema = build_dataset_schema(p, df, chosen_sheet, rows_override=bundle.rows)
+            safety = inspect_ooxml_safety(p) if p.suffix.lower() in (".xlsx", ".xlsm") else None
+        except IngestionError as exc:
+            self.diagnostics.record_finding(exc.finding)
+            raise
+        except Exception as exc:
+            self.diagnostics.record_exception(
+                "workbook_reading",
+                exc,
+                role="source",
+                workbook_name=p.name,
+                worksheet_name=sheet_name,
+            )
+            raise
+
+        for f in bundle.findings:
+            self.diagnostics.record_finding(f)
+
         self._append_audit_event(
             "INSPECT",
             "SUCCESS",
@@ -354,8 +385,11 @@ class ReconciliaTxEngine:
                 if safety
                 else None
             ),
-            "preview_headers": [str(c) for c in df.columns],
-            "preview_rows": [list(r) for r in df.head(50).iter_rows()],
+            "preview_headers": list(bundle.headers),
+            "preview_rows": [list(r) for r in bundle.rows[:50]],
+            "diagnostics": [f.to_dict() for f in bundle.findings],
+            "worksheets": [w.to_dict() for w in ws_disc.sheets],
+            "workbook_meta": bundle.workbook_meta,
         }
 
     def run_preflight(
@@ -371,14 +405,33 @@ class ReconciliaTxEngine:
         mandatory_target_cols: set[int] | None = None,
         overridden_warnings: list[dict[str, str]] | None = None,
         operator_ack_phrase: str | None = None,
+        column_overrides: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         src_p = Path(source_path).resolve()
         tgt_p = Path(target_path).resolve()
         tx_id = str(uuid.uuid4())
         now_s = _utc_now()
+        overrides = dict(column_overrides or {})
+        diag_findings: list[DiagnosticFinding] = []
 
-        src_df, chosen_src_sheet = read_dataset_df(src_p, source_sheet)
-        src_headers, raw_src_rows = df_to_headers_rows(src_df)
+        try:
+            src_bundle = read_dataset_bundle(src_p, source_sheet, role="source", column_overrides=overrides)
+        except IngestionError as exc:
+            self.diagnostics.record_finding(exc.finding)
+            raise
+        except Exception as exc:
+            self.diagnostics.record_exception(
+                "preflight",
+                exc,
+                role="source",
+                workbook_name=src_p.name,
+                worksheet_name=source_sheet,
+            )
+            raise
+        src_df, chosen_src_sheet = src_bundle.df, src_bundle.sheet_name
+        src_headers, raw_src_rows = src_bundle.headers, src_bundle.rows
+        diag_findings.extend(src_bundle.findings)
+
         filter_dict = {
             f.get("column_name_or_index", ""): f.get("expression", "")
             for f in plan.get("filters", [])
@@ -404,10 +457,31 @@ class ReconciliaTxEngine:
                 unsupported_ooxml = safety.unsupported_features
             target_read_only = not os.access(tgt_p, os.W_OK)
             target_pre_hash = sha256_file(tgt_p)
-            tgt_df, chosen_tgt_sheet = read_dataset_df(tgt_p, target_sheet)
-            target_headers, tgt_rows = df_to_headers_rows(tgt_df)
+            try:
+                tgt_bundle = read_dataset_bundle(
+                    tgt_p,
+                    target_sheet,
+                    role="target",
+                    column_overrides=overrides,
+                    strict_sheet=(studio_mode == "preserve_update"),
+                )
+            except IngestionError as exc:
+                self.diagnostics.record_finding(exc.finding)
+                raise
+            except Exception as exc:
+                self.diagnostics.record_exception(
+                    "preflight",
+                    exc,
+                    role="target",
+                    workbook_name=tgt_p.name,
+                    worksheet_name=target_sheet,
+                )
+                raise
+            tgt_df, chosen_tgt_sheet = tgt_bundle.df, tgt_bundle.sheet_name
+            target_headers, tgt_rows = tgt_bundle.headers, tgt_bundle.rows
+            diag_findings.extend(tgt_bundle.findings)
             target_existing_rows = len(tgt_rows)
-            tgt_schema_cols = build_dataset_schema(tgt_p, tgt_df, chosen_tgt_sheet)["columns"]
+            tgt_schema_cols = build_dataset_schema(tgt_p, tgt_df, chosen_tgt_sheet, rows_override=tgt_rows)["columns"]
             for row in tgt_rows:
                 if key_cols:
                     kt = tuple("" if (c - 1 >= len(row) or row[c - 1] is None) else str(row[c - 1]).strip() for c in key_cols)
@@ -500,6 +574,22 @@ class ReconciliaTxEngine:
         }
 
         eval_bundle = evaluate_controls(ctx)
+        blocking_diags = [f for f in diag_findings if f.severity == "blocking" and not f.auto_recovered]
+        if blocking_diags:
+            for res in eval_bundle["results"]:
+                if res["control_id"] == "K05":
+                    res["status"] = "BLOCK"
+                    res["findings"].append({
+                        "code": blocking_diags[0].category.upper(),
+                        "message": blocking_diags[0].technical_detail or f"Blocked by {blocking_diags[0].category}",
+                        "row_ref": blocking_diags[0].row_indices[0] if blocking_diags[0].row_indices else None,
+                        "col_ref": blocking_diags[0].column_name,
+                        "sample_value": None,
+                    })
+                    break
+            eval_bundle["summary"]["critical_controls_status"] = "BLOCKED"
+            eval_bundle["summary"]["counts_by_status"]["BLOCK"] = eval_bundle["summary"]["counts_by_status"].get("BLOCK", 0) + 1
+
         crit = eval_bundle["summary"]["critical_controls_status"]
         warn_cnt = eval_bundle["summary"]["counts_by_status"]["WARN"]
         if crit != "ALL_PASS":
@@ -512,8 +602,11 @@ class ReconciliaTxEngine:
             tx_state = "PREFLIGHT_PASSED"
             outcome = "SUCCESS"
 
+        for f in diag_findings:
+            self.diagnostics.record_finding(f)
+
         # Compute ApprovalManifest when eligible (or no blocking failures)
-        src_schema = build_dataset_schema(src_p, src_df, chosen_src_sheet)
+        src_schema = build_dataset_schema(src_p, src_df, chosen_src_sheet, rows_override=raw_src_rows)
         mapped_src_idx = [m["source_col_index"] - 1 for m in plan.get("column_mappings", [])]
         proj_src = [[r[i] if i < len(r) else None for i in mapped_src_idx] for r in filtered_rows]
         src_content_hash = hash_records_r2(proj_src)
@@ -570,6 +663,7 @@ class ReconciliaTxEngine:
             "studio_mode": studio_mode,
             "plan": plan,
             "policy": eff_policy,
+            "column_overrides": overrides,
             "manifest_id": manifest["manifest_id"] if manifest else None,
             "manifest_hash": manifest["manifest_hash"] if manifest else None,
             "source_workbook_id": src_schema["workbook_identity"]["workbook_guid"],
@@ -597,6 +691,7 @@ class ReconciliaTxEngine:
             "manifest": manifest,
             "filtered_row_count": len(filtered_rows),
             "target_pre_sums": {str(k): str(v) for k, v in target_pre_sums.items()},
+            "diagnostics": [f.to_dict() for f in diag_findings],
         }
 
     def execute_transfer(
@@ -639,6 +734,7 @@ class ReconciliaTxEngine:
         plan = tx["plan"]
         studio_mode = tx.get("studio_mode", "generate")
         target_sheet = tx.get("target_sheet", "Ana")
+        column_overrides = dict(tx.get("column_overrides") or {})
         eff_policy = {**DEFAULT_POLICY, **tx.get("policy", {}), **(policy_override or {})}
 
         def set_state(new_state: str, err_code: str | None = None, err_msg: str | None = None) -> None:
@@ -713,8 +809,8 @@ class ReconciliaTxEngine:
                 if backup_sha != target_pre_hash:
                     raise TransactionError("Backup SHA-256 verification failed.")
                 if studio_mode == "preserve_update":
-                    t_df, _ = read_dataset_df(tgt_p, target_sheet)
-                    target_headers, target_pre_rows = df_to_headers_rows(t_df)
+                    t_bundle = read_dataset_bundle(tgt_p, target_sheet, role="target", column_overrides=column_overrides)
+                    target_headers, target_pre_rows = t_bundle.headers, t_bundle.rows
                     target_existing_rows = len(target_pre_rows)
                     for row in target_pre_rows:
                         for c in amount_cols:
@@ -731,8 +827,8 @@ class ReconciliaTxEngine:
             )
 
             # Re-read source and verify TOCTOU K14/K16/K28 before writing
-            src_df, _ = read_dataset_df(src_p, tx.get("source_sheet"))
-            src_headers, raw_rows = df_to_headers_rows(src_df)
+            src_bundle = read_dataset_bundle(src_p, tx.get("source_sheet"), role="source", column_overrides=column_overrides)
+            src_headers, raw_rows = src_bundle.headers, src_bundle.rows
             filter_dict = {
                 f.get("column_name_or_index", ""): f.get("expression", "")
                 for f in plan.get("filters", [])
@@ -883,8 +979,8 @@ class ReconciliaTxEngine:
 
             set_state("POST_WRITE_VERIFYING")
             # Re-read actual written workbook from disk!
-            post_df, _ = read_dataset_df(tgt_p, target_sheet)
-            _, post_rows_all = df_to_headers_rows(post_df)
+            post_bundle = read_dataset_bundle(tgt_p, target_sheet, role="target", column_overrides=column_overrides)
+            post_rows_all = post_bundle.rows
             start_idx0 = export_res.start_row - 2
             end_idx0 = start_idx0 + len(write_rows)
             actual_written_slice = post_rows_all[start_idx0:end_idx0]

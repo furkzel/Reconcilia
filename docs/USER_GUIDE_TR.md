@@ -1,4 +1,4 @@
-# Reconcilia 2.0.0rc5 — Kullanım Kılavuzu (Türkçe)
+# Reconcilia 2.0.0rc6 — Kullanım Kılavuzu (Türkçe)
 
 ## Genel Bakış
 
@@ -25,9 +25,9 @@
 reconcilia-studio --lang tr --workspace .reconcilia gui
 ```
 
-Günlük işlemlerde kurulu başlatıcıyı kullanın. **Aktarım Çalışma Alanı**’nda dosyaları seçin, eşleştirmeleri ve kuralları inceleyin, ön kontrolü çalıştırın, aktarımı onaylayın ve makbuzu inceleyin. Çalışma kitabı destekleniyorsa **Koruyarak Güncelle** modunu seçin. K17, güncellemeden önce çalışma kitabının yapısını denetler. Eşleştirme ve kurallar bölümünde kod metni koruması, profiller, filtreler (`>3000`, `100..500`, `BOS`, `DOLU`), muhasebe dönemi, değerleme tarihi, gözlem ufku ve tolerans bulunur.
+Günlük işlemlerde kurulu başlatıcıyı kullanın. **Aktarım Çalışma Alanı**’nda kaynak ve hedef dosyaları seçin (mevcut hedef çalışma kitaplarındaki sayfalar gizli/korumalı/boş etiketleriyle otomatik listelenir ve sessiz geri dönüş yapılmaz), eşleştirmeleri, sütun veri tipi tercihlerini ve kuralları inceleyin, ön kontrolü çalıştırın; tarih biçimli sayısal kimlik veya karma sütun uyarısı çıkarsa satır içi çözüm düğmelerini (`Sayısal kimlik olarak kullan`, `Metin olarak koru`, `Tarih olarak yorumla`) kullanın, ardından aktarımı onaylayın ve makbuzu inceleyin. Çalışma kitabı destekleniyorsa **Koruyarak Güncelle** modunu seçin. K17, güncellemeden önce çalışma kitabının yapısını denetler. Eşleştirme ve kurallar bölümünde kod metni koruması, profiller, filtreler (`>3000`, `100..500`, `BOS`, `DOLU`), muhasebe dönemi, değerleme tarihi, gözlem ufku ve tolerans bulunur.
 
-**Set Kütüphanesi**’nden kayıtlı bir düzen kullanabilir veya `.rset.json` dosyasını içe veya dışa aktarabilirsiniz. **Geçmiş ve Kurtarma** işlem ve denetim kanıtlarını, **Zinciri Doğrula** ise denetim bütünlüğünü gösterir. **Analiz** A1–A9 şablonlarını içerir. **Ayarlar ve Tanılama** bölümünde dil, tema ve çalışma alanı bilgisi yer alır. **Yardım** düğmesi günlük işlem ve operatör açıklamalarını açar.
+**Set Kütüphanesi**’nden kayıtlı bir düzen kullanabilir veya `.rset.json` dosyasını içe veya dışa aktarabilirsiniz. **Geçmiş ve Kurtarma** işlem ve denetim kanıtlarını, **Zinciri Doğrula** ise denetim bütünlüğünü gösterir. **Analiz** A1–A9 şablonlarını içerir. **Ayarlar ve Tanılama** bölümünde dil, tema, çalışma alanı bilgisi ve dosya değiştirmeyen **Yerel Tanılama ve Sistem Sağlığı** kontrolü yer alır. 7 adımlı isteğe bağlı rehber için **Rehber**, günlük işletim açıklamaları için **Yardım** düğmesini kullanabilirsiniz.
 
 ### Komut Satırı (CLI) Kullanımı
 ```powershell

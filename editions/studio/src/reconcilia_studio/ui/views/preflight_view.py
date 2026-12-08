@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QAbstractItemView, QHBoxLayout, QLabel, QPushButto
 from ...core.controls import CONTROL_CATALOG_NAMES
 from ...i18n import t
 from ..models import MatrixTableModel
+from .diagnostic_banner import DiagnosticBanner
 
 
 FRENCH_CONTROL_NAMES = (
@@ -57,6 +58,9 @@ class PreflightView(QWidget):
         self.lbl_reconciliation.setWordWrap(True)
         root.addWidget(self.lbl_reconciliation)
 
+        self.diagnostic_banner = DiagnosticBanner(self.lang)
+        root.addWidget(self.diagnostic_banner)
+
         self.tbl_controls = QTableView()
         self.tbl_controls.setModel(self.model)
         self.tbl_controls.setAlternatingRowColors(True)
@@ -70,10 +74,14 @@ class PreflightView(QWidget):
     def retranslate_ui(self, lang: str) -> None:
         self.lang = lang
         self.btn_preflight.setText(t("btn_preflight", lang))
+        self.diagnostic_banner.retranslate_ui(lang)
         if self._result is None:
             self.clear_preflight()
         else:
             self.apply_preflight(self._result)
+
+    def set_diagnostics(self, findings: list[dict[str, Any]] | None) -> None:
+        self.diagnostic_banner.set_findings(findings)
 
     def clear_preflight(self) -> None:
         self._result = None
@@ -81,10 +89,12 @@ class PreflightView(QWidget):
         self.lbl_summary.setToolTip("")
         self.lbl_reconciliation.clear()
         self.lbl_reconciliation.hide()
+        self.diagnostic_banner.clear()
         self.model.set_data([], [])
 
     def apply_preflight(self, pre_result: dict[str, Any]) -> None:
         self._result = pre_result
+        self.diagnostic_banner.set_findings(pre_result.get("diagnostics") or [])
         ev = pre_result["evaluation"]
         summary = ev["summary"]
         state = pre_result["transaction"]["state"]

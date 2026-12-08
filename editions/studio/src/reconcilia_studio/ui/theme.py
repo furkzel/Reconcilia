@@ -258,6 +258,45 @@ QFrame#AlertBanner QLabel {
     color: #B91C1C;
     font-weight: 600;
 }
+QFrame#DiagBannerAuto {
+    background-color: #ECFDF5;
+    border: 1px solid #10B981;
+    border-radius: 8px;
+}
+QFrame#DiagBannerWarn {
+    background-color: #FFFBEB;
+    border: 1px solid #F59E0B;
+    border-radius: 8px;
+}
+QFrame#DiagBannerAction {
+    background-color: #EFF6FF;
+    border: 1px solid #3B82F6;
+    border-radius: 8px;
+}
+QFrame#DiagBannerBlock, QFrame#DiagBannerError {
+    background-color: #FEF2F2;
+    border: 1px solid #EF4444;
+    border-radius: 8px;
+}
+QLabel#SheetWarnLabel {
+    color: #92400E;
+    background-color: #FEF3C7;
+    border: 1px solid #FCD34D;
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QFrame#GuideCard {
+    background-color: #FFFFFF;
+    border: 2px solid #267F70;
+    border-radius: 10px;
+}
+QFrame#GuideHighlight {
+    background-color: transparent;
+    border: 2px solid #267F70;
+    border-radius: 8px;
+}
 """
 
 DARK_QSS = """
@@ -504,6 +543,45 @@ QFrame#AlertBanner QLabel {
     background-color: transparent;
     color: #FEE2E2;
     font-weight: 600;
+}
+QFrame#DiagBannerAuto {
+    background-color: #064E3B;
+    border: 1px solid #10B981;
+    border-radius: 8px;
+}
+QFrame#DiagBannerWarn {
+    background-color: #451A03;
+    border: 1px solid #F59E0B;
+    border-radius: 8px;
+}
+QFrame#DiagBannerAction {
+    background-color: #1E3A8A;
+    border: 1px solid #60A5FA;
+    border-radius: 8px;
+}
+QFrame#DiagBannerBlock, QFrame#DiagBannerError {
+    background-color: #7F1D1D;
+    border: 1px solid #EF4444;
+    border-radius: 8px;
+}
+QLabel#SheetWarnLabel {
+    color: #FDE68A;
+    background-color: #78350F;
+    border: 1px solid #F59E0B;
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QFrame#GuideCard {
+    background-color: #1E293B;
+    border: 2px solid #2DD4BF;
+    border-radius: 10px;
+}
+QFrame#GuideHighlight {
+    background-color: transparent;
+    border: 2px solid #2DD4BF;
+    border-radius: 8px;
 }
 """
 

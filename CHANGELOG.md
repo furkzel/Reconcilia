@@ -4,6 +4,14 @@ All notable changes to **Reconcilia — Actuarial Data Operations** are document
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.0rc6] — Real-World Robustness, Smart Diagnostics & Guided Experience
+
+### Added & Fixed
+- **Robust Excel Ingestion & OOXML Recovery (`core/readers.py`, `tx/engine.py`):** Eliminated `ValueError: year must be in 1..9999` on real-world corporate workbooks where numeric identifiers are formatted as Excel dates (reproducing and safely recovering exact values such as `3299600` via read-only OOXML inspection without altering source workbooks or silently dropping/nulling rows). Handles Excel 1904/1900 date systems, serial 60, `>=16`-digit precision, Excel error tokens (`#DIV/0!`, `#N/A`), cached vs. uncached formulas, leading-zero IDs, and duplicate/blank headers.
+- **Smart Diagnostics & Contextual Resolution UX (`core/diagnostics.py`, `ui/views/diagnostic_banner.py`, `ui/views/preflight_view.py`, `ui/views/mapping_view.py`):** Added non-modal inline diagnostic banners answering what happened, where (workbook, worksheet, column, Excel cells), data immutability, and recovery status, with single-click contextual overrides (`Use as numeric identifier`, `Preserve as text`, `Interpret as date`, `Review affected cells`, `Reload workbook`) persisted across Transfer Sets.
+- **Automatic Read-Only Target Worksheet Discovery (`core/readers.py`, `ui/views/sources_view.py`):** Auto-discovers worksheets for existing target workbooks into a selector matching source sheet UX (tagging hidden/protected/empty sheets and warning explicitly without silent fallback if a saved sheet disappears), switching cleanly to a new-sheet name input for new target creation with stale-safe async generation guards.
+- **Local Diagnostics Health Check & 7-Step Guided Workflow (`ui/views/settings_view.py`, `ui/guided_tour.py`):** Added a non-destructive local self-check with sanitized plain-text report copy/export under Settings & Diagnostics, plus an optional toggleable 7-step guided tour across TR/EN/FR and Light/Dark themes.
+
 ## [2.0.0rc5] — Python 3.15 Compatibility & Standalone Offline Wheelhouse
 
 ### Added & Changed

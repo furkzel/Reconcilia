@@ -12,7 +12,7 @@ from typing import Any
 
 from .core import analytics as an_mod
 from .core.profiles import ProfileStore, build_mapping_plan, make_company_profile, suggest_column_mappings
-from .core.readers import df_to_headers_rows, read_dataset_df
+from .core.readers import read_dataset_bundle
 from .i18n import SUPPORTED_LANGS, normalize_lang, t
 from .tx.engine import ReconciliaTxEngine, TransactionError
 
@@ -29,11 +29,11 @@ def _load_or_build_plan(args: argparse.Namespace, src_path: Path, tgt_path: Path
     if getattr(args, "plan", None):
         return json.loads(Path(args.plan).read_text(encoding="utf-8"))
 
-    src_df, _ = read_dataset_df(src_path, getattr(args, "source_sheet", None))
-    src_headers = [str(c) for c in src_df.columns]
+    src_bundle = read_dataset_bundle(src_path, getattr(args, "source_sheet", None), role="source")
+    src_headers = src_bundle.headers
     if tgt_path.exists():
-        tgt_df, _ = read_dataset_df(tgt_path, getattr(args, "target_sheet", "Ana"))
-        tgt_headers = [str(c) for c in tgt_df.columns]
+        tgt_bundle = read_dataset_bundle(tgt_path, getattr(args, "target_sheet", "Ana"), role="target")
+        tgt_headers = tgt_bundle.headers
     else:
         tgt_headers = list(src_headers)
 
@@ -166,8 +166,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
     if args.cmd == "analyze":
-        df, _ = read_dataset_df(args.source, args.sheet)
-        headers, rows = df_to_headers_rows(df)
+        bundle = read_dataset_bundle(args.source, args.sheet, role="source")
+        headers, rows = bundle.headers, bundle.rows
         dicts = [dict(zip(headers, r)) for r in rows]
         tpl = args.template
         if tpl == "A1":

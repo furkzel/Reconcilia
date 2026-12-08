@@ -1,4 +1,4 @@
-# Reconcilia 2.0.0rc5 — User Guide (English)
+# Reconcilia 2.0.0rc6 — User Guide (English)
 
 ## Overview
 
@@ -25,9 +25,9 @@
 reconcilia-studio --lang en --workspace .reconcilia gui
 ```
 
-Use the installed launcher for ordinary desktop work. In the **Transfer Workspace**, select files, review mappings and rules, run preflight, then approve the transfer and review the receipt. Choose **Preserve & Update** for supported existing workbooks. K17 checks the workbook's structure before in-place update. Mapping and rules include text-code preservation, profiles, filters (`>3000`, `100..500`, `BOS`, `DOLU`), accounting period, valuation date, observation horizon and tolerance.
+Use the installed launcher for ordinary desktop work. In the **Transfer Workspace**, select source and target workbooks (existing target workbooks automatically discover worksheets into the dropdown, labeling hidden/protected/empty sheets without silent fallback), review mappings, column data-type overrides, and rules, run preflight, inspect any inline smart diagnostic banner or single-click type overrides (`Use as numeric identifier`, `Preserve as text`, `Interpret as date`), then approve the transfer and review the receipt. Choose **Preserve & Update** for supported existing workbooks. K17 checks the workbook's structure before in-place update. Mapping and rules include text-code preservation, profiles, filters (`>3000`, `100..500`, `BOS`, `DOLU`), accounting period, valuation date, observation horizon and tolerance.
 
-Use **Set Library** to reuse a configuration or exchange an `.rset.json` file. **History & Recovery** shows transaction and audit evidence, including the chain verification action. **Analytics** provides A1–A9. **Settings & Diagnostics** contains language, theme and workspace information. Use the **Help** button for daily and operator guidance.
+Use **Set Library** to reuse a configuration or exchange an `.rset.json` file. **History & Recovery** shows transaction and audit evidence, including the chain verification action. **Analytics** provides A1–A9. **Settings & Diagnostics** contains language, theme, workspace info, and a non-destructive **Local Diagnostics & Health Check** with sanitized report export. Use **Guide** for the optional 7-step interactive walkthrough and **Help** for daily and operator guidance.
 
 ### Headless CLI Commands
 ```powershell

@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -30,13 +31,23 @@ from PySide6.QtWidgets import (
 
 from ..core import analytics as an_mod
 from ..core.canonical import normalize
+from ..core.diagnostics import format_sanitized_report, run_health_check
 from ..core.profiles import ProfileStore, build_mapping_plan, make_company_profile, suggest_column_mappings
-from ..core.readers import df_to_headers_rows, list_sheets, read_dataset_df, read_dataset_headers
+from ..core.readers import (
+    IngestionError,
+    WorksheetDiscoveryResult,
+    discover_worksheets,
+    list_sheets,
+    read_dataset_bundle,
+    read_dataset_headers,
+)
 from ..core.sets import SetConflictError, SetValidationError, TransferSetManager, check_set_compatibility, make_transfer_set
 from ..i18n import normalize_lang, t
 from ..tx.engine import ReconciliaTxEngine
+from .guided_tour import GuideStepSpec, GuidedWorkflowOverlay
 from .theme import get_stylesheet
 from .views import (
+    AffectedCellsDialog,
     AnalyticsView,
     AuditView,
     FiltersView,
@@ -66,6 +77,10 @@ class MainWindow(QMainWindow):
         self.profiles = ProfileStore(self.workspace / "profiles.sqlite3")
         self.sets = TransferSetManager(self.profiles)
         self._workers: list[FunctionWorker] = []
+        self._bg_workers: list[FunctionWorker] = []
+        self._src_discovery_gen = 0
+        self._tgt_discovery_gen = 0
+        self._last_health_report: str = ""
         self._cancel_event: threading.Event | None = None
         self._discard_cancelled_result = True
         self._busy = False
@@ -88,6 +103,7 @@ class MainWindow(QMainWindow):
             "source_headers": [],
             "target_headers": [],
             "mappings": [],
+            "column_overrides": {},
             "last_tx_id": None,
         }
 
@@ -107,6 +123,8 @@ class MainWindow(QMainWindow):
         self.lbl_active_set.setObjectName("ActiveSetPill")
         self.lbl_active_set.setMaximumWidth(310)
         self.lbl_active_set.setTextFormat(Qt.TextFormat.PlainText)
+        self.btn_guide = QPushButton()
+        self.btn_guide.clicked.connect(self.start_guided_tour)
         self.btn_help = QPushButton()
         self.btn_help.clicked.connect(self.show_help)
         self.prg_busy = QProgressBar()
@@ -120,6 +138,7 @@ class MainWindow(QMainWindow):
         hdr.addWidget(self.lbl_active_set)
         hdr.addWidget(self.prg_busy)
         hdr.addWidget(self.btn_cancel)
+        hdr.addWidget(self.btn_guide)
         hdr.addWidget(self.btn_help)
         outer.addLayout(hdr)
 
@@ -199,8 +218,21 @@ class MainWindow(QMainWindow):
         self.view_sources.cmb_src_sheet.currentIndexChanged.connect(self._clear_source_inspection)
         self.view_sources.cmb_src_sheet.activated.connect(self._set_source_sheet_preference)
         self.view_sources.ed_target.textChanged.connect(self._on_inputs_mutated)
+        self.view_sources.target_workbook_changed.connect(self._on_target_path_changed)
+        self.view_sources.target_sheet_selected.connect(self._on_target_sheet_changed)
+        self.view_sources.reload_workbooks_requested.connect(self._reload_workbook_discovery)
         self.view_sources.ed_tgt_sheet.textChanged.connect(self._on_inputs_mutated)
         self.view_sources.cmb_mode.currentIndexChanged.connect(self._on_inputs_mutated)
+        self.view_sources.diagnostic_banner.action_requested.connect(
+            lambda aid, f: self._handle_diagnostic_action(aid, f, origin="sources")
+        )
+        self.view_preflight.diagnostic_banner.action_requested.connect(
+            lambda aid, f: self._handle_diagnostic_action(aid, f, origin="preflight")
+        )
+        self.view_mapping.override_changed.connect(self._set_column_override)
+        self.view_settings.run_health_check_requested.connect(self.start_health_check)
+        self.view_settings.copy_report_requested.connect(self.copy_diagnostic_report)
+        self.view_settings.export_report_requested.connect(self.export_diagnostic_report)
         self.view_filters.ed_filter_col.textChanged.connect(self._on_inputs_mutated)
         self.view_filters.ed_filter_expr.textChanged.connect(self._on_inputs_mutated)
         self.view_filters.ed_tol.textChanged.connect(self._on_inputs_mutated)
@@ -214,6 +246,20 @@ class MainWindow(QMainWindow):
 
         self.nav_rail.currentRowChanged.connect(self._change_workspace)
         self.setStatusBar(QStatusBar())
+        self.guided_tour = GuidedWorkflowOverlay(
+            self,
+            [
+                GuideStepSpec("transfer", 0, "guide_1_title", "guide_1_body", lambda: self.view_sources.ed_source),
+                GuideStepSpec("transfer", 0, "guide_2_title", "guide_2_body", lambda: self.view_sources.cmb_tgt_sheet if self.view_sources.cmb_tgt_sheet.isVisible() else self.view_sources.ed_tgt_sheet),
+                GuideStepSpec("transfer", 1, "guide_3_title", "guide_3_body", lambda: self.view_mapping.tbl_mappings),
+                GuideStepSpec("transfer", 2, "guide_4_title", "guide_4_body", lambda: self.view_preflight.btn_preflight),
+                GuideStepSpec("transfer", 3, "guide_5_title", "guide_5_body", lambda: self.view_transfer.btn_transfer),
+                GuideStepSpec("transfer", 3, "guide_6_title", "guide_6_body", lambda: self.view_transfer_ws.lbl_rcpt_rows),
+                GuideStepSpec("history", None, "guide_7_title", "guide_7_body", lambda: self.view_recovery.btn_rollback),
+            ],
+            self.navigate_to,
+        )
+        self.guided_tour.dismissed.connect(self._on_guide_dismissed)
         self.set_theme(self.theme)
         self.retranslate_ui()
         self.nav_rail.setCurrentRow(0)
@@ -247,7 +293,25 @@ class MainWindow(QMainWindow):
                 self.statusBar().showMessage(t("close_running", self.lang))
             event.ignore()
             return
+        for bw in list(self._bg_workers):
+            bw.wait(1500)
         super().closeEvent(event)
+
+    def resizeEvent(self, event: Any) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        if hasattr(self, "guided_tour") and self.guided_tour.isVisible():
+            self.guided_tour.reposition()
+
+    def start_guided_tour(self) -> None:
+        self.guided_tour.retranslate_ui(self.lang)
+        self.guided_tour.start(0)
+
+    def _on_guide_dismissed(self, _completed: bool) -> None:
+        self._preferences.setValue("guide_dismissed", "true")
+
+    def is_guide_dismissed(self) -> bool:
+        val = str(self._preferences.value("guide_dismissed", "false", type=str)).strip().lower()
+        return val in ("true", "1", "yes")
 
     def _on_inputs_mutated(self, *_args: Any) -> None:
         self._sync_sources_state()
@@ -262,7 +326,69 @@ class MainWindow(QMainWindow):
             self.view_mapping.refresh_mappings([])
 
     def _set_source_sheet_preference(self, _index: int) -> None:
-        self.view_sources.preferred_source_sheet = self.view_sources.cmb_src_sheet.currentText()
+        self.view_sources.preferred_source_sheet = self.view_sources.selected_source_sheet()
+
+    def _run_bg_task(self, fn: Any, on_ok: Any, *args: Any, **kwargs: Any) -> None:
+        w = FunctionWorker(fn, *args, **kwargs)
+        self._bg_workers.append(w)
+
+        def _cleanup() -> None:
+            if w in self._bg_workers:
+                self._bg_workers.remove(w)
+
+        w.finished_ok.connect(on_ok)
+        w.finished.connect(_cleanup)
+        w.start()
+
+    def _on_target_path_changed(self, path_str: str) -> None:
+        self._tgt_discovery_gen += 1
+        gen = self._tgt_discovery_gen
+        p_txt = path_str.strip()
+        if not p_txt or not Path(p_txt).exists():
+            self.view_sources.apply_target_discovery(
+                WorksheetDiscoveryResult(path=p_txt, exists=False, readable=False, format_ext=Path(p_txt).suffix.lower())
+            )
+            return
+
+        def _apply_if_latest(res: WorksheetDiscoveryResult) -> None:
+            if gen != self._tgt_discovery_gen:
+                return
+            self.view_sources.apply_target_discovery(res)
+            self._sync_sources_state()
+            self._refresh_target_mapping_on_change()
+
+        self._run_bg_task(discover_worksheets, _apply_if_latest, p_txt, role="target")
+
+    def _on_target_sheet_changed(self, _sheet: str) -> None:
+        self._sync_sources_state()
+        self._invalidate_preflight()
+        self._refresh_target_mapping_on_change()
+
+    def _reload_workbook_discovery(self) -> None:
+        src = self.view_sources.ed_source.text().strip()
+        tgt = self.view_sources.ed_target.text().strip()
+        if src:
+            self._src_discovery_gen += 1
+            s_gen = self._src_discovery_gen
+
+            def _apply_src(res: WorksheetDiscoveryResult) -> None:
+                if s_gen == self._src_discovery_gen:
+                    self.view_sources.apply_source_discovery(res)
+                    self._sync_sources_state()
+
+            self._run_bg_task(discover_worksheets, _apply_src, src, role="source")
+        if tgt:
+            self._on_target_path_changed(tgt)
+
+    def _refresh_target_mapping_on_change(self) -> None:
+        if self.state.get("source_headers") and not self.state.get("active_set_name"):
+            tgt = self.state.get("target_path")
+            tgt_sheet = self.state.get("target_sheet")
+            if tgt and Path(tgt).is_file() and self.state.get("studio_mode") == "preserve_update" and tgt_sheet:
+                try:
+                    self.run_automap()
+                except Exception:
+                    pass
 
     def _invalidate_preflight(self) -> None:
         had_preflight = self._last_preflight is not None
@@ -341,9 +467,16 @@ class MainWindow(QMainWindow):
         def _on_err(error: Exception) -> None:
             if on_error is not None:
                 on_error()
+            self._invalidate_preflight()
+            if isinstance(error, IngestionError):
+                finding_dict = error.finding.to_dict()
+                self._present_inline_finding(finding_dict)
+            else:
+                recorded = self.engine.diagnostics.record_exception("preflight", error)
+                self._present_inline_finding(recorded.to_dict())
             if isinstance(error, SetValidationError):
                 self._show_operation_error(str(error), "localized")
-            else:
+            elif not isinstance(error, IngestionError):
                 self._show_operation_error(str(error))
             self.refresh_audit()
             self.refresh_transactions()
@@ -363,6 +496,101 @@ class MainWindow(QMainWindow):
         self.state["shared_sets_folder"] = folder
         self._preferences.setValue("shared_sets_folder", folder)
 
+    def _present_inline_finding(self, finding_dict: dict[str, Any]) -> None:
+        current_ws = self.stack.currentWidget()
+        if current_ws is self.view_transfer_ws and self.view_transfer_ws.step_stack.currentIndex() == 2:
+            self.view_preflight.set_diagnostics([finding_dict])
+        else:
+            self.view_sources.set_diagnostics([finding_dict])
+        title = t(str(finding_dict.get("title_key") or "diag_title_unexpected"), self.lang)
+        self.statusBar().showMessage(title)
+
+    def _set_column_override(self, column_name: str, mode: str) -> None:
+        overrides = dict(self.state.get("column_overrides") or {})
+        if column_name == "*":
+            overrides.clear()
+        elif mode == "auto":
+            overrides.pop(column_name, None)
+        else:
+            overrides[column_name] = mode
+        self.state["column_overrides"] = overrides
+        for m in self.state.get("mappings") or []:
+            sh = str(m.get("source_header_normalized") or "")
+            if column_name == "*" or normalize(sh) == normalize(column_name):
+                if mode in ("numeric_id", "text"):
+                    m["preserve_text_code"] = True
+                m["expected_data_type"] = None if mode == "auto" else mode
+        self._invalidate_preflight()
+        self.view_mapping.refresh_mappings(self.state.get("mappings", []), self.profiles.list_profiles())
+
+    def _handle_diagnostic_action(self, action_id: str, finding: dict[str, Any], *, origin: str = "preflight") -> None:
+        col_name = str(finding.get("column_name") or "").strip()
+        if action_id == "review_cells":
+            dlg = AffectedCellsDialog(finding, self.lang, parent=self)
+            dlg.exec()
+            return
+        if action_id == "reload_workbook":
+            self._reload_workbook_discovery()
+            if self.state.get("source_path"):
+                if origin == "preflight":
+                    self.start_preflight()
+                else:
+                    self.start_inspect()
+            return
+        mode_map = {
+            "use_numeric_id": "numeric_id",
+            "preserve_as_text": "text",
+            "interpret_as_date": "date",
+        }
+        if action_id in mode_map and col_name:
+            self._set_column_override(col_name, mode_map[action_id])
+            if origin == "preflight":
+                if self.state.get("source_path") and self.state.get("target_path"):
+                    self.start_preflight()
+            else:
+                if self.state.get("source_path"):
+                    self.start_inspect()
+
+    def start_health_check(self) -> None:
+        def _done(health: dict[str, Any]) -> None:
+            rep = format_sanitized_report(health)
+            self._last_health_report = rep
+            self.view_settings.apply_health_check(health, rep)
+
+        self._run_bg_task(run_health_check, _done, self.workspace, self.engine)
+
+    def run_health_check_now(self) -> dict[str, Any]:
+        health = run_health_check(self.workspace, self.engine)
+        rep = format_sanitized_report(health)
+        self._last_health_report = rep
+        self.view_settings.apply_health_check(health, rep)
+        return health
+
+    def copy_diagnostic_report(self) -> str:
+        if not self._last_health_report:
+            self.run_health_check_now()
+        cb = QApplication.clipboard()
+        if cb is not None:
+            cb.setText(self._last_health_report)
+        self.statusBar().showMessage(t("diag_report_copied", self.lang))
+        return self._last_health_report
+
+    def export_diagnostic_report(self, dest_path: str | Path | None = None) -> Path | None:
+        if not self._last_health_report:
+            self.run_health_check_now()
+        if dest_path is None:
+            chosen, _ = QFileDialog.getSaveFileName(
+                self, t("diag_export_report", self.lang), "reconcilia-diagnostic-report.txt", "Text (*.txt)"
+            )
+            if not chosen:
+                return None
+            out_path = Path(chosen)
+        else:
+            out_path = Path(dest_path)
+        out_path.write_text(self._last_health_report, encoding="utf-8")
+        self.statusBar().showMessage(t("diag_report_saved", self.lang, name=out_path.name))
+        return out_path
+
     def show_help(self) -> None:
         dialog = QDialog(self)
         dialog.setWindowTitle(t("help", self.lang))
@@ -375,10 +603,16 @@ class MainWindow(QMainWindow):
             content.setPlainText(t(body, self.lang))
             tabs.addTab(content, t(title, self.lang).replace("&", "&&"))
         root.addWidget(tabs)
+        btn_bar = QHBoxLayout()
+        btn_diag = QPushButton(t("diag_open_from_help", self.lang))
+        btn_diag.clicked.connect(lambda: (dialog.accept(), self.navigate_to("settings"), self.start_health_check()))
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.button(QDialogButtonBox.StandardButton.Close).setText(t("close", self.lang))
         buttons.rejected.connect(dialog.reject)
-        root.addWidget(buttons)
+        btn_bar.addWidget(btn_diag)
+        btn_bar.addStretch(1)
+        btn_bar.addWidget(buttons)
+        root.addLayout(btn_bar)
         dialog.exec()
 
     def retranslate_ui(self) -> None:
@@ -419,7 +653,10 @@ class MainWindow(QMainWindow):
 
         self._update_active_set_pill()
         self.btn_cancel.setText(t("cancel", self.lang))
+        self.btn_guide.setText(t("guide_btn", self.lang))
         self.btn_help.setText(t("help", self.lang))
+        if hasattr(self, "guided_tour"):
+            self.guided_tour.retranslate_ui(self.lang)
         self.statusBar().showMessage(t("lbl_status_ready", self.lang))
         self.refresh_sets()
         self._refresh_overview()
@@ -460,17 +697,22 @@ class MainWindow(QMainWindow):
     def _build_panel_payload_from_state(self) -> dict[str, Any]:
         cfg = self.view_filters.collect_settings()
         mappings_in = self.state.get("mappings") or []
-        col_maps = [
-            {
-                "source_header": str(m.get("source_header_normalized") or m.get("source_header") or ""),
-                "target_header": str(m.get("target_header_normalized") or m.get("target_header") or ""),
+        overrides = dict(self.state.get("column_overrides") or {})
+        col_maps = []
+        for m in mappings_in:
+            sh = str(m.get("source_header_normalized") or m.get("source_header") or "")
+            th = str(m.get("target_header_normalized") or m.get("target_header") or "")
+            if not sh or not th:
+                continue
+            ov = overrides.get(sh) or overrides.get(normalize(sh)) or m.get("expected_data_type")
+            col_maps.append({
+                "source_header": sh,
+                "target_header": th,
+                "expected_data_type": ov,
                 "transfer_mode": m.get("transfer_mode", "value"),
                 "preserve_text_code": bool(m.get("preserve_text_code", False)),
                 "filter_expression": m.get("filter_expression"),
-            }
-            for m in mappings_in
-            if (m.get("source_header_normalized") or m.get("source_header")) and (m.get("target_header_normalized") or m.get("target_header"))
-        ]
+            })
         roles = dict((self._set_panel or {}).get("control_roles", {}))
         if cfg["amount_column"]:
             roles["amount_cols"] = [cfg["amount_column"]]
@@ -583,11 +825,19 @@ class MainWindow(QMainWindow):
         panel = next((p for p in payload["panels"] if p["panel_index"] == panel_index), payload["panels"][0])
         self._set_panel = panel
         self.state["mappings"] = self._bind_set_mappings(panel)
+        overrides: dict[str, str] = {}
+        for cm in panel.get("column_mappings") or []:
+            edt = cm.get("expected_data_type")
+            sh = normalize(str(cm.get("source_header") or ""))
+            if edt and sh:
+                overrides[sh] = str(edt)
+        self.state["column_overrides"] = overrides
         self.view_sources.ed_tgt_sheet.setText(panel.get("target_sheet") or "Ana")
         mode = "preserve_update" if payload["source_edition"] == "excel" or panel["write_mode"] == "patch_existing_range" else "generate"
         self.view_sources.cmb_mode.setCurrentIndex(self.view_sources.cmb_mode.findData(mode))
         self.view_sources.preferred_source_sheet = panel.get("source_sheet")
         self.view_sources._load_source_sheets()
+        self.view_sources._load_target_sheets_sync_if_fast()
         self.view_filters.apply_profile(panel)
         self.view_mapping.refresh_mappings(self.state.get("mappings", []), self.profiles.list_profiles())
         self.sets.mark_used(name)
@@ -613,6 +863,7 @@ class MainWindow(QMainWindow):
                 "source_header_normalized": src,
                 "target_col_index": target[tgt] if target is not None else index,
                 "target_header_normalized": tgt,
+                "expected_data_type": item.get("expected_data_type"),
                 "transfer_mode": "value",
                 "preserve_text_code": item["preserve_text_code"],
                 "approval_state": "approved_exact",
@@ -709,9 +960,12 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------
     def _sync_sources_state(self) -> None:
         self.state["source_path"] = self.view_sources.ed_source.text().strip()
-        self.state["source_sheet"] = self.view_sources.cmb_src_sheet.currentText().strip() or None
+        self.state["source_sheet"] = self.view_sources.selected_source_sheet() or None
         self.state["target_path"] = self.view_sources.ed_target.text().strip()
-        self.state["target_sheet"] = self.view_sources.ed_tgt_sheet.text().strip() or "Ana"
+        tgt_s = self.view_sources.selected_target_sheet()
+        if not tgt_s and not self.view_sources.target_sheet_missing:
+            tgt_s = self.view_sources.ed_tgt_sheet.text().strip() or "Ana"
+        self.state["target_sheet"] = tgt_s
         self.state["studio_mode"] = self.view_sources.cmb_mode.currentData()
 
     def _clear_active_set(self) -> None:
@@ -743,6 +997,7 @@ class MainWindow(QMainWindow):
             self._apply_inspect_result,
             src,
             self.state.get("source_sheet"),
+            column_overrides=dict(self.state.get("column_overrides") or {}),
         )
 
     def run_inspect(self) -> None:
@@ -750,7 +1005,11 @@ class MainWindow(QMainWindow):
         src = self.state.get("source_path")
         if not src:
             return
-        res = self.engine.inspect_source(src, self.state.get("source_sheet"))
+        res = self.engine.inspect_source(
+            src,
+            self.state.get("source_sheet"),
+            column_overrides=dict(self.state.get("column_overrides") or {}),
+        )
         self._apply_inspect_result(res)
 
     def run_automap(self) -> None:
@@ -855,7 +1114,10 @@ class MainWindow(QMainWindow):
         if not self.state["source_path"] or not self.state["target_path"]:
             self.statusBar().showMessage(t("missing_files", self.lang))
             return None
-        return dict(self.state), self.view_filters.collect_settings(), self._set_panel, self._preflight_policy()
+        state_copy = dict(self.state)
+        state_copy["target_sheet_missing"] = bool(self.view_sources.target_sheet_missing)
+        state_copy["requested_target_sheet"] = self.view_sources.ed_tgt_sheet.text().strip()
+        return state_copy, self.view_filters.collect_settings(), self._set_panel, self._preflight_policy()
 
     def _evaluate_preflight(
         self, state: dict[str, Any], cfg: dict[str, Any], panel: dict[str, Any] | None, policy: dict[str, Any],
@@ -866,7 +1128,10 @@ class MainWindow(QMainWindow):
         target_sheet = state["target_sheet"]
         studio_mode = state["studio_mode"]
         mappings = state["mappings"]
+        overrides = dict(state.get("column_overrides") or {})
         roles = {}
+        if state.get("target_sheet_missing") or not target_sheet:
+            raise SetValidationError(t("tgt_sheet_missing_warn", self.lang, sheet=state.get("requested_target_sheet") or "-"))
         if panel is not None or not mappings:
             source_sheets = list_sheets(src)
             if panel and panel.get("source_sheet") and not source_sheet:
@@ -924,6 +1189,7 @@ class MainWindow(QMainWindow):
             target_sheet=target_sheet,
             studio_mode=studio_mode,
             policy=policy,
+            column_overrides=overrides,
         )
 
     def _set_header_index(self, headers: list[str]) -> dict[str, int]:
@@ -1092,8 +1358,13 @@ class MainWindow(QMainWindow):
                 ]
                 return an_mod.a8_control_trend(hist)
             return {}
-        df, _ = read_dataset_df(src, self.state.get("source_sheet"))
-        headers, rows = df_to_headers_rows(df)
+        bundle = read_dataset_bundle(
+            src,
+            self.state.get("source_sheet"),
+            role="source",
+            column_overrides=dict(self.state.get("column_overrides") or {}),
+        )
+        headers, rows = bundle.headers, bundle.rows
         dicts = [dict(zip(headers, r)) for r in rows]
         dev_use = dev_col or headers[min(2, len(headers) - 1)]
         key_use = key_col or headers[0]

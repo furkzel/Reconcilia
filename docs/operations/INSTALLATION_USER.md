@@ -1,7 +1,7 @@
-# Reconcilia 2.0.0rc5 Kurulum Kılavuzu / Installation Guide / Guide d’installation
+# Reconcilia 2.0.0rc6 Kurulum Kılavuzu / Installation Guide / Guide d’installation
 
-> **Aday Sürüm / Release Candidate (`2.0.0rc5`)**  
-> Reconcilia Studio kaynak arşivi (`Reconcilia-Studio-2.0.0rc5-TXT.zip` — yalnızca düz metin kaynak) ile üçüncü taraf bağımlılık deposu (`wheels.zip` — MIT / BSD-2-Clause / LGPL-3.0-only açık kaynak wheel paketleri ve tam lisans metinleri) birbirinden ayrıdır. Excel `.xlsm` çalışma kitabı yönetilen kurumsal ortamlarda `RT-25` kod imzalama gerektirir.  
+> **Aday Sürüm / Release Candidate (`2.0.0rc6`)**  
+> Reconcilia Studio kaynak arşivi (`Reconcilia-Studio-2.0.0rc6-TXT.zip` — yalnızca düz metin kaynak) ile üçüncü taraf bağımlılık deposu (`wheels.zip` — MIT / BSD-2-Clause / LGPL-3.0-only açık kaynak wheel paketleri ve tam lisans metinleri) birbirinden ayrıdır. Excel `.xlsm` çalışma kitabı yönetilen kurumsal ortamlarda `RT-25` kod imzalama gerektirir.  
 > **Güvenlik sınırı:** Hiçbir durumda Excel makro güvenliğini devre dışı bırakmayın veya `Mark-of-the-Web` (`Unblock-File`) korumasını toplu ya da izinsiz biçimde aşmayın; kurum dışı/imzasız uyarısı alırsanız IT / Bilgi Güvenliği onayını bekleyin.
 
 ---
@@ -13,7 +13,7 @@
 Yetkili dağıtım kanalından indirilen tüm dosyaların SHA-256 özetini `SHA256SUMS.txt` ile doğrulayın:
 
 ```powershell
-Get-FileHash .\Reconcilia-Excel-2.0.0rc5-TXT.zip, .\Reconcilia-Studio-2.0.0rc5-TXT.zip, .\wheels.zip, .\SHA256SUMS.txt, .\CHANGELOG.txt -Algorithm SHA256
+Get-FileHash .\Reconcilia-Excel-2.0.0rc6-TXT.zip, .\Reconcilia-Studio-2.0.0rc6-TXT.zip, .\wheels.zip, .\SHA256SUMS.txt, .\CHANGELOG.txt -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt
 ```
 
@@ -27,7 +27,7 @@ Get-Content .\SHA256SUMS.txt
 
 - **Önkoşullar:** Windows 10/11 x64 ve onaylı **CPython 3.12, 3.13 veya 3.15 (win_amd64)** (Python 3.14 desteklenmez).
 - Yalnızca iki arşiv indirmeniz yeterlidir:
-  1. `Reconcilia-Studio-2.0.0rc5-TXT.zip` (yerelde `reconcilia.zip` olarak kaydedilebilir)
+  1. `Reconcilia-Studio-2.0.0rc6-TXT.zip` (yerelde `reconcilia.zip` olarak kaydedilebilir)
   2. `wheels.zip` (8 adet SHA-256 kilitli çalışma zamanı wheel dosyası + LGPL-3.0 / GPL-3.0 / MIT / BSD lisans belgeleri)
 
 ```powershell
@@ -61,7 +61,7 @@ python -B "C:\Work\Reconcilia\Reconcilia\Reconcilia.txt" --lang tr
 Verify downloaded archives against `SHA256SUMS.txt` before extracting:
 
 ```powershell
-Get-FileHash .\Reconcilia-Excel-2.0.0rc5-TXT.zip, .\Reconcilia-Studio-2.0.0rc5-TXT.zip, .\wheels.zip, .\SHA256SUMS.txt, .\CHANGELOG.txt -Algorithm SHA256
+Get-FileHash .\Reconcilia-Excel-2.0.0rc6-TXT.zip, .\Reconcilia-Studio-2.0.0rc6-TXT.zip, .\wheels.zip, .\SHA256SUMS.txt, .\CHANGELOG.txt -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt
 ```
 
@@ -72,7 +72,7 @@ Get-Content .\SHA256SUMS.txt
 ### 3. Reconcilia Studio — Two-ZIP Offline Install & Daily Launch
 
 - **Prerequisites:** Windows 10/11 x64 and approved **CPython 3.12, 3.13, or 3.15 (win_amd64)** (Python 3.14 unsupported).
-- Download both archives: `Reconcilia-Studio-2.0.0rc5-TXT.zip` (plain-text source, e.g. saved as `reconcilia.zip`) and `wheels.zip` (8 hash-locked offline wheels + GNU LGPL-3.0 / GPL-3.0 / MIT / BSD license notices).
+- Download both archives: `Reconcilia-Studio-2.0.0rc6-TXT.zip` (plain-text source, e.g. saved as `reconcilia.zip`) and `wheels.zip` (8 hash-locked offline wheels + GNU LGPL-3.0 / GPL-3.0 / MIT / BSD license notices).
 
 ```powershell
 $root = "C:\Work\Reconcilia"
@@ -103,7 +103,7 @@ python -B "C:\Work\Reconcilia\Reconcilia\Reconcilia.txt" --lang en
 ### 1. Téléchargement et vérification SHA-256
 
 ```powershell
-Get-FileHash .\Reconcilia-Excel-2.0.0rc5-TXT.zip, .\Reconcilia-Studio-2.0.0rc5-TXT.zip, .\wheels.zip, .\SHA256SUMS.txt, .\CHANGELOG.txt -Algorithm SHA256
+Get-FileHash .\Reconcilia-Excel-2.0.0rc6-TXT.zip, .\Reconcilia-Studio-2.0.0rc6-TXT.zip, .\wheels.zip, .\SHA256SUMS.txt, .\CHANGELOG.txt -Algorithm SHA256
 Get-Content .\SHA256SUMS.txt
 ```
 

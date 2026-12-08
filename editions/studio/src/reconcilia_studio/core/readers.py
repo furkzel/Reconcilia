@@ -1,7 +1,8 @@
-"""High-speed offline dataset readers and K17 OOXML safety inspector for Reconcilia Studio."""
+"""High-speed offline dataset readers, OOXML recovery, and K17 safety inspector for Reconcilia Studio."""
 from __future__ import annotations
 
 import datetime as dt
+import posixpath
 import re
 import uuid
 import xml.etree.ElementTree as ET
@@ -23,11 +24,26 @@ from .canonical import (
     sha256_cjson,
     sha256_file,
 )
+from .diagnostics import DiagnosticFinding, finding_from_exception, sanitize_diagnostic_text
 
 MAX_OOXML_UNCOMPRESSED_BYTES = 512 * 1024 * 1024  # 512 MiB zip-bomb ceiling
 MAX_OOXML_ENTRIES = 5000
 MAX_OOXML_COMPRESSION_RATIO = 100.0
 _XXE_RE = re.compile(rb"<!(?:DOCTYPE|ENTITY)\b", re.IGNORECASE)
+_CELL_REF_RE = re.compile(r"^([A-Z]+)(\d+)$")
+_BUILTIN_DATE_FMT_IDS = frozenset({14, 15, 16, 17, 18, 19, 20, 21, 22, 45, 46, 47})
+_DATE_FMT_TOKEN_RE = re.compile(r"[dmyhs]", re.IGNORECASE)
+_LONG_INT_TEXT_RE = re.compile(r"^-?\d{16,}$")
+
+_OVERRIDE_MODES = frozenset({"auto", "numeric_id", "text", "date", "decimal"})
+
+
+class IngestionError(RuntimeError):
+    """Structured workbook/sheet ingestion error carrying an actionable DiagnosticFinding."""
+
+    def __init__(self, message: str, finding: DiagnosticFinding) -> None:
+        super().__init__(message)
+        self.finding = finding
 
 
 def col_index_to_letter(col_idx: int) -> str:
@@ -37,6 +53,23 @@ def col_index_to_letter(col_idx: int) -> str:
         n, rem = divmod(n - 1, 26)
         chars.append(chr(65 + rem))
     return "".join(reversed(chars)) or "A"
+
+
+def _col_letter_to_index(col_letters: str) -> int:
+    total = 0
+    for ch in col_letters.upper():
+        if "A" <= ch <= "Z":
+            total = total * 26 + (ord(ch) - ord("A") + 1)
+    return total
+
+
+def _parse_cell_ref(ref: str) -> tuple[int | None, int | None]:
+    if not ref:
+        return None, None
+    m = _CELL_REF_RE.match(ref.strip().upper())
+    if not m:
+        return None, None
+    return _col_letter_to_index(m.group(1)), int(m.group(2))
 
 
 def classify_storage_path(path: Path) -> str:
@@ -60,6 +93,54 @@ class OOXMLSafetyReport:
     total_uncompressed_bytes: int = 0
     entry_count: int = 0
     has_vba: bool = False
+
+
+@dataclass
+class WorksheetInfo:
+    """Metadata describing a worksheet discovered in read-only mode."""
+
+    name: str
+    index: int
+    state: str = "visible"  # visible | hidden | veryHidden
+    protected: bool = False
+    is_empty_hint: bool = False
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "name": self.name,
+            "index": self.index,
+            "state": self.state,
+            "protected": self.protected,
+            "is_empty_hint": self.is_empty_hint,
+        }
+
+
+@dataclass
+class WorksheetDiscoveryResult:
+    """Result of non-destructive worksheet discovery for source or target workbooks."""
+
+    path: str
+    exists: bool
+    readable: bool
+    format_ext: str
+    sheets: list[WorksheetInfo] = field(default_factory=list)
+    date1904: bool = False
+    error_finding: DiagnosticFinding | None = None
+
+    def sheet_names(self) -> list[str]:
+        return [s.name for s in self.sheets]
+
+
+@dataclass
+class DatasetBundle:
+    """Full safe ingestion bundle containing Polars frame, safely materialized rows, and findings."""
+
+    df: pl.DataFrame
+    sheet_name: str
+    headers: list[str]
+    rows: list[list[Any]]
+    findings: list[DiagnosticFinding] = field(default_factory=list)
+    workbook_meta: dict[str, Any] = field(default_factory=dict)
 
 
 def inspect_ooxml_safety(
@@ -198,6 +279,197 @@ def inspect_ooxml_safety(
     )
 
 
+def _is_date_format_code(code: str) -> bool:
+    if not code:
+        return False
+    cleaned = re.sub(r'"[^"]*"', "", code)
+    cleaned = re.sub(r"\[[^\]]*\]", "", cleaned)
+    cleaned = re.sub(r"\\.", "", cleaned)
+    return bool(_DATE_FMT_TOKEN_RE.search(cleaned)) and any(ch in cleaned.lower() for ch in ("y", "d", "/"))
+
+
+def _read_ooxml_workbook_structure(zf: zipfile.ZipFile) -> dict[str, Any]:
+    """Read xl/workbook.xml + xl/_rels/workbook.xml.rels to map sheet names, states, targets, date1904."""
+    rels: dict[str, str] = {}
+    if "xl/_rels/workbook.xml.rels" in zf.namelist():
+        rel_root = ET.fromstring(zf.read("xl/_rels/workbook.xml.rels"))
+        for elem in rel_root.iter():
+            if elem.tag.split("}")[-1] == "Relationship":
+                rid = elem.attrib.get("Id")
+                target = elem.attrib.get("Target", "")
+                if rid and target:
+                    norm_t = target.lstrip("/")
+                    if not norm_t.startswith("xl/"):
+                        norm_t = posixpath.normpath(posixpath.join("xl", norm_t))
+                    rels[rid] = norm_t
+
+    date1904 = False
+    sheets: list[dict[str, Any]] = []
+    if "xl/workbook.xml" in zf.namelist():
+        wb_root = ET.fromstring(zf.read("xl/workbook.xml"))
+        idx = 0
+        for elem in wb_root.iter():
+            tag = elem.tag.split("}")[-1]
+            if tag == "workbookPr":
+                val = str(elem.attrib.get("date1904", "")).strip().lower()
+                if val in ("1", "true"):
+                    date1904 = True
+            elif tag == "sheet":
+                name = elem.attrib.get("name")
+                if not name:
+                    continue
+                idx += 1
+                state = elem.attrib.get("state", "visible") or "visible"
+                rid = None
+                for k, v in elem.attrib.items():
+                    if k.split("}")[-1] == "id":
+                        rid = v
+                        break
+                target_path = rels.get(rid or "")
+                sheets.append({
+                    "name": name,
+                    "index": idx,
+                    "state": state,
+                    "target_path": target_path,
+                })
+    return {"date1904": date1904, "sheets": sheets}
+
+
+def _read_ooxml_date_style_indices(zf: zipfile.ZipFile) -> tuple[set[int], dict[int, str]]:
+    """Return set of cellXfs indices that format numbers as dates, plus xf->formatCode preview."""
+    if "xl/styles.xml" not in zf.namelist():
+        return set(), {}
+    date_styles: set[int] = set()
+    fmt_codes: dict[int, str] = {}
+    try:
+        root = ET.fromstring(zf.read("xl/styles.xml"))
+    except ET.ParseError:
+        return set(), {}
+
+    custom_fmts: dict[int, str] = {}
+    for elem in root.iter():
+        if elem.tag.split("}")[-1] == "numFmt":
+            try:
+                fid = int(elem.attrib.get("numFmtId", "-1"))
+            except ValueError:
+                continue
+            custom_fmts[fid] = elem.attrib.get("formatCode", "")
+
+    for elem in root.iter():
+        if elem.tag.split("}")[-1] == "cellXfs":
+            xf_idx = 0
+            for child in elem:
+                if child.tag.split("}")[-1] != "xf":
+                    continue
+                try:
+                    num_fmt_id = int(child.attrib.get("numFmtId", "0"))
+                except ValueError:
+                    num_fmt_id = 0
+                code = custom_fmts.get(num_fmt_id, "")
+                if num_fmt_id in _BUILTIN_DATE_FMT_IDS or _is_date_format_code(code):
+                    date_styles.add(xf_idx)
+                    fmt_codes[xf_idx] = code or f"numFmtId={num_fmt_id}"
+                xf_idx += 1
+            break
+    return date_styles, fmt_codes
+
+
+def discover_worksheets(path: str | Path, *, role: str = "target") -> WorksheetDiscoveryResult:
+    """Discover worksheets cleanly without mutating or locking the target workbook."""
+    p = Path(path)
+    ext = p.suffix.lower()
+    if not str(path).strip() or not p.exists():
+        return WorksheetDiscoveryResult(path=str(p), exists=False, readable=False, format_ext=ext)
+    if p.is_dir():
+        return WorksheetDiscoveryResult(
+            path=str(p),
+            exists=True,
+            readable=False,
+            format_ext=ext,
+            error_finding=DiagnosticFinding(
+                stage="worksheet_discovery",
+                severity="blocking",
+                category="workbook_unreadable",
+                role=role,
+                workbook_name=p.name,
+                recommended_actions=["reload_workbook"],
+                technical_detail=f"Path is a directory: {sanitize_diagnostic_text(str(p))}",
+            ),
+        )
+
+    if ext == ".csv":
+        return WorksheetDiscoveryResult(
+            path=str(p),
+            exists=True,
+            readable=True,
+            format_ext=ext,
+            sheets=[WorksheetInfo(name="CSV", index=1)],
+        )
+    if ext == ".parquet":
+        return WorksheetDiscoveryResult(
+            path=str(p),
+            exists=True,
+            readable=True,
+            format_ext=ext,
+            sheets=[WorksheetInfo(name="Parquet", index=1)],
+        )
+
+    try:
+        if ext in (".xlsx", ".xlsm") and zipfile.is_zipfile(p):
+            with zipfile.ZipFile(p, "r") as zf:
+                meta = _read_ooxml_workbook_structure(zf)
+                names_in_zip = set(zf.namelist())
+                sheets: list[WorksheetInfo] = []
+                for entry in meta["sheets"]:
+                    tpath = entry.get("target_path")
+                    protected = False
+                    is_empty = False
+                    if tpath and tpath in names_in_zip:
+                        with zf.open(tpath, "r") as sf:
+                            head = sf.read(65536)
+                        protected = b"<sheetProtection" in head
+                        is_empty = b"<c " not in head and b"<c>" not in head
+                    sheets.append(
+                        WorksheetInfo(
+                            name=entry["name"],
+                            index=entry["index"],
+                            state=entry["state"],
+                            protected=protected,
+                            is_empty_hint=is_empty,
+                        )
+                    )
+                if not sheets:
+                    reader = fastexcel.read_excel(p)
+                    sheets = [WorksheetInfo(name=n, index=i) for i, n in enumerate(reader.sheet_names, 1)]
+                return WorksheetDiscoveryResult(
+                    path=str(p),
+                    exists=True,
+                    readable=True,
+                    format_ext=ext,
+                    sheets=sheets,
+                    date1904=bool(meta["date1904"]),
+                )
+
+        reader = fastexcel.read_excel(p)
+        sheets = [WorksheetInfo(name=n, index=i) for i, n in enumerate(reader.sheet_names, 1)]
+        return WorksheetDiscoveryResult(
+            path=str(p),
+            exists=True,
+            readable=True,
+            format_ext=ext,
+            sheets=sheets,
+        )
+    except Exception as exc:
+        finding = finding_from_exception("worksheet_discovery", exc, role=role, workbook_name=p.name)
+        return WorksheetDiscoveryResult(
+            path=str(p),
+            exists=True,
+            readable=False,
+            format_ext=ext,
+            error_finding=finding,
+        )
+
+
 def list_sheets(path: str | Path) -> list[str]:
     p = Path(path)
     ext = p.suffix.lower()
@@ -207,6 +479,263 @@ def list_sheets(path: str | Path) -> list[str]:
         return ["Parquet"]
     reader = fastexcel.read_excel(p)
     return list(reader.sheet_names)
+
+
+def _format_clean_serial(serial: float) -> str:
+    if abs(serial - round(serial)) < 1e-6:
+        return str(int(round(serial)))
+    txt = f"{serial:.10f}".rstrip("0").rstrip(".")
+    return txt
+
+
+def _serial_from_polars_raw(raw_val: int | float, is_datetime: bool, date1904: bool = False) -> str:
+    days_since_unix = (float(raw_val) / 86_400_000.0) if is_datetime else float(raw_val)
+    epoch_offset = 24107.0 if date1904 else 25569.0
+    return _format_clean_serial(days_since_unix + epoch_offset)
+
+
+def _format_raw_number_str(raw_v: str) -> str:
+    s = raw_v.strip()
+    if not s:
+        return ""
+    if re.fullmatch(r"-?\d+", s):
+        return s
+    if re.fullmatch(r"-?\d+\.0+", s):
+        return s.split(".", 1)[0]
+    try:
+        dec = Decimal(s)
+        if dec == dec.to_integral_value() and abs(dec) < Decimal("1e28"):
+            return str(int(dec))
+        return format(dec.normalize(), "f") if "e" in s.lower() and abs(dec) < Decimal("1e20") else s
+    except Exception:
+        return s
+
+
+def _inspect_ooxml_sheet_details(
+    path: Path,
+    sheet_name: str,
+    headers_count: int,
+) -> dict[str, Any]:
+    """Stream-inspect OOXML sheet cells for exact raw <v>, date-formatted numbers, errors, formulas, 1904 & serial 60."""
+    details: dict[str, Any] = {
+        "date1904": False,
+        "date_styles": set(),
+        "fmt_codes": {},
+        "raw_cell_overrides": {},  # (excel_row_1based, col_idx_1based) -> raw value string
+        "error_cells": [],  # list of (row1, col1, cell_ref, err_token)
+        "uncached_formulas": [],  # list of (row1, col1, cell_ref)
+        "cached_formula_count": 0,
+        "serial60_cells": [],  # list of (row1, col1, cell_ref)
+        "date_formatted_cells": {},  # col1 -> list[(row1, cell_ref, raw_v, fmt_code)]
+        "large_numeric_cells": {},  # col1 -> list[(row1, cell_ref, raw_v)]
+        "leading_zero_text_cells": set(),  # col1 set
+        "row1_headers": {},  # col1 -> raw header string
+    }
+    if path.suffix.lower() not in (".xlsx", ".xlsm") or not zipfile.is_zipfile(path):
+        return details
+
+    with zipfile.ZipFile(path, "r") as zf:
+        meta = _read_ooxml_workbook_structure(zf)
+        details["date1904"] = bool(meta["date1904"])
+        target_xml: str | None = None
+        for s in meta["sheets"]:
+            if s["name"] == sheet_name:
+                target_xml = s.get("target_path")
+                break
+        if not target_xml or target_xml not in zf.namelist():
+            return details
+
+        date_styles, fmt_codes = _read_ooxml_date_style_indices(zf)
+        details["date_styles"] = date_styles
+        details["fmt_codes"] = fmt_codes
+
+        shared_strings: list[str] = []
+        if "xl/sharedStrings.xml" in zf.namelist():
+            info_ss = zf.getinfo("xl/sharedStrings.xml")
+            if info_ss.file_size <= 32 * 1024 * 1024:
+                with zf.open(info_ss, "r") as ssf:
+                    for _, elem in ET.iterparse(ssf, events=("end",)):
+                        if elem.tag.split("}")[-1] == "si":
+                            shared_strings.append("".join(elem.itertext()))
+                            elem.clear()
+
+        with zf.open(target_xml, "r") as sf:
+            for _, elem in ET.iterparse(sf, events=("end",)):
+                if elem.tag.split("}")[-1] != "c":
+                    continue
+                ref = elem.attrib.get("r", "")
+                col1, row1 = _parse_cell_ref(ref)
+                if col1 is None or row1 is None:
+                    elem.clear()
+                    continue
+
+                cell_type = elem.attrib.get("t", "n")
+                style_str = elem.attrib.get("s")
+                style_idx = int(style_str) if style_str and style_str.isdigit() else None
+
+                v_text: str | None = None
+                f_present = False
+                is_inline = ""
+                for child in elem:
+                    ctag = child.tag.split("}")[-1]
+                    if ctag == "f":
+                        f_present = True
+                    elif ctag == "v" and child.text is not None:
+                        v_text = child.text
+                    elif ctag == "is":
+                        is_inline = "".join(child.itertext())
+
+                if row1 == 1:
+                    if cell_type == "s" and v_text is not None and v_text.isdigit():
+                        si_idx = int(v_text)
+                        hdr_txt = shared_strings[si_idx] if 0 <= si_idx < len(shared_strings) else ""
+                    elif is_inline:
+                        hdr_txt = is_inline
+                    else:
+                        hdr_txt = v_text or ""
+                    details["row1_headers"][col1] = hdr_txt
+                    elem.clear()
+                    continue
+
+                if row1 < 2 or col1 > max(1, headers_count):
+                    elem.clear()
+                    continue
+
+                if cell_type == "e":
+                    err_tok = (v_text or "#VALUE!").strip()
+                    details["error_cells"].append((row1, col1, ref, err_tok))
+                    details["raw_cell_overrides"][(row1, col1)] = err_tok
+                elif f_present and v_text is None and not is_inline:
+                    details["uncached_formulas"].append((row1, col1, ref))
+                elif f_present and v_text is not None:
+                    details["cached_formula_count"] += 1
+
+                if cell_type == "s" and v_text is not None and v_text.isdigit():
+                    si_idx = int(v_text)
+                    if 0 <= si_idx < len(shared_strings):
+                        sval = shared_strings[si_idx]
+                        if re.fullmatch(r"0\d+", sval.strip()):
+                            details["leading_zero_text_cells"].add(col1)
+                        if is_excel_error(sval):
+                            details["error_cells"].append((row1, col1, ref, sval.strip()))
+                elif cell_type == "str" and v_text is not None:
+                    if re.fullmatch(r"0\d+", v_text.strip()):
+                        details["leading_zero_text_cells"].add(col1)
+                    if is_excel_error(v_text):
+                        details["error_cells"].append((row1, col1, ref, v_text.strip()))
+                elif cell_type in ("n", "") and v_text is not None:
+                    raw_clean = _format_raw_number_str(v_text)
+                    if style_idx is not None and style_idx in date_styles:
+                        details["date_formatted_cells"].setdefault(col1, []).append(
+                            (row1, ref, raw_clean, fmt_codes.get(style_idx, "date"))
+                        )
+                        try:
+                            serial_num = float(v_text)
+                            if not details["date1904"] and abs(serial_num - 60.0) < 1e-6:
+                                details["serial60_cells"].append((row1, col1, ref))
+                        except ValueError:
+                            pass
+                    if _LONG_INT_TEXT_RE.match(raw_clean):
+                        details["large_numeric_cells"].setdefault(col1, []).append((row1, ref, raw_clean))
+                        details["raw_cell_overrides"][(row1, col1)] = raw_clean
+
+                elem.clear()
+    return details
+
+
+def _safe_polars_column_values(
+    series: pl.Series,
+    *,
+    is_datetime: bool,
+    date1904: bool = False,
+) -> tuple[list[Any], list[int]]:
+    """Safely convert a Polars Date/Datetime column without triggering PyO3 year out-of-range ValueError."""
+    if series.dtype not in (pl.Date, pl.Datetime) and not str(series.dtype).startswith("Datetime"):
+        return series.to_list(), []
+
+    years = series.dt.year()
+    invalid_mask = (years < 1) | (years > 9999)
+    bad_indices = [idx for idx, flag in enumerate(invalid_mask.to_list()) if flag]
+    if not bad_indices:
+        return series.to_list(), []
+
+    # Materialize via underlying Int64 representation in Polars so Python datetime/date ctor is skipped cleanly
+    raw_ints = series.cast(pl.Int64).to_list()
+    epoch = dt.date(1904, 1, 1) if date1904 else dt.date(1970, 1, 1)
+    safe_vals: list[Any] = []
+    for idx, raw_v in enumerate(raw_ints):
+        if raw_v is None:
+            safe_vals.append(None)
+            continue
+        if idx in set(bad_indices):
+            safe_vals.append(_serial_from_polars_raw(raw_v, is_datetime=is_datetime, date1904=date1904))
+            continue
+        try:
+            if is_datetime:
+                # Unix ms
+                seconds, millis = divmod(int(raw_v), 1000)
+                dval = dt.datetime(1970, 1, 1) + dt.timedelta(seconds=seconds, milliseconds=millis)
+                safe_vals.append(dval if (dval.hour or dval.minute or dval.second) else dval.date())
+            else:
+                safe_vals.append(epoch + dt.timedelta(days=int(raw_v)))
+        except (OverflowError, ValueError):
+            safe_vals.append(_serial_from_polars_raw(raw_v, is_datetime=is_datetime, date1904=date1904))
+            if idx not in bad_indices:
+                bad_indices.append(idx)
+    return safe_vals, sorted(set(bad_indices))
+
+
+def _normalize_overrides(column_overrides: dict[str, str] | None) -> dict[str, str]:
+    if not column_overrides:
+        return {}
+    out: dict[str, str] = {}
+    for k, v in column_overrides.items():
+        mode = str(v or "auto").strip().lower()
+        if mode not in _OVERRIDE_MODES:
+            continue
+        key_raw = str(k).strip()
+        if not key_raw:
+            continue
+        out[key_raw] = mode
+        out[normalize(key_raw)] = mode
+    return out
+
+
+def _lookup_override(overrides: dict[str, str], col_name: str, col_idx1: int) -> str:
+    if not overrides:
+        return "auto"
+    for candidate in (col_name, normalize(col_name), str(col_idx1)):
+        if candidate in overrides:
+            return overrides[candidate]
+    return "auto"
+
+
+def _header_looks_like_identifier(header: str) -> bool:
+    hn = normalize(header)
+    return any(
+        tok in hn
+        for tok in ("POL", "TC", "VKN", "NO", "KOD", "ID", "MUSTERI", "CUSTOMER", "POLICY", "REF")
+    )
+
+
+def _raw_cell_to_iso_or_date(raw_str: str, date1904: bool) -> Any:
+    ok, parsed = parse_date_strict(raw_str)
+    if ok and parsed is not None:
+        return parsed
+    try:
+        serial = float(raw_str)
+        base = dt.date(1904, 1, 1) if date1904 else dt.date(1899, 12, 30)
+        if not date1904 and 0 < serial < 60:
+            base = dt.date(1899, 12, 31)
+        day_int = int(serial)
+        if abs(serial - 60.0) < 1e-6 and not date1904:
+            return raw_str
+        res = base + dt.timedelta(days=day_int)
+        if 1 <= res.year <= 9999:
+            return res
+    except (OverflowError, ValueError):
+        pass
+    return raw_str
 
 
 def read_dataset_df(path: str | Path, sheet_name: str | None = None) -> tuple[pl.DataFrame, str]:
@@ -224,7 +753,10 @@ def read_dataset_df(path: str | Path, sheet_name: str | None = None) -> tuple[pl
     available = list(reader.sheet_names)
     if not available:
         return pl.DataFrame(), sheet_name or "Sheet1"
-    chosen = sheet_name if (sheet_name and sheet_name in available) else available[0]
+    if sheet_name is not None and sheet_name != "" and sheet_name not in available:
+        chosen = available[0]
+    else:
+        chosen = sheet_name if (sheet_name and sheet_name in available) else available[0]
     sheet = reader.load_sheet_by_name(chosen)
     df = sheet.to_polars()
     return df, chosen
@@ -241,15 +773,652 @@ def read_dataset_headers(path: str | Path, sheet_name: str | None = None) -> lis
     names = reader.sheet_names
     if not names:
         return []
-    sheet = reader.load_sheet(sheet_name if sheet_name else names[0], n_rows=0)
+    chosen = sheet_name if (sheet_name and sheet_name in names) else names[0]
+    sheet = reader.load_sheet(chosen, n_rows=0)
     return [column.name for column in sheet.available_columns()]
 
 
 def df_to_headers_rows(df: pl.DataFrame, limit: int | None = None) -> tuple[list[str], list[list[Any]]]:
+    """Materialize Polars DataFrame safely into Python rows (never crashing on out-of-range Date/Datetime)."""
     headers = [str(c) for c in df.columns]
     sliced = df.head(limit) if limit is not None else df
-    rows = [list(r) for r in sliced.iter_rows()]
+    if sliced.height == 0 or not headers:
+        return headers, []
+
+    has_date_col = any(
+        dt_t in (pl.Date, pl.Datetime) or str(dt_t).startswith("Datetime")
+        for dt_t in sliced.schema.values()
+    )
+    if not has_date_col:
+        return headers, [list(r) for r in sliced.iter_rows()]
+
+    cols_data: list[list[Any]] = []
+    for h in headers:
+        s = sliced[h]
+        is_dt = str(s.dtype).startswith("Datetime")
+        if s.dtype == pl.Date or is_dt:
+            vals, _ = _safe_polars_column_values(s, is_datetime=is_dt)
+            cols_data.append(vals)
+        else:
+            cols_data.append(s.to_list())
+
+    n_rows = sliced.height
+    rows = [[cols_data[c_idx][r_idx] for c_idx in range(len(headers))] for r_idx in range(n_rows)]
     return headers, rows
+
+
+def read_dataset_bundle(
+    path: str | Path,
+    sheet_name: str | None = None,
+    *,
+    role: str = "source",
+    column_overrides: dict[str, str] | None = None,
+    strict_sheet: bool = False,
+) -> DatasetBundle:
+    """Safely read workbook/sheet into Python rows, recovering date-formatted IDs & producing smart diagnostics."""
+    p = Path(path)
+    ext = p.suffix.lower()
+    if not p.exists():
+        finding = DiagnosticFinding(
+            stage="workbook_reading",
+            severity="blocking",
+            category="missing_file",
+            role=role,
+            workbook_name=p.name,
+            worksheet_name=sheet_name,
+            title_key="diag_title_missing_file",
+            summary_key="diag_sum_missing_file",
+            summary_params={"workbook": p.name, "sheet": sheet_name or "-", "column": "-"},
+            recommended_actions=["reload_workbook"],
+            technical_detail=f"File not found: {p.name}",
+        )
+        raise IngestionError(f"Workbook not found: {p.name}", finding)
+
+    if ext in (".csv", ".parquet"):
+        try:
+            df, chosen = read_dataset_df(p, sheet_name)
+        except Exception as exc:
+            finding = finding_from_exception("workbook_reading", exc, role=role, workbook_name=p.name, worksheet_name=sheet_name)
+            raise IngestionError(str(exc), finding) from exc
+        headers, rows = df_to_headers_rows(df)
+        return DatasetBundle(df=df, sheet_name=chosen, headers=headers, rows=rows, findings=[], workbook_meta={"format": ext})
+
+    try:
+        reader = fastexcel.read_excel(p)
+        available = list(reader.sheet_names)
+    except Exception as exc:
+        finding = finding_from_exception("workbook_reading", exc, role=role, workbook_name=p.name, worksheet_name=sheet_name)
+        raise IngestionError(sanitize_diagnostic_text(str(exc)), finding) from exc
+
+    if not available:
+        finding = DiagnosticFinding(
+            stage="worksheet_discovery",
+            severity="blocking",
+            category="empty_workbook",
+            role=role,
+            workbook_name=p.name,
+            title_key="diag_title_missing_sheet",
+            summary_key="diag_sum_missing_sheet",
+            summary_params={"workbook": p.name, "sheet": sheet_name or "-", "column": "-"},
+            recommended_actions=["reload_workbook"],
+            technical_detail="Workbook contains no readable worksheets.",
+        )
+        raise IngestionError("Workbook contains no readable worksheets.", finding)
+
+    if sheet_name and sheet_name not in available:
+        if strict_sheet:
+            finding = DiagnosticFinding(
+                stage="worksheet_discovery",
+                severity="blocking",
+                category="missing_worksheet",
+                role=role,
+                workbook_name=p.name,
+                worksheet_name=sheet_name,
+                title_key="diag_title_missing_sheet",
+                summary_key="diag_sum_missing_sheet",
+                summary_params={"workbook": p.name, "sheet": sheet_name, "column": "-"},
+                recommended_actions=["reload_workbook"],
+                technical_detail=f"Worksheet '{sheet_name}' not found in {available}",
+            )
+            raise IngestionError(f"Worksheet '{sheet_name}' not found.", finding)
+        chosen = available[0]
+    else:
+        chosen = sheet_name if sheet_name in available else available[0]
+
+    try:
+        df = reader.load_sheet_by_name(chosen).to_polars()
+    except Exception as exc:
+        finding = finding_from_exception("workbook_reading", exc, role=role, workbook_name=p.name, worksheet_name=chosen)
+        raise IngestionError(sanitize_diagnostic_text(str(exc)), finding) from exc
+
+    headers = [str(c) for c in df.columns]
+    norm_overrides = _normalize_overrides(column_overrides)
+    ooxml = _inspect_ooxml_sheet_details(p, chosen, len(headers))
+    date1904 = bool(ooxml.get("date1904", False))
+    findings: list[DiagnosticFinding] = []
+
+    if date1904:
+        findings.append(
+            DiagnosticFinding(
+                stage="workbook_reading",
+                severity="warning",
+                category="date_1904_system",
+                role=role,
+                workbook_name=p.name,
+                worksheet_name=chosen,
+                auto_recovered=True,
+                data_modified=False,
+                title_key="diag_title_1904",
+                summary_key="diag_sum_1904",
+                summary_params={"workbook": p.name, "sheet": chosen, "column": "-"},
+                recommended_actions=["reload_workbook"],
+                technical_detail="Workbook uses Excel 1904 date system.",
+            )
+        )
+
+    # Check duplicate and unnamed headers (using raw OOXML row-1 headers when present before fastexcel deduplication)
+    raw_row1: dict[int, str] = ooxml.get("row1_headers") or {}
+    norm_seen: dict[str, int] = {}
+    empty_hdr_cols: list[str] = []
+    dup_hdr_cols: list[str] = []
+    for idx1, h in enumerate(headers, 1):
+        raw_h = raw_row1.get(idx1, h) if raw_row1 else h
+        hn = normalize(raw_h)
+        if not str(raw_h).strip() or h.startswith("__UNNAMED__") or not hn:
+            empty_hdr_cols.append(f"{col_index_to_letter(idx1)}1")
+        else:
+            norm_seen[hn] = norm_seen.get(hn, 0) + 1
+            if norm_seen[hn] > 1:
+                dup_hdr_cols.append(f"{raw_h} ({col_index_to_letter(idx1)}1)")
+
+    if empty_hdr_cols:
+        findings.append(
+            DiagnosticFinding(
+                stage="schema_inference",
+                severity="warning",
+                category="empty_header",
+                role=role,
+                workbook_name=p.name,
+                worksheet_name=chosen,
+                cell_refs=empty_hdr_cols[:20],
+                affected_count=len(empty_hdr_cols),
+                title_key="diag_title_irregular_headers",
+                summary_key="diag_sum_empty_headers",
+                summary_params={"workbook": p.name, "sheet": chosen, "count": len(empty_hdr_cols)},
+                recommended_actions=["reload_workbook"],
+                technical_detail=f"Empty headers at: {', '.join(empty_hdr_cols[:10])}",
+            )
+        )
+
+    if dup_hdr_cols:
+        findings.append(
+            DiagnosticFinding(
+                stage="schema_inference",
+                severity="warning",
+                category="duplicate_header",
+                role=role,
+                workbook_name=p.name,
+                worksheet_name=chosen,
+                cell_refs=dup_hdr_cols[:20],
+                affected_count=len(dup_hdr_cols),
+                title_key="diag_title_irregular_headers",
+                summary_key="diag_sum_dup_headers",
+                summary_params={"workbook": p.name, "sheet": chosen, "count": len(dup_hdr_cols)},
+                recommended_actions=["reload_workbook"],
+                technical_detail=f"Duplicate headers detected: {', '.join(dup_hdr_cols[:10])}",
+            )
+        )
+
+    n_rows = df.height
+    cols_values: list[list[Any]] = []
+    col_letter_cache = {idx1: col_index_to_letter(idx1) for idx1 in range(1, len(headers) + 1)}
+
+    for idx1, h in enumerate(headers, 1):
+        series = df[h]
+        is_dt = str(series.dtype).startswith("Datetime")
+        is_date_col = series.dtype == pl.Date or is_dt
+        override = _lookup_override(norm_overrides, h, idx1)
+        date_fmt_cells = ooxml["date_formatted_cells"].get(idx1, [])
+        large_num_cells = ooxml["large_numeric_cells"].get(idx1, [])
+        raw_override_map: dict[tuple[int, int], str] = ooxml["raw_cell_overrides"]
+        col_let = col_letter_cache[idx1]
+
+        if is_date_col:
+            safe_vals, bad_idx = _safe_polars_column_values(series, is_datetime=is_dt, date1904=date1904)
+            # Determine plausible date count (1900..2200) vs abnormal/out-of-range
+            plausible_count = 0
+            for idx0, v in enumerate(safe_vals):
+                if v is None or idx0 in bad_idx:
+                    continue
+                if isinstance(v, (dt.date, dt.datetime)) and 1900 <= v.year <= 2200:
+                    plausible_count += 1
+
+            # Recover exact OOXML numeric string where present for bad cells OR when overriding as numeric/text
+            raw_by_row0: dict[int, tuple[str, str, str]] = {}
+            for row1, cell_ref, raw_clean, fmt_code in date_fmt_cells:
+                r0 = row1 - 2
+                if 0 <= r0 < n_rows:
+                    raw_by_row0[r0] = (cell_ref, raw_clean, fmt_code)
+
+            if bad_idx or override != "auto":
+                is_identifier_col = _header_looks_like_identifier(h)
+                # Recover clean numeric strings for bad rows first
+                for r0 in bad_idx:
+                    if r0 in raw_by_row0:
+                        safe_vals[r0] = raw_by_row0[r0][1]
+
+                if override == "numeric_id":
+                    converted: list[Any] = []
+                    for r0, v in enumerate(safe_vals):
+                        if r0 in raw_by_row0:
+                            converted.append(raw_by_row0[r0][1])
+                        elif v is None:
+                            converted.append(None)
+                        elif isinstance(v, (dt.date, dt.datetime)):
+                            # Fallback to Polars raw serial if OOXML raw string absent
+                            raw_num = series.cast(pl.Int64)[r0]
+                            converted.append(
+                                _serial_from_polars_raw(raw_num, is_datetime=is_dt, date1904=date1904)
+                                if raw_num is not None
+                                else str(v)
+                            )
+                        else:
+                            converted.append(str(v))
+                    cols_values.append(converted)
+                    findings.append(
+                        DiagnosticFinding(
+                            stage="data_validation",
+                            severity="auto_resolved",
+                            category="override_applied_numeric_id",
+                            role=role,
+                            workbook_name=p.name,
+                            worksheet_name=chosen,
+                            column_name=h,
+                            column_index=idx1,
+                            cell_refs=[f"{col_let}{r0 + 2}" for r0 in bad_idx[:20]]
+                            or [c[1] for c in date_fmt_cells[:20]],
+                            row_indices=[r0 + 2 for r0 in bad_idx[:20]],
+                            expected_type="numeric_id",
+                            detected_type="excel_date_formatted_numeric",
+                            affected_count=max(len(bad_idx), len(converted)),
+                            auto_recovered=True,
+                            data_modified=False,
+                            title_key="diag_title_override_applied",
+                            summary_key="diag_sum_override_numeric",
+                            summary_params={"workbook": p.name, "sheet": chosen, "column": h, "count": max(len(bad_idx), len(date_fmt_cells))},
+                            recommended_actions=["interpret_as_date", "preserve_as_text", "review_cells"],
+                            technical_detail=f"Applied operator override numeric_id on column '{h}'.",
+                        )
+                    )
+                    continue
+
+                if override == "text":
+                    converted_txt: list[Any] = []
+                    for r0, v in enumerate(safe_vals):
+                        if r0 in raw_by_row0:
+                            converted_txt.append(raw_by_row0[r0][1])
+                        elif v is None:
+                            converted_txt.append(None)
+                        elif isinstance(v, dt.datetime):
+                            converted_txt.append(v.strftime("%Y-%m-%d %H:%M:%S"))
+                        elif isinstance(v, dt.date):
+                            converted_txt.append(v.isoformat())
+                        else:
+                            converted_txt.append(str(v))
+                    cols_values.append(converted_txt)
+                    findings.append(
+                        DiagnosticFinding(
+                            stage="data_validation",
+                            severity="auto_resolved",
+                            category="override_applied_text",
+                            role=role,
+                            workbook_name=p.name,
+                            worksheet_name=chosen,
+                            column_name=h,
+                            column_index=idx1,
+                            cell_refs=[f"{col_let}{r0 + 2}" for r0 in bad_idx[:20]],
+                            row_indices=[r0 + 2 for r0 in bad_idx[:20]],
+                            expected_type="text",
+                            detected_type="excel_date_formatted_numeric",
+                            affected_count=max(len(bad_idx), len(converted_txt)),
+                            auto_recovered=True,
+                            data_modified=False,
+                            title_key="diag_title_override_applied",
+                            summary_key="diag_sum_override_text",
+                            summary_params={"workbook": p.name, "sheet": chosen, "column": h, "count": max(len(bad_idx), len(date_fmt_cells))},
+                            recommended_actions=["use_numeric_id", "interpret_as_date", "review_cells"],
+                            technical_detail=f"Applied operator override text on column '{h}'.",
+                        )
+                    )
+                    continue
+
+                if override == "decimal":
+                    converted_dec: list[Any] = []
+                    invalid_dec_refs: list[str] = []
+                    for r0, v in enumerate(safe_vals):
+                        raw_str = raw_by_row0[r0][1] if r0 in raw_by_row0 else (None if v is None else str(v))
+                        if raw_str is None:
+                            converted_dec.append(None)
+                            continue
+                        ok_d, dec_v = parse_decimal_strict(raw_str)
+                        if ok_d and dec_v is not None:
+                            converted_dec.append(dec_v)
+                        else:
+                            converted_dec.append(raw_str)
+                            invalid_dec_refs.append(f"{col_let}{r0 + 2}")
+                    cols_values.append(converted_dec)
+                    if invalid_dec_refs:
+                        findings.append(
+                            DiagnosticFinding(
+                                stage="data_validation",
+                                severity="blocking",
+                                category="invalid_decimal_values",
+                                role=role,
+                                workbook_name=p.name,
+                                worksheet_name=chosen,
+                                column_name=h,
+                                column_index=idx1,
+                                cell_refs=invalid_dec_refs[:20],
+                                affected_count=len(invalid_dec_refs),
+                                auto_recovered=False,
+                                title_key="diag_title_blocking_type",
+                                summary_key="diag_sum_invalid_decimal",
+                                summary_params={"workbook": p.name, "sheet": chosen, "column": h, "count": len(invalid_dec_refs)},
+                                recommended_actions=["preserve_as_text", "review_cells"],
+                            )
+                        )
+                    continue
+
+                if override == "date":
+                    if bad_idx:
+                        previews = [
+                            {
+                                "cell_ref": f"{col_let}{r0 + 2}",
+                                "row": str(r0 + 2),
+                                "raw_value": raw_by_row0.get(r0, ("", str(safe_vals[r0]), ""))[1],
+                                "interpreted_value": str(safe_vals[r0]),
+                                "note": "Year out of 1..9999 Excel/Python date range",
+                            }
+                            for r0 in bad_idx[:15]
+                        ]
+                        findings.append(
+                            DiagnosticFinding(
+                                stage="data_validation",
+                                severity="blocking",
+                                category="out_of_range_date_serial",
+                                role=role,
+                                workbook_name=p.name,
+                                worksheet_name=chosen,
+                                column_name=h,
+                                column_index=idx1,
+                                cell_refs=[f"{col_let}{r0 + 2}" for r0 in bad_idx[:20]],
+                                row_indices=[r0 + 2 for r0 in bad_idx[:20]],
+                                expected_type="date",
+                                detected_type="out_of_range_date_serial",
+                                affected_count=len(bad_idx),
+                                auto_recovered=False,
+                                data_modified=False,
+                                title_key="diag_title_out_of_range_date",
+                                summary_key="diag_sum_out_of_range_date",
+                                summary_params={"workbook": p.name, "sheet": chosen, "column": h, "count": len(bad_idx)},
+                                recommended_actions=["use_numeric_id", "preserve_as_text", "review_cells"],
+                                sample_preview=previews,
+                                technical_detail=f"Out-of-range Excel date serial(s) in strict date column '{h}'.",
+                            )
+                        )
+                    cols_values.append(safe_vals)
+                    continue
+
+                # override == "auto" with bad_idx present!
+                if bad_idx:
+                    previews = [
+                        {
+                            "cell_ref": f"{col_let}{r0 + 2}",
+                            "row": str(r0 + 2),
+                            "raw_value": raw_by_row0.get(r0, ("", str(safe_vals[r0]), ""))[1],
+                            "interpreted_value": f"Recovered numeric: {safe_vals[r0]}",
+                            "note": f"Format: {raw_by_row0.get(r0, ('', '', 'date'))[2]}",
+                        }
+                        for r0 in bad_idx[:15]
+                    ]
+                    # Purely out-of-range OR explicit identifier header -> safely recover exact numeric IDs
+                    if plausible_count == 0 or is_identifier_col:
+                        recovered_col: list[Any] = []
+                        for r0, v in enumerate(safe_vals):
+                            if r0 in raw_by_row0:
+                                recovered_col.append(raw_by_row0[r0][1])
+                            elif v is None:
+                                recovered_col.append(None)
+                            elif isinstance(v, (dt.date, dt.datetime)):
+                                raw_num = series.cast(pl.Int64)[r0]
+                                recovered_col.append(
+                                    _serial_from_polars_raw(raw_num, is_datetime=is_dt, date1904=date1904)
+                                    if raw_num is not None
+                                    else str(v)
+                                )
+                            else:
+                                recovered_col.append(str(v))
+                        cols_values.append(recovered_col)
+                        findings.append(
+                            DiagnosticFinding(
+                                stage="data_validation",
+                                severity="auto_resolved",
+                                category="date_formatted_numeric",
+                                role=role,
+                                workbook_name=p.name,
+                                worksheet_name=chosen,
+                                column_name=h,
+                                column_index=idx1,
+                                cell_refs=[f"{col_let}{r0 + 2}" for r0 in bad_idx[:20]],
+                                row_indices=[r0 + 2 for r0 in bad_idx[:20]],
+                                expected_type="numeric_id",
+                                detected_type="excel_date_formatted_numeric",
+                                affected_count=len(bad_idx),
+                                auto_recovered=True,
+                                data_modified=False,
+                                title_key="diag_title_auto_recovered_id",
+                                summary_key="diag_sum_auto_recovered_id",
+                                summary_params={
+                                    "workbook": p.name,
+                                    "sheet": chosen,
+                                    "column": h,
+                                    "count": len(bad_idx),
+                                },
+                                recommended_actions=[
+                                    "use_numeric_id",
+                                    "preserve_as_text",
+                                    "interpret_as_date",
+                                    "review_cells",
+                                ],
+                                sample_preview=previews,
+                                technical_detail=(
+                                    f"Recovered exact numeric values for {len(bad_idx)} Excel date-formatted cell(s) "
+                                    f"with out-of-range year in '{chosen}'!{h}."
+                                ),
+                            )
+                        )
+                    else:
+                        # Mixed valid dates + out-of-range serials -> preserve safely & block until user resolves ambiguity
+                        cols_values.append(safe_vals)
+                        findings.append(
+                            DiagnosticFinding(
+                                stage="data_validation",
+                                severity="blocking",
+                                category="ambiguous_date_column",
+                                role=role,
+                                workbook_name=p.name,
+                                worksheet_name=chosen,
+                                column_name=h,
+                                column_index=idx1,
+                                cell_refs=[f"{col_let}{r0 + 2}" for r0 in bad_idx[:20]],
+                                row_indices=[r0 + 2 for r0 in bad_idx[:20]],
+                                expected_type="date_or_numeric_id",
+                                detected_type="mixed_valid_and_out_of_range_dates",
+                                affected_count=len(bad_idx),
+                                auto_recovered=False,
+                                data_modified=False,
+                                title_key="diag_title_ambiguous_date",
+                                summary_key="diag_sum_ambiguous_date",
+                                summary_params={
+                                    "workbook": p.name,
+                                    "sheet": chosen,
+                                    "column": h,
+                                    "count": len(bad_idx),
+                                },
+                                recommended_actions=[
+                                    "use_numeric_id",
+                                    "preserve_as_text",
+                                    "interpret_as_date",
+                                    "review_cells",
+                                ],
+                                sample_preview=previews,
+                                technical_detail=(
+                                    f"Mixed column '{h}' contains both valid dates ({plausible_count}) and "
+                                    f"out-of-range Excel serials ({len(bad_idx)})."
+                                ),
+                            )
+                        )
+                    continue
+
+            cols_values.append(safe_vals)
+            continue
+
+        # Non-date Polars column
+        vals = series.to_list()
+        # Apply OOXML raw overrides for Excel error tokens and >=16-digit IDs lost by Float64!
+        if large_num_cells:
+            for row1, _ref, raw_clean in large_num_cells:
+                r0 = row1 - 2
+                if 0 <= r0 < len(vals):
+                    vals[r0] = raw_clean
+        for row1, col_e, _ref, err_tok in ooxml["error_cells"]:
+            if col_e == idx1:
+                r0 = row1 - 2
+                if 0 <= r0 < len(vals):
+                    vals[r0] = err_tok
+
+        if override == "text":
+            vals = [None if v is None else str(v) for v in vals]
+        elif override == "numeric_id":
+            out_ids: list[Any] = []
+            for r0, v in enumerate(vals):
+                ov = raw_override_map.get((r0 + 2, idx1))
+                if ov is not None:
+                    out_ids.append(ov)
+                elif isinstance(v, float) and v.is_integer():
+                    out_ids.append(str(int(v)))
+                elif v is None:
+                    out_ids.append(None)
+                else:
+                    out_ids.append(str(v).strip())
+            vals = out_ids
+        elif override == "date":
+            out_dates: list[Any] = []
+            for r0, v in enumerate(vals):
+                if v is None:
+                    out_dates.append(None)
+                elif isinstance(v, (dt.date, dt.datetime)):
+                    out_dates.append(v)
+                else:
+                    out_dates.append(_raw_cell_to_iso_or_date(str(v), date1904))
+            vals = out_dates
+
+        cols_values.append(vals)
+
+    # Emit warnings for OOXML errors / uncached formulas / serial 60
+    if ooxml["error_cells"]:
+        err_refs = [c[2] for c in ooxml["error_cells"][:20]]
+        previews = [
+            {
+                "cell_ref": ref,
+                "row": str(r1),
+                "raw_value": tok,
+                "interpreted_value": tok,
+                "note": "Excel error token preserved for validation",
+            }
+            for r1, _c1, ref, tok in ooxml["error_cells"][:15]
+        ]
+        findings.append(
+            DiagnosticFinding(
+                stage="data_validation",
+                severity="warning",
+                category="excel_error_value",
+                role=role,
+                workbook_name=p.name,
+                worksheet_name=chosen,
+                cell_refs=err_refs,
+                row_indices=[c[0] for c in ooxml["error_cells"][:20]],
+                affected_count=len(ooxml["error_cells"]),
+                auto_recovered=True,
+                data_modified=False,
+                title_key="diag_title_excel_errors",
+                summary_key="diag_sum_excel_errors",
+                summary_params={"workbook": p.name, "sheet": chosen, "count": len(ooxml["error_cells"])},
+                recommended_actions=["review_cells", "reload_workbook"],
+                sample_preview=previews,
+                technical_detail=f"Excel error tokens preserved: {', '.join(err_refs[:10])}",
+            )
+        )
+
+    if ooxml["uncached_formulas"]:
+        f_refs = [c[2] for c in ooxml["uncached_formulas"][:20]]
+        findings.append(
+            DiagnosticFinding(
+                stage="workbook_reading",
+                severity="warning",
+                category="formula_without_cached_value",
+                role=role,
+                workbook_name=p.name,
+                worksheet_name=chosen,
+                cell_refs=f_refs,
+                row_indices=[c[0] for c in ooxml["uncached_formulas"][:20]],
+                affected_count=len(ooxml["uncached_formulas"]),
+                auto_recovered=False,
+                data_modified=False,
+                title_key="diag_title_uncached_formulas",
+                summary_key="diag_sum_uncached_formulas",
+                summary_params={"workbook": p.name, "sheet": chosen, "count": len(ooxml["uncached_formulas"])},
+                recommended_actions=["reload_workbook"],
+                technical_detail=f"Formula cells missing cached value in workbook: {', '.join(f_refs[:10])}",
+            )
+        )
+
+    if ooxml["serial60_cells"]:
+        s60_refs = [c[2] for c in ooxml["serial60_cells"][:20]]
+        findings.append(
+            DiagnosticFinding(
+                stage="data_validation",
+                severity="warning",
+                category="invalid_calendar_date",
+                role=role,
+                workbook_name=p.name,
+                worksheet_name=chosen,
+                cell_refs=s60_refs,
+                row_indices=[c[0] for c in ooxml["serial60_cells"][:20]],
+                affected_count=len(ooxml["serial60_cells"]),
+                auto_recovered=False,
+                data_modified=False,
+                title_key="diag_title_serial60",
+                summary_key="diag_sum_serial60",
+                summary_params={"workbook": p.name, "sheet": chosen, "count": len(ooxml["serial60_cells"])},
+                recommended_actions=["review_cells"],
+                technical_detail=f"Excel 1900 leap-year serial 60 found at: {', '.join(s60_refs[:10])}",
+            )
+        )
+
+    rows = [[cols_values[c_idx][r_idx] for c_idx in range(len(headers))] for r_idx in range(n_rows)]
+    return DatasetBundle(
+        df=df,
+        sheet_name=chosen,
+        headers=headers,
+        rows=rows,
+        findings=findings,
+        workbook_meta={
+            "date1904": date1904,
+            "cached_formula_count": ooxml["cached_formula_count"],
+            "available_sheets": available,
+        },
+    )
 
 
 def infer_column_type(values: list[Any]) -> tuple[str, int | None, int, int, int]:
@@ -353,11 +1522,18 @@ def build_dataset_schema(
     sheet_index: int = 1,
     sample_limit: int = 5000,
     mandatory_cols: set[int] | None = None,
+    *,
+    rows_override: list[list[Any]] | None = None,
 ) -> dict[str, Any]:
     headers = [str(c) for c in df.columns]
     row_count = int(df.height)
     sample_strategy = "full_scan" if row_count <= sample_limit else "stratified_deterministic"
-    sample_df = df if row_count <= sample_limit else df.gather_every(max(1, row_count // sample_limit)).head(sample_limit)
+    if rows_override is not None:
+        step = max(1, len(rows_override) // sample_limit) if len(rows_override) > sample_limit else 1
+        sampled_rows = rows_override[::step][:sample_limit]
+    else:
+        sample_df = df if row_count <= sample_limit else df.gather_every(max(1, row_count // sample_limit)).head(sample_limit)
+        _, sampled_rows = df_to_headers_rows(sample_df)
 
     seen_norms: dict[str, int] = {}
     columns: list[dict[str, Any]] = []
@@ -365,7 +1541,7 @@ def build_dataset_schema(
     for idx1, h in enumerate(headers, 1):
         nh = normalize(h)
         seen_norms[nh] = seen_norms.get(nh, 0) + 1
-        vals = sample_df[h].to_list() if row_count > 0 else []
+        vals = [r[idx1 - 1] for r in sampled_rows if (idx1 - 1) < len(r)] if sampled_rows else []
         inferred, scale, null_cnt, err_cnt, max_len = infer_column_type(vals)
         declared = inferred if inferred in {"TEXT", "INTEGER", "DECIMAL", "DATE", "DATETIME", "BOOLEAN"} else None
         columns.append({
