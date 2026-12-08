@@ -18,10 +18,11 @@ from .tx.engine import ReconciliaTxEngine, TransactionError
 
 
 def _emit(payload: Any, as_json: bool) -> None:
-    if as_json:
-        print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
-    else:
-        print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+    text = json.dumps(payload, ensure_ascii=False, indent=2, default=str)
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and not stream.isatty() and hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    print(text)
 
 
 def _load_or_build_plan(args: argparse.Namespace, src_path: Path, tgt_path: Path) -> dict[str, Any]:
