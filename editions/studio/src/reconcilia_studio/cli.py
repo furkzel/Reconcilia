@@ -12,7 +12,7 @@ from typing import Any
 
 from .core import analytics as an_mod
 from .core.profiles import ProfileStore, build_mapping_plan, make_company_profile, suggest_column_mappings
-from .core.readers import read_dataset_bundle
+from .core.readers import read_dataset_bundle, read_dataset_headers
 from .i18n import SUPPORTED_LANGS, normalize_lang, t
 from .tx.engine import ReconciliaTxEngine, TransactionError
 
@@ -29,17 +29,19 @@ def _load_or_build_plan(args: argparse.Namespace, src_path: Path, tgt_path: Path
     if getattr(args, "plan", None):
         return json.loads(Path(args.plan).read_text(encoding="utf-8"))
 
-    src_bundle = read_dataset_bundle(src_path, getattr(args, "source_sheet", None), role="source")
-    src_headers = src_bundle.headers
+    # Header metadata only: the full dataset is read once, by the preflight itself.
+    src_headers = read_dataset_headers(src_path, getattr(args, "source_sheet", None))
     if tgt_path.exists():
-        tgt_bundle = read_dataset_bundle(tgt_path, getattr(args, "target_sheet", "Ana"), role="target")
-        tgt_headers = tgt_bundle.headers
+        tgt_headers = read_dataset_headers(tgt_path, getattr(args, "target_sheet", "Ana"))
     else:
         tgt_headers = list(src_headers)
 
     mappings = suggest_column_mappings(src_headers, tgt_headers)
-    for m in mappings:
-        m["approval_state"] = "approved_exact"
+    if getattr(args, "approve_suggestions", False):
+        # Explicit operator decision on the command line; otherwise fuzzy suggestions stay unapproved (K01).
+        for m in mappings:
+            if m["approval_state"] == "suggested":
+                m["approval_state"] = "approved_manual"
     return build_mapping_plan(
         source_workbook_id=str(uuid.uuid4()),
         target_workbook_id=str(uuid.uuid4()),
@@ -77,6 +79,15 @@ def main(argv: list[str] | None = None) -> int:
     p_tr.add_argument("--mode", default="generate", choices=["generate", "preserve_update"])
     p_tr.add_argument("--plan", default=None)
     p_tr.add_argument("--ack", default=None, help="Operator acknowledgment phrase")
+    p_tr.add_argument(
+        "--approve-warning", action="append", default=[], metavar="KXX=REASON",
+        help="Acknowledge one policy-overridable preflight WARN with a reason (repeat per control)",
+    )
+    for p_any in (p_pre, p_tr):
+        p_any.add_argument(
+            "--approve-suggestions", action="store_true",
+            help="Approve fuzzy column-mapping suggestions (exact matches never need this)",
+        )
 
     p_rb = sub.add_parser("rollback", help="Rollback a committed transaction")
     p_rb.add_argument("transaction_id")
@@ -148,8 +159,17 @@ def main(argv: list[str] | None = None) -> int:
         if pre["evaluation"]["summary"]["critical_controls_status"] != "ALL_PASS":
             _emit(pre, args.json)
             return 2
+        acks = []
+        for item in args.approve_warning:
+            cid, sep, reason = item.partition("=")
+            if not sep:
+                _emit({"error": f"--approve-warning expects KXX=REASON, got {item!r}"}, args.json)
+                return 2
+            acks.append({"control_id": cid.strip().upper(), "justification": reason.strip()})
         try:
-            res = engine.execute_transfer(pre["transaction"]["transaction_id"], operator_ack_phrase=args.ack)
+            res = engine.execute_transfer(
+                pre["transaction"]["transaction_id"], operator_ack_phrase=args.ack, overridden_warnings=acks,
+            )
             _emit(res, args.json)
             return 0
         except TransactionError as exc:

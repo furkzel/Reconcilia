@@ -79,6 +79,30 @@ CONTROL_CATALOG_NAMES: dict[str, tuple[str, str]] = {
 }
 
 
+# Mirrors contracts/catalog/controls_k01_k30.json `execution_phases` (verified by test_stable_workflow.py).
+_CATALOG_PHASES: dict[str, tuple[str, ...]] = {
+    "K01": ("inspect", "preflight", "pre_commit"), "K02": ("preflight", "pre_commit"),
+    "K03": ("inspect", "preflight"), "K04": ("inspect", "preflight"), "K05": ("inspect", "preflight"),
+    "K06": ("inspect", "preflight"), "K07": ("preflight", "post_commit"), "K08": ("inspect", "preflight"),
+    "K09": ("inspect", "preflight"), "K10": ("inspect", "preflight"), "K11": ("inspect", "preflight"),
+    "K12": ("inspect", "preflight"), "K13": ("preflight", "post_commit"), "K14": ("pre_commit",),
+    "K15": ("preflight", "pre_commit"), "K16": ("pre_commit",), "K17": ("inspect", "preflight", "pre_commit"),
+    "K18": ("inspect", "preflight"), "K19": ("inspect", "preflight"), "K20": ("inspect", "preflight"),
+    "K21": ("inspect", "preflight", "pre_commit"), "K22": ("preflight",), "K23": ("inspect", "preflight"),
+    "K24": ("post_commit", "rollback"), "K25": ("inspect", "preflight"), "K26": ("pre_commit", "rollback"),
+    "K27": ("preflight", "pre_commit"), "K28": ("preflight", "pre_commit"),
+    "K29": ("pre_commit", "post_commit", "rollback"), "K30": ("post_commit",),
+}
+PHASE_CONTROLS: dict[str, frozenset[str]] = {
+    phase: frozenset(cid for cid, phases in _CATALOG_PHASES.items() if phase in phases)
+    for phase in ("inspect", "preflight", "pre_commit", "post_commit", "rollback")
+}
+# Catalog `override_eligible`: only these controls may be acknowledged when they report WARN.
+OVERRIDE_ELIGIBLE: frozenset[str] = frozenset({
+    "K02", "K03", "K05", "K06", "K08", "K09", "K10", "K11", "K12", "K20", "K22", "K23", "K25",
+})
+
+
 def _finding(
     code: str,
     message: str,
@@ -164,6 +188,13 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
     ref_valid_codes: dict[int, set[str]] = ctx.get("reference_codes", {})
 
     results: list[dict[str, Any]] = []
+    # Phase scoping (opt-in): pre_commit/post_commit gates evaluate only the controls the catalog assigns
+    # to that phase; preflight-only business controls are reported NOT_APPLICABLE for that phase with an
+    # explicit reason instead of being silently re-computed against the same verified snapshot.
+    scope: frozenset[str] | None = PHASE_CONTROLS.get(phase) if ctx.get("scope_to_phase") else None
+
+    def _rows(cid: str) -> list[list[Any]]:
+        return source_rows if scope is None or cid in scope else []
 
     # K01
     k01_f = []
@@ -178,7 +209,8 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
     # K02
     mapped_src_indices = [m["source_col_index"] - 1 for m in mappings]
     projected_src = [[row[i] if i < len(row) else None for i in mapped_src_indices] for row in source_rows]
-    src_content_hash = hash_records_r2(projected_src)
+    # The engine may pass the content hash it already computed for this exact row snapshot.
+    src_content_hash = ctx.get("precomputed_source_content_hash") or hash_records_r2(projected_src)
     prior_hashes: set[str] = set(ctx.get("prior_active_content_hashes", []))
     if src_content_hash in prior_hashes:
         k02_st = "BLOCK" if policy.get("K02_DUP_TRANSFER_BLOCK", 1) else "WARN"
@@ -227,7 +259,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
             s_idx = mapped_tgt_to_src[t_col] - 1
             blanks = 0
             first_blank = None
-            for r_i, row in enumerate(source_rows, 1):
+            for r_i, row in enumerate(_rows("K04"), 1):
                 v = row[s_idx] if s_idx < len(row) else None
                 if v is None or str(v).replace("\u00a0", " ").strip() == "":
                     blanks += 1
@@ -248,7 +280,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
         if not exp_t:
             continue
         s_idx = m["source_col_index"] - 1
-        for r_i, row in enumerate(source_rows, 1):
+        for r_i, row in enumerate(_rows("K05"), 1):
             v = row[s_idx] if s_idx < len(row) else None
             if v is None or (isinstance(v, str) and v.strip() == ""):
                 continue
@@ -269,7 +301,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
     for m in mappings:
         s_idx = m["source_col_index"] - 1
         preserve = bool(m.get("preserve_text_code", False))
-        for r_i, row in enumerate(source_rows, 1):
+        for r_i, row in enumerate(_rows("K06"), 1):
             v = row[s_idx] if s_idx < len(row) else None
             if isinstance(v, str) and (_LEADING_ZERO_RE.match(v.strip()) or _LONG_DIGITS_RE.match(v.strip())):
                 if not preserve:
@@ -288,7 +320,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
     for col in amount_cols:
         idx = col - 1
         total = Decimal("0")
-        for r_i, row in enumerate(source_rows, 1):
+        for r_i, row in enumerate(_rows("K07"), 1):
             v = row[idx] if idx < len(row) else None
             if v is None or (isinstance(v, str) and v.strip() == ""):
                 continue
@@ -324,7 +356,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
         results.append(_make_result("K08", "NOT_APPLICABLE", [], {}, "loss_date_col or report_date_col not configured."))
     else:
         k08_f = []
-        for r_i, row in enumerate(source_rows, 1):
+        for r_i, row in enumerate(_rows("K08"), 1):
             lv = row[loss_col - 1] if loss_col - 1 < len(row) else None
             rv = row[report_col - 1] if report_col - 1 < len(row) else None
             ok_l, dl = parse_date_strict(lv)
@@ -343,7 +375,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
         seen_rows: set[str] = set()
         seen_keys: set[tuple[str, ...]] = set()
         target_keys: set[tuple[str, ...]] = set(tuple(k) for k in ctx.get("existing_target_keys", []))
-        for r_i, row in enumerate(source_rows, 1):
+        for r_i, row in enumerate(_rows("K09"), 1):
             r_hash = hash_records_r2([row])
             if r_hash in seen_rows:
                 k09_f.append(_finding("K09_EXACT_DUP_ROW", "Exact duplicate row within batch.", row_ref=r_i))
@@ -369,7 +401,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
         min_year = int(policy["K10_TARIH_ALT_YIL"])
         k10_f = []
         for col in date_cols_to_check:
-            for r_i, row in enumerate(source_rows, 1):
+            for r_i, row in enumerate(_rows("K10"), 1):
                 v = row[col - 1] if col - 1 < len(row) else None
                 if v is None or (isinstance(v, str) and v.strip() == ""):
                     continue
@@ -388,7 +420,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
         vals: list[Decimal] = []
         first_digits: Counter[int] = Counter()
         large_cutoff = Decimal(str(policy["K11_BUYUK_HASAR"]))
-        for r_i, row in enumerate(source_rows, 1):
+        for r_i, row in enumerate(_rows("K11"), 1):
             v = row[primary_col] if primary_col < len(row) else None
             ok, dec = parse_decimal_strict(v)
             if ok and dec is not None:
@@ -423,7 +455,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
         k12_f.append(_finding("K12_SCHEMA_DRIFT", "Source column headers differ from prior baseline snapshot."))
     if breakdown_cols and ctx.get("prior_breakdown_codes") is not None:
         b_idx = breakdown_cols[0] - 1
-        cur_codes = {bh(row[b_idx]) for row in source_rows if b_idx < len(row) and row[b_idx] is not None}
+        cur_codes = {bh(row[b_idx]) for row in _rows("K12") if b_idx < len(row) and row[b_idx] is not None}
         new_codes = cur_codes - {bh(x) for x in ctx["prior_breakdown_codes"]}
         if new_codes:
             k12_f.append(_finding("K12_NEW_BREAKDOWN", f"New breakdown codes detected: {sorted(new_codes)[:5]}"))
@@ -436,7 +468,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
         b_idx = breakdown_cols[0] - 1
         src_groups: dict[str, dict[int, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
         src_counts: Counter[str] = Counter()
-        for row in source_rows:
+        for row in _rows("K13"):
             g = bh(row[b_idx]) if b_idx < len(row) else ""
             src_counts[g] += 1
             for col in amount_cols:
@@ -504,7 +536,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
     else:
         k18_f = []
         ccys = set()
-        for r_i, row in enumerate(source_rows, 1):
+        for r_i, row in enumerate(_rows("K18"), 1):
             c_val = str(row[currency_col - 1] or "").strip().upper() if currency_col - 1 < len(row) else ""
             if not _ISO4217_RE.match(c_val):
                 k18_f.append(_finding("K18_INVALID_CURRENCY", f"Invalid ISO-4217 code {c_val!r}.", row_ref=r_i))
@@ -520,7 +552,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
     else:
         k19_f = []
         for col in amount_cols:
-            for r_i, row in enumerate(source_rows, 1):
+            for r_i, row in enumerate(_rows("K19"), 1):
                 v = row[col - 1] if col - 1 < len(row) else None
                 if v is None or (isinstance(v, str) and v.strip() == ""):
                     continue
@@ -539,7 +571,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
         k20_f = []
         for col, allowed in ref_valid_codes.items():
             allowed_f = {bh(x) for x in allowed}
-            for r_i, row in enumerate(source_rows, 1):
+            for r_i, row in enumerate(_rows("K20"), 1):
                 v = row[col - 1] if col - 1 < len(row) else None
                 if v is not None and bh(v) not in allowed_f:
                     k20_f.append(_finding("K20_ORPHAN_REFERENCE", f"Value {v!r} not in reference table.", row_ref=r_i, col_ref=str(col)))
@@ -551,7 +583,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
     for m in mappings:
         idx = m["source_col_index"] - 1
         is_f = m["source_col_index"] in formula_cols
-        for r_i, row in enumerate(source_rows, 1):
+        for r_i, row in enumerate(_rows("K21"), 1):
             v = row[idx] if idx < len(row) else None
             if is_f and is_dangerous_formula(v):
                 k21_f.append(_finding("K21_DANGEROUS_FORMULA", "Blocked DDE/external-link/web formula.", row_ref=r_i, col_ref=str(m["source_col_index"])))
@@ -576,7 +608,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
     else:
         k23_f = []
         val_date_ok, val_date = parse_date_strict(period.get("valuation_date"))
-        for r_i, row in enumerate(source_rows, 1):
+        for r_i, row in enumerate(_rows("K23"), 1):
             if settle_col and report_col:
                 ok_s, ds = parse_date_strict(row[settle_col - 1] if settle_col - 1 < len(row) else None)
                 ok_r, dr = parse_date_strict(row[report_col - 1] if report_col - 1 < len(row) else None)
@@ -599,7 +631,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
         if readback_rows is None:
             results.append(_make_result("K24", "ERROR", [_finding("K24_NO_READBACK", "Target written rows missing for read-back verification.")]))
         else:
-            expected_hash = hash_records_r2(projected_src)
+            expected_hash = src_content_hash
             actual_hash = hash_records_r2(readback_rows)
             if expected_hash != actual_hash:
                 results.append(_make_result("K24", "BLOCK", [_finding("K24_RECORD_MISMATCH", "Read-back records SHA-256 != expected source records (possible row swap or corruption).")], {"expected_sha256": expected_hash, "actual_sha256": actual_hash}))
@@ -615,7 +647,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
         results.append(_make_result("K25", "NOT_APPLICABLE", [], {}, "observation_horizon_end or observation date column not configured."))
     else:
         k25_f = []
-        for r_i, row in enumerate(source_rows, 1):
+        for r_i, row in enumerate(_rows("K25"), 1):
             ok_o, d_o = parse_date_strict(row[obs_col - 1] if obs_col - 1 < len(row) else None)
             if ok_o and d_o and d_o > horizon_dt:
                 k25_f.append(_finding("K25_BEYOND_HORIZON", f"Observation {d_o} > observation_horizon_end {horizon_dt}.", row_ref=r_i))
@@ -668,6 +700,25 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
     else:
         results.append(_make_result("K30", "NOT_APPLICABLE", [], {}, "K30 executes in post_commit phase only."))
 
+    if scope is not None:
+        results = [
+            r if r["control_id"] in scope else _make_result(
+                r["control_id"], "NOT_APPLICABLE", [], {},
+                f"Not evaluated in the {phase} phase (catalog execution_phases); bound preflight evidence applies.",
+            )
+            for r in results
+        ]
+    return build_evaluation_bundle(results, phase, manifest)
+
+
+def build_evaluation_bundle(
+    results: list[dict[str, Any]], phase: str, manifest: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Derive the contract summary (counts, coverage, critical status, eligibility) from final results.
+
+    Used by the evaluator and by any caller that must amend a result (e.g. blocking ingestion
+    diagnostics) so every derived field is rebuilt consistently from the final statuses.
+    """
     counts = {"PASS": 0, "WARN": 0, "BLOCK": 0, "NOT_RUN": 0, "NOT_APPLICABLE": 0, "ERROR": 0}
     for r in results:
         counts[r["status"]] += 1
@@ -687,7 +738,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
         if measured_scores
         else None
     )
-    applicable_total = 30 - counts["NOT_APPLICABLE"]
+    applicable_total = len(results) - counts["NOT_APPLICABLE"]
     measured_cnt = counts["PASS"] + counts["WARN"] + counts["BLOCK"]
     weighted_coverage_pct = (
         float((Decimal(measured_cnt) / Decimal(applicable_total) * Decimal("100")).quantize(Decimal("0.1")))

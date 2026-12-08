@@ -26,3 +26,26 @@ Executed via `.local\.venv-studio\Scripts\python.exe -B verification/benchmarks/
 | `1,000,000` | `0.0718` | `0.0285` | `0.0418` | *(Parquet/CSV lane)* | `391.39 MB` | `4118750000.00` (EXACT) |
 
 All four scale points (`10k`, `100k`, `500k`, `1M`) completed cleanly with exact financial reconciliation and `< 400 MB` Peak RSS.
+
+## 3. Reconcilia Studio 2.0.0 Stable vs 2.0.0rc6 (end-to-end engine operations)
+
+Same Windows 11 x64 laptop (12th Gen Core i5-12500H, 24 GB RAM), same CPython 3.13.17 and dependency lock. Each run is a fresh process; RC6 and Stable runs alternate. OS file cache warm, no application cache. Synthetic `.xlsx` with 30 columns (leading-zero text IDs, long numeric IDs, dates, Decimal amounts). Workflow: inspect, then generate-mode preflight with K01–K30 (key/amount/currency/date/breakdown roles), then authorized transfer with post-write read-back (K07/K13/K24/K30), then preserve-mode preflight. The host showed large run-to-run variance (single runs swung by up to 3×), so medians are reported, with min–max in brackets.
+
+| Workload | Metric | 2.0.0rc6 | 2.0.0 Stable | Change |
+|---|---|---:|---:|---:|
+| 10,000 × 30 (n=5) | Inspect | 1.75 s [1.64–1.93] | 1.31 s [1.26–1.51] | −25% |
+| | Preflight (generate) | 8.41 s [2.91–11.64] | 4.15 s [2.00–6.67] | −51% |
+| | Approve → verified transfer | 22.73 s [7.87–31.89] | 9.11 s [3.20–13.64] | −60% |
+| | Preflight (preserve & update) | 13.07 s [4.48–17.58] | 8.50 s [3.20–12.53] | −35% |
+| | Peak working set | 145.6 MB | 117.2 MB | −19% |
+| 100,000 × 30 (n=2) | Inspect | 38.9 s | 24.2 s | −38% |
+| | Preflight (generate) | 82.4 s | 50.4 s | −39% |
+| | Approve → verified transfer | 230.1 s | 89.0 s | −61% |
+| | Preflight (preserve & update) | 118.1 s | 77.4 s | −35% |
+| | Peak working set | 863.7 MB | 573.1 MB | −34% |
+
+Invocation counts per explicit operation (Stable): preflight = 1 dataset read + 1 control evaluation. Transfer with an unchanged source = 0 source re-reads (SHA-256 re-verified under the lock) + 1 post-write read-back + 2 phase-scoped evaluations. RC6 transfer = 2 full reads + 2 full K01–K30 evaluations.
+
+Startup (spawn to first interactive frame, seeded workspace with 120 transfers and 600 audit events, n=5): RC6 1.50 s median (max 3.32 s) vs Stable 1.45 s (max 1.75 s). The main-window import fell from 1.02 s to 0.70 s after deferring `openpyxl`/`XlsxWriter`. Within the 2.5 s target.
+
+Against the protocol targets: the 10k cold inspect (1.3 s) meets the T1 3 s target, but 10k inspect + preflight + verified transfer does not. 100k and larger workloads are dominated by Python-level exact Decimal control evaluation, the read-only OOXML fidelity scan and XlsxWriter output. **Not measured:** 200k/500k/870k (T3/T4) and the T5 capacity boundary on this build. The engine scales roughly linearly with rows, so a 500k transfer is expected to take several minutes. No freezes or out-of-memory errors were observed at 100k.

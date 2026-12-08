@@ -5,6 +5,7 @@ from typing import Any
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QComboBox,
     QHBoxLayout,
     QInputDialog,
@@ -20,8 +21,15 @@ from ...i18n import t
 from ..models import MatrixTableModel
 
 
+APPROVAL_KEYS = {
+    "approved_exact": "approval_exact", "suggested": "approval_suggested",
+    "approved_manual": "approval_manual", "approved_set": "approval_set",
+}
+
+
 class MappingView(QWidget):
     override_changed = Signal(str, str)
+    approve_requested = Signal(object)  # list[int] of mapping row indexes, or None for all suggestions
 
     def __init__(self, state: dict[str, Any], on_automap: Any, on_save_profile: Any, on_load_profile: Any, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -45,6 +53,17 @@ class MappingView(QWidget):
         bar.addWidget(self.lbl_info, 1)
         root.addLayout(bar)
 
+        appr = QHBoxLayout()
+        self.lbl_pending = QLabel()
+        self.lbl_pending.setObjectName("WarnLabel")
+        self.lbl_pending.setWordWrap(True)
+        self.btn_approve_selected = QPushButton()
+        self.btn_approve_all = QPushButton()
+        appr.addWidget(self.lbl_pending, 1)
+        appr.addWidget(self.btn_approve_selected)
+        appr.addWidget(self.btn_approve_all)
+        root.addLayout(appr)
+
         ov_bar = QHBoxLayout()
         self.lbl_override = QLabel()
         self.cmb_override_col = QComboBox()
@@ -66,6 +85,9 @@ class MappingView(QWidget):
         self.tbl_mappings = QTableView()
         self.tbl_mappings.setModel(self.model)
         self.tbl_mappings.horizontalHeader().setStretchLastSection(True)
+        self.tbl_mappings.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.tbl_mappings.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.tbl_mappings.verticalHeader().setVisible(False)
         self.lst_profiles = QListWidget()
         self.lst_profiles.setMaximumWidth(240)
         body.addWidget(self.tbl_mappings, 3)
@@ -78,6 +100,8 @@ class MappingView(QWidget):
         self.cmb_override_col.currentIndexChanged.connect(self._sync_override_combo)
         self.btn_apply_override.clicked.connect(self._emit_apply_override)
         self.btn_reset_overrides.clicked.connect(lambda: self.override_changed.emit("*", "auto"))
+        self.btn_approve_selected.clicked.connect(self._emit_approve_selected)
+        self.btn_approve_all.clicked.connect(lambda: self.approve_requested.emit(None))
         self.retranslate_ui("tr")
 
     def retranslate_ui(self, lang: str) -> None:
@@ -88,6 +112,8 @@ class MappingView(QWidget):
         self.lbl_override.setText(t("col_type_override", lang))
         self.btn_apply_override.setText(t("confirm", lang))
         self.btn_reset_overrides.setText(t("override_reset", lang))
+        self.btn_approve_selected.setText(t("btn_approve_selected", lang))
+        self.btn_approve_all.setText(t("btn_approve_all", lang))
         for idx in range(self.cmb_override_mode.count()):
             m_id = self.cmb_override_mode.itemData(idx)
             self.cmb_override_mode.setItemText(idx, t(f"override_{m_id}", lang))
@@ -128,10 +154,10 @@ class MappingView(QWidget):
                 m["target_col_index"],
                 m["target_header_normalized"],
                 m["transfer_mode"],
-                m["preserve_text_code"],
+                t("yes" if m["preserve_text_code"] else "no", self.lang),
                 ov_label,
-                m["approval_state"],
-                m["confidence_score"],
+                t(APPROVAL_KEYS.get(m["approval_state"], "approval_suggested"), self.lang),
+                f'{float(m["confidence_score"]):.2f}',
             ])
         for h in self.state.get("source_headers") or []:
             if h and h not in col_names:
@@ -146,10 +172,23 @@ class MappingView(QWidget):
         self._sync_override_combo()
         self.model.set_data(headers, rows)
         self.tbl_mappings.resizeColumnsToContents()
+        self.tbl_mappings.setColumnWidth(7, max(200, self.tbl_mappings.columnWidth(7)))
         self.lbl_info.setText(t("mapped_count", self.lang, count=len(mappings)))
+        pending = sum(1 for m in mappings if m.get("approval_state") == "suggested")
+        self.lbl_pending.setText(t("suggestions_pending", self.lang, count=pending) if pending else "")
+        self.lbl_pending.setVisible(bool(pending))
+        self.btn_approve_selected.setEnabled(bool(pending))
+        self.btn_approve_all.setEnabled(bool(pending))
         if profile_names is not None:
             self.lst_profiles.clear()
             self.lst_profiles.addItems(profile_names)
+            self.lst_profiles.setVisible(bool(profile_names))  # no empty side panel
+            self.btn_load_prof.setEnabled(bool(profile_names))
+
+    def _emit_approve_selected(self) -> None:
+        rows = sorted({idx.row() for idx in self.tbl_mappings.selectionModel().selectedRows()})
+        if rows:
+            self.approve_requested.emit(rows)
 
     def _ask_save_profile(self) -> None:
         name, ok = QInputDialog.getText(self, t("btn_save_profile", self.lang), t("profile_name", self.lang))

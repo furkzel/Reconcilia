@@ -17,15 +17,15 @@ PORTAL_FILES = ("index.html", "app.js", "styles.css")
 GUIDES = {
     "en": {
         "excel": "Requires approved Microsoft Excel for Windows and a separately supplied workbook. Ask your installation contact for the signed workbook or the authorized native build procedure. Open the workbook, activate a set, select files, run Preflight, then approve Transfer. Open History for undo and recovery.",
-        "studio": "Extract to a new folder. Ask your installation contact for approved Windows x64 CPython 3.12 or 3.13 and the separate hash-locked wheelhouse. Run <approved-python> -B Reconcilia.txt --wheelhouse <approved-wheelhouse>. Then select a set, select files, review Preflight and approve Transfer. Use Help or History for undo and recovery.",
+        "studio": "Extract to a new folder. Ask your installation contact for approved Windows x64 CPython 3.12, 3.13 or 3.15 and the separate hash-locked wheelhouse. Run <approved-python> -B Reconcilia.txt --wheelhouse <approved-wheelhouse>. Then select a set, select files, review Preflight and approve Transfer. Use Help or History for undo and recovery.",
     },
     "tr": {
         "excel": "Onaylı Windows Microsoft Excel ve ayrı olarak sağlanan çalışma kitabı gerekir. İmzalı kitabı veya yetkili derleme işlemini kurulum sorumlusundan isteyin. Kitabı açın, seti etkinleştirin, dosyaları seçin, Ön Kontrol yapın ve Aktar'ı onaylayın. Geri alma ve kurtarma için Geçmiş'i açın.",
-        "studio": "Arşivi yeni bir klasöre çıkarın. Kurulum sorumlusundan onaylı Windows x64 CPython 3.12 veya 3.13 ve ayrı, özet doğrulamalı wheel deposunu isteyin. <onaylı-python> -B Reconcilia.txt --wheelhouse <onaylı-wheel-deposu> komutunu çalıştırın. Seti ve dosyaları seçin, Ön Kontrol'ü inceleyin ve Aktar'ı onaylayın. Geri alma ve kurtarma için Yardım veya Geçmiş'i kullanın.",
+        "studio": "Arşivi yeni bir klasöre çıkarın. Kurulum sorumlusundan onaylı Windows x64 CPython 3.12, 3.13 veya 3.15 ve ayrı, özet doğrulamalı wheel deposunu isteyin. <onaylı-python> -B Reconcilia.txt --wheelhouse <onaylı-wheel-deposu> komutunu çalıştırın. Seti ve dosyaları seçin, Ön Kontrol'ü inceleyin ve Aktar'ı onaylayın. Geri alma ve kurtarma için Yardım veya Geçmiş'i kullanın.",
     },
     "fr": {
         "excel": "Excel pour Windows approuvé et le classeur fourni séparément sont requis. Demandez le classeur signé ou la procédure de construction autorisée. Ouvrez le classeur, activez un jeu, sélectionnez les fichiers, lancez le contrôle préalable, puis confirmez le transfert. Utilisez l’historique pour l’annulation et la récupération.",
-        "studio": "Extrayez l’archive dans un nouveau dossier. Demandez CPython 3.12 ou 3.13 Windows x64 approuvé et le dépôt séparé de roues vérifiées. Exécutez <python-approuvé> -B Reconcilia.txt --wheelhouse <dépôt-approuvé>. Sélectionnez le jeu et les fichiers, examinez le contrôle préalable et confirmez le transfert. Ouvrez l’aide ou l’historique pour l’annulation et la récupération.",
+        "studio": "Extrayez l’archive dans un nouveau dossier. Demandez CPython 3.12, 3.13 ou 3.15 Windows x64 approuvé et le dépôt séparé de roues vérifiées. Exécutez <python-approuvé> -B Reconcilia.txt --wheelhouse <dépôt-approuvé>. Sélectionnez le jeu et les fichiers, examinez le contrôle préalable et confirmez le transfert. Ouvrez l’aide ou l’historique pour l’annulation et la récupération.",
     },
 }
 

@@ -35,6 +35,11 @@ class TransferView(QWidget):
         bar.addWidget(self.btn_transfer)
         bar.addWidget(self.lbl_tx_state, 1)
         root.addLayout(bar)
+        self.lbl_block = QLabel()
+        self.lbl_block.setObjectName("MutedLabel")
+        self.lbl_block.setWordWrap(True)
+        self.lbl_block.hide()
+        root.addWidget(self.lbl_block)
 
         self.btn_transfer.clicked.connect(self.on_execute_transfer)
         self.retranslate_ui("tr")
@@ -43,6 +48,11 @@ class TransferView(QWidget):
         self.lang = lang
         self.lbl_review.setText(t("transfer_review", lang))
         self.btn_transfer.setText(t("btn_approve_transfer", lang).replace("&", "&&"))
+
+    def set_block_reason(self, text: str | None) -> None:
+        """Explain why approval is unavailable (stale result, pending warning review, blockers)."""
+        self.lbl_block.setText(text or "")
+        self.lbl_block.setVisible(bool(text))
 
     def apply_transfer_result(self, res: dict[str, Any]) -> None:
         state = res.get("transaction", {}).get("state", "")

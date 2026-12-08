@@ -7,6 +7,7 @@ from typing import Any
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QFormLayout,
@@ -31,6 +32,7 @@ class SettingsView(QWidget):
     run_health_check_requested = Signal()
     copy_report_requested = Signal()
     export_report_requested = Signal()
+    reduced_motion_changed = Signal(bool)
 
     def __init__(
         self,
@@ -63,6 +65,9 @@ class SettingsView(QWidget):
         self.cmb_theme.addItem("", "dark")
         self.lbl_theme = QLabel()
         form.addRow(self.lbl_theme, self.cmb_theme)
+        self.chk_reduced_motion = QCheckBox()
+        form.addRow("", self.chk_reduced_motion)
+        self.chk_reduced_motion.toggled.connect(self.reduced_motion_changed.emit)
 
         self.ed_workspace = QLineEdit(str(state.get("workspace", ".reconcilia")))
         self.ed_workspace.setReadOnly(True)
@@ -180,6 +185,7 @@ class SettingsView(QWidget):
         self.btn_run_health.setText(t("diag_run_check", lang))
         self.btn_copy_report.setText(t("diag_copy_report", lang))
         self.btn_export_report.setText(t("diag_export_report", lang))
+        self.chk_reduced_motion.setText(t("reduced_motion", lang))
         self.cmb_theme.setItemText(0, t("theme_light", lang))
         self.cmb_theme.setItemText(1, t("theme_dark", lang))
         self.txt_help.setText(t("msg_settings_info", lang))

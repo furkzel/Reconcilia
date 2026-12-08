@@ -1,6 +1,7 @@
 """Studio Overview Dashboard: real operational state, active set, recovery alerts & direct actions."""
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import Qt
@@ -206,11 +207,11 @@ class OverviewView(QWidget):
         headers = [t(key, self.lang) for key in ("transaction_id", "status", "mode", "rows", "target", "updated_utc")]
         rows = [
             [
-                tx.get("transaction_id", ""),
+                str(tx.get("transaction_id", ""))[:8],
                 tx_state_text(tx.get("state", ""), self.lang),
                 t(f'mode_{tx["studio_mode"]}', self.lang) if tx.get("studio_mode") in ("generate", "preserve_update") else "—",
                 tx.get("written_rows", 0),
-                tx.get("target_path", ""),
+                Path(str(tx.get("target_path", ""))).name,  # file name only: no local directory paths on screen
                 tx.get("updated_at_utc", ""),
             ]
             for tx in transactions[:12]
@@ -218,4 +219,4 @@ class OverviewView(QWidget):
         self.tx_model.set_data(headers, rows)
         self.tbl_recent.resizeColumnsToContents()
         for col in range(len(headers)):
-            self.tbl_recent.setColumnWidth(col, min(200, max(85, self.tbl_recent.columnWidth(col))))
+            self.tbl_recent.setColumnWidth(col, min(260, max(85, self.tbl_recent.columnWidth(col) + 12)))

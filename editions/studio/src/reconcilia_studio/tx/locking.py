@@ -36,7 +36,7 @@ def local_write_path(path: Path) -> Path:
     """Reject remote, reparse, multi-link and known synchronized locations."""
     path = path.absolute()
     if classify_storage_path(path) != "local_ntfs":
-        raise OSError("Shared or synchronized writes are unavailable in this candidate.")
+        raise OSError("Shared or synchronized writes are not supported; use a local folder.")
     if os.name == "nt" and ctypes.windll.kernel32.GetDriveTypeW(str(path.anchor)) != 3:
         raise OSError("A verified local fixed drive is required.")
     for item in (*reversed(path.parents), path):

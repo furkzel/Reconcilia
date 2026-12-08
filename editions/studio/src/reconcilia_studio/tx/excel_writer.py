@@ -13,8 +13,28 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape as _xml_escape
 
-import openpyxl
-import xlsxwriter
+import importlib
+
+
+class _LazyModule:
+    """Defer heavy writer libraries until the first write (keeps application startup fast)."""
+
+    def __init__(self, name: str, *submodules: str) -> None:
+        self._name = name
+        self._submodules = submodules
+        self._module: Any = None
+
+    def __getattr__(self, attr: str) -> Any:
+        if self._module is None:
+            module = importlib.import_module(self._name)
+            for sub in self._submodules:
+                importlib.import_module(f"{self._name}.{sub}")
+            self._module = module
+        return getattr(self._module, attr)
+
+
+openpyxl = _LazyModule("openpyxl", "utils")
+xlsxwriter = _LazyModule("xlsxwriter")
 
 from ..core.canonical import escape_excel_text, hash_records_r2, is_formula_injection, parse_decimal_strict
 from ..core.readers import inspect_ooxml_safety
@@ -78,6 +98,7 @@ def generate_excel_workbook(
     amount_target_cols: list[int] | None = None,
     formula_cols: set[int] | None = None,
     audit_rows: list[list[Any]] | None = None,
+    precomputed_content_hash: str | None = None,
 ) -> ExportResult:
     """Mode 1 (Generate): write a fresh deterministic workbook via XlsxWriter + atomic os.replace."""
     out = Path(output_path)
@@ -135,7 +156,7 @@ def generate_excel_workbook(
 
     t_cols = list(range(1, len(headers) + 1))
     sums = _compute_written_sums(rows, amt_cols, t_cols)
-    content_hash = hash_records_r2(rows)
+    content_hash = precomputed_content_hash or hash_records_r2(rows)
     return ExportResult(
         target_path=out,
         sheet_name=sheet_name[:31] or "Data",
