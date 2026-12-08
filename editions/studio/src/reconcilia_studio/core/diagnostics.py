@@ -8,7 +8,7 @@ import re
 import sys
 import tempfile
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from .. import __version__
@@ -42,6 +42,14 @@ SEVERITIES = frozenset({
 
 def _utc_now() -> str:
     return dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _safe_basename(path_or_name: str | Path | None) -> str:
+    """Return filename basename across both Windows backslashes and POSIX forward slashes."""
+    if not path_or_name:
+        return ""
+    norm = str(path_or_name).replace("\\", "/")
+    return PurePosixPath(norm).name
 
 
 def sanitize_diagnostic_text(text: str | None) -> str:
@@ -87,7 +95,7 @@ class DiagnosticFinding:
             "severity": self.severity,
             "category": self.category,
             "role": self.role,
-            "workbook_name": Path(self.workbook_name).name if self.workbook_name else "",
+            "workbook_name": _safe_basename(self.workbook_name),
             "worksheet_name": self.worksheet_name,
             "column_name": self.column_name,
             "column_index": self.column_index,
@@ -181,7 +189,7 @@ def finding_from_exception(
         severity=severity,
         category=category,
         role=role,
-        workbook_name=Path(workbook_name).name if workbook_name else "",
+        workbook_name=_safe_basename(workbook_name),
         worksheet_name=worksheet_name,
         column_name=column_name,
         affected_count=1 if category != "unhandled_exception" else 0,
@@ -190,7 +198,7 @@ def finding_from_exception(
         title_key=title_key,
         summary_key=summary_key,
         summary_params={
-            "workbook": Path(workbook_name).name if workbook_name else "-",
+            "workbook": _safe_basename(workbook_name) or "-",
             "sheet": worksheet_name or "-",
             "column": column_name or "-",
         },
@@ -226,7 +234,7 @@ class DiagnosticLogStore:
             "severity": str(payload.get("severity", "")),
             "category": str(payload.get("category", "")),
             "role": str(payload.get("role", "")),
-            "workbook_name": Path(str(payload.get("workbook_name") or "")).name if payload.get("workbook_name") else "",
+            "workbook_name": _safe_basename(payload.get("workbook_name")),
             "worksheet_name": sanitize_diagnostic_text(payload.get("worksheet_name")),
             "column_name": sanitize_diagnostic_text(payload.get("column_name")),
             "column_index": payload.get("column_index"),
