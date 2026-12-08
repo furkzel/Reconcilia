@@ -1,11 +1,11 @@
-# Reconcilia 2.0.0rc4 — Kullanım Kılavuzu (Türkçe)
+# Reconcilia 2.0.0rc5 — Kullanım Kılavuzu (Türkçe)
 
 ## Genel Bakış
 
 **Reconcilia — Aktüeryal Veri Operasyonları**, Windows iş istasyonlarında çevrimdışı çalışır. İki sürüm de `K01`–`K30`, `A1`–`A9`, `R2-CELL-v1` ve `CJSON-R2` standartlarını kullanır. Günlük işlem için [hızlı başlangıç](operations/TEAM_QUICK_START.md), kurulum ve kurtarma için [ekip işletim kılavuzu](operations/TEAM_OPERATIONS.md) bölümlerine bakın.
 
 - **Reconcilia Excel (`Reconcilia_Excel_v2.0.xlsm`):** Harici bağımlılığı olmayan bağımsız native VBA çalışma kitabı motoru.
-- **Reconcilia Studio (`reconcilia-studio`).** Windows x64 ve Python 3.12 veya 3.13 için çevrimdışı masaüstü uygulaması ve komut satırı aracı.
+- **Reconcilia Studio (`reconcilia-studio`).** Windows x64 ve CPython 3.12, 3.13 veya 3.15 (`wheels.zip`) için çevrimdışı masaüstü uygulaması ve komut satırı aracı.
 
 ---
 
@@ -48,6 +48,6 @@ reconcilia-studio --json rollback <transaction_id>
 - **Kilitli Hedef Dosya veya İzin Hatası:** Onaylamadan önce hedef `.xlsx`/`.xlsm` dosyasını kullanan Excel pencerelerini kapatın; yazma sonrası doğrulama başarısız olursa Studio atomik geri alma (`ROLLED_BACK_VERIFIED`) uygular.
 - **Excel Makroları Engelleniyorsa:** Kurumsal iş istasyonları imzasız `.xlsm` dosyalarını engeller (`RT-25` imzalama bekleniyor). Makro güvenlik ilkelerini devre dışı bırakmayın; [CORPORATE_SIGNING_WORKFLOW.md](operations/CORPORATE_SIGNING_WORKFLOW.md) üzerinden IT onaylı imzalı kopya talep edin.
 - **Bilinen Teknik Sınırlar:**
-  - Desteklenen Python sürümleri: **CPython 3.12 ve 3.13** (yalnızca `win_amd64`).
+  - Desteklenen Python sürümleri: **CPython 3.12, 3.13 ve 3.15** (`win_amd64`).
   - Excel hassasiyet sınırı: IEEE-754 Double (15 anlamlı basamak) karşısında Studio/Oracle tam `Decimal` (sayfa başına `1.048.576` satır sınırı; OOXML `K17` ön kontrolü).
   - İlgili belgeler: [INSTALLATION_USER.md](operations/INSTALLATION_USER.md), [KNOWN_LIMITATIONS.md](architecture/KNOWN_LIMITATIONS.md), [LICENSE_NOTICE.md](../LICENSE_NOTICE.md), [NOTICE.md](../NOTICE.md), [SECURITY.md](../SECURITY.md).

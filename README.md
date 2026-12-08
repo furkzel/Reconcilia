@@ -7,7 +7,7 @@
 ## Two Editions, One Contract Standard
 
 - **Reconcilia Excel (`editions/excel/`):** Standalone native VBA workbook edition (`M01`–`M20`, `Sozluk.cls`) preserving zero-install corporate workbook deployment, persistent Row 2 active-set ribbon, full `.rset.json` v2 Set Library & `Kontroller` `K01`–`K30` catalog, multi-panel sets, `M14` filtering, exact `Decimal` reconciliation, `R2-CELL-v1` `SHA-256` fingerprints, `K29` undo guards, and `A1`–`A9` analytics.
-- **Reconcilia Studio (`editions/studio/`):** Offline Python (`3.12`–`3.13` verified win_amd64 wheelhouse; `3.15` gated/unverified) desktop & CLI edition powered by `Polars`, `fastexcel`, `XlsxWriter`, `K17`-gated `openpyxl`, `sqlite3` WAL recoverable transactions, hash-chained `AuditEvent` ledger, native `QPainter` A1–A9 charts, `.rset.json` v2 Set Library, and a 5+1 bilingual (`tr-TR` / `en-US`, Light/Dark) `PySide6-Essentials` UI.
+- **Reconcilia Studio (`editions/studio/`):** Offline Python (`3.12`, `3.13`, and `3.15` verified `win_amd64` unified `wheels.zip` wheelhouse) desktop & CLI edition powered by `Polars`, `fastexcel`, `XlsxWriter`, `K17`-gated `openpyxl`, `sqlite3` WAL recoverable transactions, hash-chained `AuditEvent` ledger, native `QPainter` A1–A9 charts, `.rset.json` v2 Set Library, and a 5+1 bilingual (`tr-TR` / `en-US`, Light/Dark) `PySide6-Essentials` UI.
 
 ### Türkçe Özet
 

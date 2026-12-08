@@ -9,18 +9,19 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 
 PORTAL_FILES = ("index.html", "app.js", "styles.css")
-ALLOWED_RELEASE_FILES = (
-    "Reconcilia-Excel-2.0.0rc4-TXT.zip",
-    "Reconcilia-Studio-2.0.0rc4-TXT.zip",
+RELEASE_TXT_NAME_RE = re.compile(r"^Reconcilia-(?:Excel|Studio)-[0-9]+\.[0-9]+\.[0-9]+rc[0-9]+-TXT\.zip$")
+ALLOWED_STATIC_RELEASE_FILES = {
+    "wheels.zip",
     "SHA256SUMS.txt",
     "CHANGELOG.txt",
-)
+}
 
 SCREENSHOT_CATALOG: list[dict[str, Any]] = [
     {
@@ -154,17 +155,38 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def _load_package_metadata(manifest_path: Path | None, release_dir: Path | None = None) -> list[dict[str, Any]]:
+def _is_allowed_release_name(name: str) -> bool:
+    return name in ALLOWED_STATIC_RELEASE_FILES or bool(RELEASE_TXT_NAME_RE.fullmatch(name))
+
+
+def _package_category(name: str) -> str:
+    if name == "wheels.zip":
+        return "wheelhouse-binary"
+    if name == "SHA256SUMS.txt":
+        return "checksums"
+    if name == "CHANGELOG.txt":
+        return "changelog"
+    return "txt-source"
+
+
+def _default_version() -> str:
+    pyproject = ROOT / "editions" / "studio" / "pyproject.toml"
+    if pyproject.is_file():
+        return str(tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"])
+    return "2.0.0rc5"
+
+
+def _load_package_metadata(manifest_path: Path | None, release_dir: Path | None = None) -> tuple[str, list[dict[str, Any]]]:
     if manifest_path is None:
-        return []
+        return _default_version(), []
     raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+    version = str(raw.get("version") or _default_version())
     packages_raw = raw.get("packages") or []
     entries: list[dict[str, Any]] = []
     seen: set[str] = set()
-    allowed = set(ALLOWED_RELEASE_FILES)
     for item in packages_raw:
         name = str(item.get("name") or item.get("filename") or "")
-        if name not in allowed or name in seen:
+        if not _is_allowed_release_name(name) or name in seen:
             continue
         seen.add(name)
         entries.append(
@@ -173,10 +195,11 @@ def _load_package_metadata(manifest_path: Path | None, release_dir: Path | None 
                 "bytes": int(item["bytes"]),
                 "sha256": str(item["sha256"]),
                 "kind": "zip" if name.endswith(".zip") else "txt",
+                "category": str(item.get("category") or _package_category(name)),
             }
         )
     search_dir = release_dir if release_dir is not None else manifest_path.parent
-    for extra in ("SHA256SUMS.txt", "CHANGELOG.txt"):
+    for extra in ("wheels.zip", "SHA256SUMS.txt", "CHANGELOG.txt"):
         if extra in seen:
             continue
         extra_path = search_dir / extra
@@ -188,10 +211,11 @@ def _load_package_metadata(manifest_path: Path | None, release_dir: Path | None 
                     "name": extra,
                     "bytes": len(raw_bytes),
                     "sha256": _sha256_bytes(raw_bytes),
-                    "kind": "txt",
+                    "kind": "zip" if extra.endswith(".zip") else "txt",
+                    "category": _package_category(extra),
                 }
             )
-    return entries
+    return version, entries
 
 
 def _validate_built_tree(out_dir: Path, mode: str) -> None:
@@ -268,7 +292,7 @@ def build_pages_site(
                 }
             )
 
-    packages_manifest = _load_package_metadata(package_manifest, release_dir=release_dir)
+    version, packages_manifest = _load_package_metadata(package_manifest, release_dir=release_dir)
 
     publication_authorized = False
     downloads_enabled = False
@@ -314,12 +338,13 @@ def build_pages_site(
 
     manifest_obj = {
         "schema_version": 2,
-        "version": "2.0.0rc4",
+        "version": version,
         "status": "release-candidate",
         "mode": mode,
         "publication_authorized": publication_authorized,
         "downloads_enabled": downloads_enabled,
         "source_commit": commit,
+        "supported_python": ["3.12", "3.13", "3.15"],
         "packages": packages_manifest,
         "screenshots": screenshots_manifest,
     }

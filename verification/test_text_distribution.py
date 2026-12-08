@@ -84,3 +84,19 @@ class TextDistributionTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 2)
         self.assertIn("Kurulum veya başlatma engellendi.", result.stderr.decode("utf-8"))
+
+    def test_verified_wheels_supports_nested_extract_and_rejects_missing(self):
+        nested = self.root / "wheels" / "inner"
+        nested.mkdir(parents=True)
+        whl_bytes = b"PK\x05\x06" + b"\x00" * 18
+        digest = bootstrap.digest(whl_bytes)
+        (nested / "et_xmlfile-2.0.0-py3-none-any.whl").write_bytes(whl_bytes)
+        lock = f"et-xmlfile==2.0.0 --hash=sha256:{digest}\n".encode("utf-8")
+        found = bootstrap.verified_wheels(self.root / "wheels", lock)
+        self.assertEqual([p.name for p in found], ["et_xmlfile-2.0.0-py3-none-any.whl"])
+        with self.assertRaisesRegex(bootstrap.SetupError, "missing a required hash-locked wheel"):
+            bootstrap.verified_wheels(self.root / "wheels", f"et-xmlfile==2.0.0 --hash=sha256:{'0' * 64}\n".encode("utf-8"))
+
+    def test_python_version_guard_allows_312_313_315_only(self):
+        src = Path(bootstrap.__file__).read_text(encoding="utf-8")
+        self.assertIn("{(3, 12), (3, 13), (3, 15)}", src)

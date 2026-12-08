@@ -35,7 +35,7 @@ if (-not (Test-Path $Py)) {
     $HostPy = if (-not [string]::IsNullOrWhiteSpace($PythonExe)) { $PythonExe } else { "python" }
     $HostCmd = Get-Command $HostPy -ErrorAction SilentlyContinue
     if ($HostCmd) {
-        & $HostPy -B -c "import struct, sys; assert sys.platform == 'win32' and struct.calcsize('P') == 8, 'Requires Windows x64'; assert sys.version_info[:2] in ((3, 12), (3, 13)), f'Unsupported Python {sys.version_info.major}.{sys.version_info.minor}: only Python 3.12 and 3.13 win_amd64 are supported offline (Python 3.15 unverified)'"
+        & $HostPy -B -c "import struct, sys; assert sys.platform == 'win32' and struct.calcsize('P') == 8, 'Requires Windows x64'; assert sys.version_info[:2] in ((3, 12), (3, 13), (3, 15)), f'Unsupported Python {sys.version_info.major}.{sys.version_info.minor}: only Python 3.12, 3.13, and 3.15 win_amd64 are supported offline'"
         if ($LASTEXITCODE -ne 0) { throw "Python compatibility guard rejected $HostPy" }
         & $HostPy -B -m venv $TargetVenv
         if ($LASTEXITCODE -ne 0) { throw "python -m venv failed with exit code $LASTEXITCODE" }
@@ -50,8 +50,8 @@ if (-not (Test-Path $Py)) {
     }
 }
 
-& $Py -B -c "import struct, sys; assert sys.platform == 'win32' and struct.calcsize('P') == 8, 'Requires Windows x64'; assert sys.version_info[:2] in ((3, 12), (3, 13)), f'Unsupported Python {sys.version_info.major}.{sys.version_info.minor}: only Python 3.12 and 3.13 win_amd64 are supported offline (Python 3.15 unverified)'"
-if ($LASTEXITCODE -ne 0) { throw "Target environment failed Python 3.12/3.13 win_amd64 compatibility guard." }
+& $Py -B -c "import struct, sys; assert sys.platform == 'win32' and struct.calcsize('P') == 8, 'Requires Windows x64'; assert sys.version_info[:2] in ((3, 12), (3, 13), (3, 15)), f'Unsupported Python {sys.version_info.major}.{sys.version_info.minor}: only Python 3.12, 3.13, and 3.15 win_amd64 are supported offline'"
+if ($LASTEXITCODE -ne 0) { throw "Target environment failed Python 3.12/3.13/3.15 win_amd64 compatibility guard." }
 
 $env:PIP_NO_INDEX = "1"
 $env:PIP_DISABLE_PIP_VERSION_CHECK = "1"
@@ -97,4 +97,4 @@ if ($InstallBase -and (Test-Path $EnvCheck)) {
     Copy-Item -Force $EnvCheck (Join-Path $InstallBase "Check-ReconciliaEnvironment.ps1")
 }
 
-Write-Host "Reconcilia Studio v2.0 RC4 installed cleanly offline (hash-verified, existing .reconcilia workspace preserved) into $TargetVenv"
+Write-Host "Reconcilia Studio v2.0 RC5 installed cleanly offline (hash-verified, existing .reconcilia workspace preserved) into $TargetVenv"

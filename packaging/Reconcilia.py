@@ -164,6 +164,11 @@ def write_identity(root: Path, info: dict) -> None:
 
 def verified_wheels(wheelhouse: Path, lock: bytes) -> list[Path]:
     wheelhouse = checked_path(wheelhouse)
+    whls = sorted(wheelhouse.glob("*.whl"))
+    if not whls:
+        subdirs = sorted(p for p in wheelhouse.iterdir() if p.is_dir())
+        if len(subdirs) == 1:
+            whls = sorted(checked_path(subdirs[0]).glob("*.whl"))
     required = {}
     for line in lock.decode("utf-8").splitlines():
         if not line.strip() or line.startswith("#"):
@@ -174,7 +179,7 @@ def verified_wheels(wheelhouse: Path, lock: bytes) -> list[Path]:
         name, version, checksum = match.groups()
         required[checksum] = (name.replace("-", "_").lower(), version)
     found = {}
-    for path in sorted(wheelhouse.glob("*.whl")):
+    for path in whls:
         checksum = file_digest(checked_path(path))
         if checksum in required:
             name, version = required[checksum]
@@ -285,8 +290,8 @@ def main() -> int:
             return 0
         if sys.platform != "win32" or struct.calcsize("P") != 8 or platform.machine().upper() not in {"AMD64", "X86_64"}:
             raise SetupError("Windows x64 is required.")
-        if sys.version_info[:2] not in {(3, 12), (3, 13)}:
-            raise SetupError("Approved CPython 3.12 or 3.13 is required.")
+        if sys.version_info[:2] not in {(3, 12), (3, 13), (3, 15)}:
+            raise SetupError("Approved Windows x64 CPython 3.12, 3.13, or 3.15 is required.")
         root = checked_path(args.install_dir or Path(os.environ["LOCALAPPDATA"]) / "Reconcilia/Studio", local=True)
         if not args.check:
             root.mkdir(parents=True, exist_ok=True)

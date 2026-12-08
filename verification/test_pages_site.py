@@ -14,6 +14,7 @@ if str(ROOT / "packaging") not in sys.path:
     sys.path.insert(0, str(ROOT / "packaging"))
 
 import build_pages_site  # noqa: E402
+import build_wheelhouse_zip  # noqa: E402
 
 SAMPLE_PNG = (
     b"\x89PNG\r\n\x1a\n"
@@ -172,7 +173,7 @@ class PagesSiteTests(unittest.TestCase):
             pkg_manifest = self._write_fake_release(release_dir)
 
             pub_out = tmp_path / "pages-public-auth"
-            base_url = "https://github.com/example/Reconcilia/releases/download/v2.0.0rc4"
+            base_url = "https://github.com/example/Reconcilia/releases/download/v2.0.0rc5"
             manifest = build_pages_site.build_pages_site(
                 out_dir=pub_out,
                 mode="public-safe",
@@ -184,6 +185,7 @@ class PagesSiteTests(unittest.TestCase):
             )
             self.assertTrue(manifest["publication_authorized"])
             self.assertTrue(manifest["downloads_enabled"])
+            self.assertEqual(manifest["supported_python"], ["3.12", "3.13", "3.15"])
             self.assertFalse((pub_out / "downloads").exists())
             self.assertEqual(len(manifest["screenshots"]), len(build_pages_site.SCREENSHOT_CATALOG))
             for pkg in manifest["packages"]:
@@ -196,8 +198,38 @@ class PagesSiteTests(unittest.TestCase):
                     package_manifest=pkg_manifest,
                     source_dir=ROOT / "portal",
                     authorize_txt_downloads=True,
-                    approved_release_base="http://github.com/example/Reconcilia/releases/download/v2.0.0rc4",
+                    approved_release_base="http://github.com/example/Reconcilia/releases/download/v2.0.0rc5",
                 )
+
+    def test_build_wheelhouse_zip_packs_compliance_docs_and_rejects_mismatch(self) -> None:
+        import zipfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            wh_src = tmp_path / "wh"
+            wh_src.mkdir()
+            whl_path = wh_src / "et_xmlfile-2.0.0-py3-none-any.whl"
+            with zipfile.ZipFile(whl_path, "w") as whl_zf:
+                whl_zf.writestr("et_xmlfile-2.0.0.dist-info/LICENCE.python", b"MIT License\n")
+            digest = hashlib.sha256(whl_path.read_bytes()).hexdigest()
+            lock = tmp_path / "lock.txt"
+            lock.write_text(f"et-xmlfile==2.0.0 --hash=sha256:{digest}\n", encoding="utf-8")
+
+            out_zip = tmp_path / "wheels.zip"
+            meta = build_wheelhouse_zip.build_wheelhouse_zip(wh_src, out_zip, lock_path=lock)
+            self.assertEqual(meta["filename"], "wheels.zip")
+            self.assertEqual(meta["wheel_count"], 1)
+            with zipfile.ZipFile(out_zip, "r") as zf:
+                names = set(zf.namelist())
+                self.assertIn("et_xmlfile-2.0.0-py3-none-any.whl", names)
+                self.assertIn("licenses/LGPL-3.0.txt", names)
+                self.assertIn("licenses/GPL-3.0.txt", names)
+                self.assertIn("LGPL_SOURCE_OFFER.txt", names)
+                self.assertIn("WHEELHOUSE-SHA256SUMS.txt", names)
+
+            lock.write_text(f"et-xmlfile==2.0.0 --hash=sha256:{'0' * 64}\n", encoding="utf-8")
+            with self.assertRaises(RuntimeError):
+                build_wheelhouse_zip.build_wheelhouse_zip(wh_src, out_zip, lock_path=lock)
 
     def test_pages_deploy_workflow_invariants(self) -> None:
         wf = (ROOT / ".github" / "workflows" / "pages-deploy.yml").read_text(encoding="utf-8")
@@ -208,7 +240,7 @@ class PagesSiteTests(unittest.TestCase):
         self.assertIn("name: github-pages", wf)
         self.assertIn("--mode public-safe", wf)
         self.assertIn("--screenshots-dir portal/assets/screens", wf)
-        self.assertIn("--package-manifest .local/release-meta/package-manifest.json", wf)
+        self.assertIn("--authorize-txt-downloads", wf)
         self.assertIn("actions/configure-pages@v5", wf)
         self.assertIn("actions/upload-pages-artifact@v3", wf)
         self.assertIn("actions/deploy-pages@v4", wf)

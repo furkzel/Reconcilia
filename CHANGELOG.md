@@ -4,6 +4,13 @@ All notable changes to **Reconcilia — Actuarial Data Operations** are document
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.0rc5] — Python 3.15 Compatibility & Standalone Offline Wheelhouse
+
+### Added & Changed
+- **CPython 3.12, 3.13 & 3.15 x64 Verified Support (`editions/studio/pyproject.toml`, `packaging/Reconcilia.py`, `packaging/Install-ReconciliaStudio.ps1`):** Extended Windows x64 runtime compatibility checks to verified CPython 3.12, 3.13, and 3.15 using the exact same SHA-256-locked pure-Python and `cp310-abi3`/`cp311-abi3` dependency set (Python 3.14 excluded). Verified offline venv creation, hash-locked wheel install, GUI startup, and all 40 Studio tests on CPython 3.15.2 x64 alongside 3.12 and 3.13.
+- **Deterministic Offline Wheelhouse Archive (`packaging/build_wheelhouse_zip.py`, `wheels.zip`):** Packaged the 8 locked third-party runtime wheels alongside verbatim GNU `LGPL-3.0.txt`, GNU `GPL-3.0.txt`, `LGPL_SOURCE_OFFER.txt`, MIT, and BSD-2-Clause license materials into a flat `wheels.zip` archive directly usable via `--wheelhouse`.
+- **Two-ZIP Installer Experience & Pages Separation (`packaging/Reconcilia.py`, `packaging/build_pages_site.py`, `portal/`):** Kept TXT source archives (`Reconcilia-*-2.0.0rc5-TXT.zip`) separate from the binary `wheels.zip` wheelhouse while documenting 2-ZIP PowerShell extraction (`Expand-Archive`) and daily `--wheelhouse`-free execution across TR/EN/FR.
+
 ## [2.0.0rc4] — Product Finalization, Text Distribution & Release Hardening
 
 ### Added

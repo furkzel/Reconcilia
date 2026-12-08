@@ -1,11 +1,11 @@
-# Reconcilia 2.0.0rc4 — User Guide (English)
+# Reconcilia 2.0.0rc5 — User Guide (English)
 
 ## Overview
 
 **Reconcilia — Actuarial Data Operations** runs offline on Windows. Both editions share the domain contracts `K01`–`K30`, `A1`–`A9`, `R2-CELL-v1` and `CJSON-R2`. See the [team quick start](operations/TEAM_QUICK_START.md) for everyday steps and the [operations guide](operations/TEAM_OPERATIONS.md) for installation boundaries and recovery.
 
 - **Reconcilia Excel (`Reconcilia_Excel_v2.0.xlsm`):** Standalone native VBA workbook engine with zero external runtime dependencies.
-- **Reconcilia Studio (`reconcilia-studio`).** Offline desktop application and CLI for Windows x64 with Python 3.12 or 3.13.
+- **Reconcilia Studio (`reconcilia-studio`).** Offline desktop application and CLI for Windows x64 with CPython 3.12, 3.13, or 3.15 (`wheels.zip`).
 
 ---
 
@@ -48,6 +48,6 @@ reconcilia-studio --json rollback <transaction_id>
 - **Target File Locked or Permission Denied:** Close open Excel windows locking the destination workbook before confirming transfer; Studio rolls back atomically (`ROLLED_BACK_VERIFIED`) if a post-commit check fails.
 - **Blocked Macros in Excel:** Managed workstations block unsigned `.xlsm` files (`RT-25` signing pending). Do not disable Excel macro policies—request an IT-signed build via [CORPORATE_SIGNING_WORKFLOW.md](operations/CORPORATE_SIGNING_WORKFLOW.md).
 - **Known Technical Limits:**
-  - Supported Python versions: **CPython 3.12 and 3.13** (`win_amd64` only).
+  - Supported Python versions: **CPython 3.12, 3.13, and 3.15** (`win_amd64` only).
   - Excel precision limit: IEEE-754 double (15 significant digits) vs Studio/Oracle exact `Decimal` (up to `1,048,576` rows per worksheet; OOXML `K17` preflight check).
   - Full references: [INSTALLATION_USER.md](operations/INSTALLATION_USER.md), [KNOWN_LIMITATIONS.md](architecture/KNOWN_LIMITATIONS.md), [LICENSE_NOTICE.md](../LICENSE_NOTICE.md), [NOTICE.md](../NOTICE.md), [SECURITY.md](../SECURITY.md).

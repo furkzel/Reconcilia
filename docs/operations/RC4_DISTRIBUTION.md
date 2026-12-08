@@ -2,7 +2,7 @@
 
 The two TXT source archives contain a file map and SHA-256 digests. Obtain the archive digest and approved prerequisites from the same authorized distribution channel. Review copies stay under `.local/`. The signed VBA workbook and Studio wheelhouse use the separate approved native channel. An organization without a binary download channel must arrange preprovisioned binaries or an approved local build before installation.
 
-Kullanıcıya [kurulum kılavuzunu](INSTALLATION_USER.md) ve dağıtım kanalının beklenen SHA-256 değerlerini verin. Kurulum öncesinde Windows x64, onaylı Excel veya CPython 3.12/3.13, yerel disk ve ayrı onaylı ikili bileşenleri doğrulayın. Denemelerde sentetik dosyalar ve ayrı bir kurulum kökü kullanın.
+Kullanıcıya [kurulum kılavuzunu](INSTALLATION_USER.md) ve dağıtım kanalının beklenen SHA-256 değerlerini verin. Kurulum öncesinde Windows x64, onaylı Excel veya CPython 3.12/3.13/3.15, yerel disk ve ayrı onaylı ikili bileşenleri (`wheels.zip`) doğrulayın. Denemelerde sentetik dosyalar ve ayrı bir kurulum kökü kullanın.
 
 ## Excel
 

@@ -15,7 +15,7 @@
    - Historical `git archive` upgrade tests targeting upstream commits `7924d1f` and `c5ff829` are intentionally skipped inside this independent repository because upstream git history was excluded at campaign genesis.
 6. **Headless Qt UI Testing:**
    - Automated PySide6 UI tests run cleanly with `QT_QPA_PLATFORM=offscreen` (`test_ui_smoke.py`, `test_ui_interactions.py`); live desktop screenshots require an interactive session without `QT_QPA_PLATFORM=offscreen`.
-7. **Python 3.15 Corporate Wheel Availability (`RT-26`):**
-   - Offline release bundles target verified Python `3.12` and `3.13` (`win_amd64`) where `PySide6-Essentials`, `Polars`, and `fastexcel` provide signed binary wheels; `Install-ReconciliaStudio.ps1` fails closed on unverified Python `3.15`.
+7. **Supported Windows x64 Python Versions (`3.12`, `3.13`, `3.15`):**
+   - Offline release bundles support verified Windows x64 CPython `3.12`, `3.13`, and `3.15` (`PySide6-Essentials==6.12.1` declares `<3.16,>=3.10`; `polars-runtime-32` uses `cp311-abi3`; `fastexcel`/`shiboken6` use `cp310-abi3`). Python `3.14` and Python `<3.12` or `>=3.16` are explicitly rejected by `Reconcilia.txt` and `Install-ReconciliaStudio.ps1`.
 8. **Organizational Code Signing Pending (`RT-25`):**
-   - `Verify-ReleaseSignatures.ps1` and `Publish-ApprovedRelease.ps1` enforce fail-closed verification for an organizational code-signing certificate; until a private enterprise certificate is provisioned (`RT-25` OPEN), automated publication stays blocked (`publication_authorized: false`).
+   - Native `.xlsm` release bundles require organizational code signing (`RT-25`); `Verify-ReleaseSignatures.ps1` and `Publish-ApprovedRelease.ps1` fail closed for unsigned native binaries while first-party plain-text evaluation packages and `wheels.zip` follow their separate published release channels.

@@ -16,24 +16,25 @@
         ["#docs", "Kılavuz"],
         ["#governance", "Lisans & Güvenlik"]
       ],
-      statusCandidate: "Aday Sürüm (2.0.0rc4) — Kurumsal imza, lisans ve genel yayın onayı bekleniyor (publication_authorized=false).",
+      statusCandidate: "Aday Sürüm (2.0.0rc5) — Kurumsal imza, lisans ve genel yayın onayı bekleniyor (publication_authorized=false).",
       statusQa: "Yerel QA Önizlemesi Aktif — Yalnızca localhost üzerinden doğrulanan aday .zip/.txt dosyaları etkin.",
-      statusPublished: "Aday Sürüm (2.0.0rc4) — Değerlendirme için yetkili TXT (.zip/.txt) indirmeleri etkin (All Rights Reserved; ayrı kurumsal imza/wheel kanalı).",
-      pillCandidate: "! 2.0.0rc4 · Onay Bekliyor",
-      pillQa: "✓ 2.0.0rc4 · Yerel QA Önizleme",
-      pillPublished: "✓ 2.0.0rc4 · TXT İndirme Etkin",
-      heroKicker: "ÇEVRİMDIŞI AKTÜERYAL VERİ OPERASYONLARI · 2.0.0RC4",
+      statusPublished: "Aday Sürüm (2.0.0rc5) — Studio TXT + wheels.zip (CPython 3.12, 3.13, 3.15 x64) değerlendirme indirmeleri etkin.",
+      pillCandidate: "! 2.0.0rc5 · Onay Bekliyor",
+      pillQa: "✓ 2.0.0rc5 · Yerel QA Önizleme",
+      pillPublished: "✓ 2.0.0rc5 · Studio & TXT Etkin",
+      heroKicker: "ÇEVRİMDIŞI AKTÜERYAL VERİ OPERASYONLARI · 2.0.0RC5",
       heroTitle: "Çift motorlu, geri alınabilir ve denetlenebilir aktüeryal veri aktarımı.",
       heroLead:
         "Reconcilia; Excel VBA ve çevrimdışı Windows Python Studio sürümlerini ortak sözleşmeler, K01–K30 bütünlük kontrolleri, A1–A9 analitikleri ve doğrulanabilir atomik geri alma (Rollback) ile birleştirir.",
       ctaDownloads: "Paketler & SHA-256",
       ctaDocs: "Kurulum Kılavuzu",
       specs: [
-        ["Aday Sürüm", "2.0.0rc4"],
+        ["Aday Sürüm", "2.0.0rc5"],
         ["Çalışma Modu", "%100 Çevrimdışı / Yerel"],
+        ["Desteklenen Python", "CPython 3.12 · 3.13 · 3.15 x64"],
         ["Kontroller & Analitik", "K01–K30 · A1–A9"],
         ["Çapraz Motor Eşitliği", "Oracle == Studio == Excel"],
-        ["Dağıtım Türü", "Yalnızca .zip / .txt"]
+        ["Dağıtım Modeli", "2 ZIP Kurulum + Tek Komut"]
       ],
       editionsTitle: "İki Bağımsız Sürüm",
       editionsLead: "Kurumsal çalışma şeklinize göre Excel içi VBA eklentisini veya Python Studio masaüstü + CLI uygulamasını bağımsız olarak kullanabilirsiniz.",
@@ -51,7 +52,7 @@
         {
           tag: "Offline Python Desktop + CLI",
           title: "Reconcilia Studio",
-          body: "Onaylı Windows x64 CPython 3.12 veya 3.13 ile yerel .venv içinde çalışan PySide6 masaüstü arayüzü ve headless CLI.",
+          body: "Onaylı Windows x64 CPython 3.12, 3.13 veya 3.15 ile yerel .venv içinde çalışan PySide6 masaüstü arayüzü ve headless CLI.",
           bullets: [
             "Exact Decimal hassasiyeti (1000 basamağa kadar) ve K17 OOXML ön geçidi.",
             "SQLite WAL günlüğü + SHA-256 yedek doğrulamalı ROLLED_BACK_VERIFIED geri alma.",
@@ -61,7 +62,7 @@
       ],
       compareHeaders: ["Özellik", "Reconcilia Excel (VBA)", "Reconcilia Studio (Python)"],
       compareRows: [
-        ["Çalışma Ortamı", "Windows x64 + Microsoft Excel Desktop", "Windows x64 + CPython 3.12 / 3.13 + onaylı --wheelhouse"],
+        ["Çalışma Ortamı", "Windows x64 + Microsoft Excel Desktop", "Windows x64 + CPython 3.12 / 3.13 / 3.15 + wheels.zip"],
         ["Arayüz", "Excel içi Görev Paneli & Kontroller / Denetim sayfaları", "PySide6 Masaüstü (5+1 sekme) & JSON destekli CLI"],
         ["Hassasiyet", "IEEE-754 Double (15 basamak) + VBA Decimal", "Python Exact Decimal (varsayılan K30 yuvarlama kontrollü)"],
         ["Geri Alma (Undo)", "Sayfa anlık yedeği + denetim kaydı", "SHA-256 doğrulamalı atomik dosya değişimi + SQLite WAL"],
@@ -109,13 +110,33 @@
       screensEmpty: "Bu statik önizlemede henüz paketlenmiş ekran görüntüsü yok. GitHub Pages paket derlemesi sırasında sanitize edilmiş PNG önizlemeleri eklenir.",
       closeLabel: "Kapat",
       downloadsTitle: "Dağıtım Paketleri & SHA-256 Doğrulama",
-      downloadsLead: "GitHub Pages dağıtımında yalnızca incelemeye açık .zip ve .txt manifest bilgileri sunulur; wheel/binary barındırılmaz.",
+      downloadsLead: "Düz metin kaynak arşivleri (.zip/.txt) ile ikili üçüncü taraf bağımlılık deposu (wheels.zip) güvenlik ve lisans şeffaflığı için açıkça ayrılır.",
       calloutPending:
-        "Yayın Onayı Bekleniyor (publication_authorized=false): Genel GitHub Pages sitesinde indirilebilir ikili/arşiv barındırılmaz. İki ayrı gereksinim not edilmelidir: (1) Yönetilen kurumlarda Excel çalışma kitabı henüz imzasızdır (RT-25); (2) Studio kurulumu ayrı olarak dağıtılan onaylı CPython 3.12/3.13 ve çevrimdışı --wheelhouse paketlerini gerektirir.",
+        "Yayın Onayı Bekleniyor (publication_authorized=false): Genel GitHub Pages sitesinde indirilebilir arşivler etkin değil. Excel .xlsm imzası (RT-25) ayrıca yönetilir.",
       calloutQa:
-        "Yerel QA Önizleme Modu: Aşağıdaki bağlantılar yalnızca localhost üzerindeki doğrulanmış .local/dist/r02 çıktısına işaret eder. Gerçek yayından önce imza (RT-25) ve lisans onayları gereklidir.",
+        "Yerel QA Önizleme Modu: Aşağıdaki bağlantılar yalnızca localhost üzerindeki doğrulanmış .local/dist çıktısına işaret eder.",
       calloutPublished:
-        "Yetkili TXT Aday İndirmeleri Etkin (2.0.0rc4): Düz metin (.zip/.txt) değerlendirme arşivleri resmi GitHub Release üzerinden SHA-256 doğrulamalı olarak sunulur (All Rights Reserved — değerlendirme amaçlı). Yönetilen kurumsal Excel ortamlarında imzalı .xlsm (RT-25) ve Studio için onaylı CPython 3.12/3.13 + ayrı --wheelhouse gereksinimleri devam eder.",
+        "Yetkili Studio İkili Wheelhouse + TXT Aday İndirmeleri Etkin (2.0.0rc5): Reconcilia kaynak kodunu içeren TXT arşivleri (All Rights Reserved — değerlendirme amaçlı) ile MIT/BSD/LGPL-3.0-only açık kaynak wheel paketlerini içeren wheels.zip ayrı olarak indirilir. Yönetilen Excel ortamları için kurumsal imzalı .xlsm (RT-25) ayrıdır.",
+      summaryPythonLabel: "Desteklenen Python (win_amd64)",
+      summaryPythonVal: "CPython 3.12 · 3.13 · 3.15 x64",
+      summaryTotalLabel: "Studio Toplam İndirme (TXT + wheels.zip)",
+      summaryPackagesLabel: "Dağıtım Modeli",
+      summaryPackagesVal: "2 ZIP (reconcilia.zip + wheels.zip)",
+      pkgTagTxt: "Düz Metin Kaynak (TXT)",
+      pkgTagWheel: "İkili Wheelhouse (MIT / BSD / LGPL-3.0)",
+      pkgTagMeta: "Bütünlük & Sürüm Notu",
+      pkgDescMap: {
+        excel: "Excel VBA kaynak modülleri ve kurulum belgeleri (ikili .xlsm ayrıca RT-25 imzası gerektirir).",
+        studio: "Reconcilia Studio Python kaynak kodu ve Reconcilia.txt çevrimdışı kurulum başlatıcısı (sıfır ikili).",
+        wheels: "CPython 3.12, 3.13 ve 3.15 x64 için 8 adet SHA-256 kilitli çalışma zamanı wheel dosyası + LGPL-3.0/MIT/BSD lisans metinleri.",
+        sums: "Tüm 2.0.0rc5 dağıtım paketlerinin doğrulanmış SHA-256 özet listesi.",
+        changelog: "2.0.0rc5 ve önceki aday sürümler için değişiklik kaydı."
+      },
+      install2ZipTitle: "PowerShell — 2 ZIP Studio Kurulumu (İnternetsiz)",
+      install2ZipCmd:
+        "$root = \"C:\\Work\\Reconcilia\"\nExpand-Archive -LiteralPath \"$root\\Reconcilia-Studio-2.0.0rc5-TXT.zip\" -DestinationPath \"$root\\Reconcilia\"\nExpand-Archive -LiteralPath \"$root\\wheels.zip\" -DestinationPath \"$root\\wheels\"\nSet-Location \"$root\\Reconcilia\"\npython -B .\\Reconcilia.txt --check --wheelhouse \"$root\\wheels\" --lang tr\npython -B .\\Reconcilia.txt --wheelhouse \"$root\\wheels\" --lang tr",
+      dailyRunTitle: "PowerShell — Kurulum Sonrası Günlük Başlatma (--wheelhouse gerekmez)",
+      dailyRunCmd: "python -B \"C:\\Work\\Reconcilia\\Reconcilia\\Reconcilia.txt\" --lang tr",
       copyHash: "SHA-256 Kopyala",
       copied: "Kopyalandı",
       copyCmd: "Komutu Kopyala",
@@ -132,15 +153,15 @@
           cards: [
             {
               title: "Önkoşullar & Güvenlik Sınırları",
-              body: "Windows 10/11 x64 üzerinde çalışır. Reconcilia Excel için VBA etkin Excel Desktop; Studio için CPython 3.12 veya 3.13 (3.14/3.15 desteklenmez) ve ayrı onaylı --wheelhouse dizini gerekir. Asla makro güvenliğini kapatmayın veya toplu Unblock-File uygulamayın."
+              body: "Windows 10/11 x64 üzerinde çalışır. Reconcilia Excel için VBA etkin Excel Desktop; Studio için CPython 3.12, 3.13 veya 3.15 (win_amd64) ile birlikte verilen wheels.zip deposu gerekir. Python 3.14 desteklenmez. Asla makro güvenliğini kapatmayın veya toplu Unblock-File uygulamayın."
             },
             {
               title: "Kaldırma & Onarım (Repair)",
-              body: "Studio yalnızca çıkarıldığı klasörün içindeki .venv/, workspace/ ve install-logs/ dizinlerini kullanır; global PATH veya kayıt defterine dokunmaz. --repair komutu workspace/ verilerinizi ve geçmişinizi koruyarak ortamı yeniler."
+              body: "Studio yalnızca yerel uygulama verisindeki .venv/, workspace/ ve install-logs/ dizinlerini kullanır; global PATH veya kayıt defterine dokunmaz. --repair --wheelhouse ... komutu workspace/ verilerinizi ve geçmişinizi koruyarak ortamı yeniler."
             }
           ],
-          cmdLabel: "PowerShell — Studio Kurulum ve Onarım",
-          cmd: "# 1) Ortam ve wheel deposu ön kontrolü\n& '<onaylı-python.exe>' -B .\\Reconcilia.txt --check --wheelhouse '<onaylı-wheel-klasörü>'\n\n# 2) Kur ve Studio Masaüstünü aç\n& '<onaylı-python.exe>' -B .\\Reconcilia.txt --wheelhouse '<onaylı-wheel-klasörü>' --lang tr\n\n# 3) Yalnızca kur veya mevcut .venv ortamını onar\n& '<onaylı-python.exe>' -B .\\Reconcilia.txt --install-only --wheelhouse '<onaylı-wheel-klasörü>' --lang tr\n& '<onaylı-python.exe>' -B .\\Reconcilia.txt --repair --wheelhouse '<onaylı-wheel-klasörü>' --lang tr"
+          cmdLabel: "PowerShell — Studio 2 ZIP Kurulumu, Günlük Başlatma ve Onarım",
+          cmd: "# 1) İndirilen iki arşivi açın (reconcilia.zip / Reconcilia-Studio-2.0.0rc5-TXT.zip + wheels.zip)\n$root = \"C:\\Work\\Reconcilia\"\nExpand-Archive -LiteralPath \"$root\\Reconcilia-Studio-2.0.0rc5-TXT.zip\" -DestinationPath \"$root\\Reconcilia\"\nExpand-Archive -LiteralPath \"$root\\wheels.zip\" -DestinationPath \"$root\\wheels\"\nSet-Location \"$root\\Reconcilia\"\n\n# 2) Ön kontrol ve çevrimdışı ilk kurulum\npython -B .\\Reconcilia.txt --check --wheelhouse \"$root\\wheels\" --lang tr\npython -B .\\Reconcilia.txt --wheelhouse \"$root\\wheels\" --lang tr\n\n# 3) Kurulum sonrası günlük başlatma (--wheelhouse gerekmez) veya workspace koruyarak onarım\npython -B \"$root\\Reconcilia\\Reconcilia.txt\" --lang tr\npython -B \"$root\\Reconcilia\\Reconcilia.txt\" --repair --wheelhouse \"$root\\wheels\" --lang tr"
         },
         {
           id: "workflow",
@@ -168,19 +189,19 @@
             },
             {
               title: "Bilinen Teknik Sınırlar",
-              body: "Sayfa başına Excel sınırı 1.048.576 satırdır. Excel hesapları 15 anlamlı basamak (IEEE-754 Double) kullanırken Studio/Oracle tam Decimal kullanır. RT-25 kod imzalama ve LGPL-3.0 uyum değerlendirmesi RC4 itibarıyla açık maddelerdir."
+              body: "Sayfa başına Excel sınırı 1.048.576 satırdır. Excel hesapları 15 anlamlı basamak (IEEE-754 Double) kullanırken Studio/Oracle tam Decimal kullanır. Desteklenen Python sürümleri: CPython 3.12, 3.13 ve 3.15 x64. RT-25 Excel kod imzalama ve kurumsal LGPL-3.0 hukuk incelemesi açık maddelerdir."
             }
           ],
-          cmdLabel: "PowerShell — Kurulum ve SHA-256 Hızlı Kontrol",
-          cmd: "Get-FileHash .\\Reconcilia-Excel-2.0.0rc4-TXT.zip, .\\Reconcilia-Studio-2.0.0rc4-TXT.zip -Algorithm SHA256\nGet-Content .\\SHA256SUMS.txt"
+          cmdLabel: "PowerShell — SHA-256 Hızlı Kontrol",
+          cmd: "Get-FileHash .\\Reconcilia-Excel-2.0.0rc5-TXT.zip, .\\Reconcilia-Studio-2.0.0rc5-TXT.zip, .\\wheels.zip -Algorithm SHA256\nGet-Content .\\SHA256SUMS.txt"
         }
       ],
       govTitle: "Sürüm Notları, Lisans ve Güvenlik",
-      govLead: "Yayın adayı 2.0.0rc4 durumu, hak sahipliği bildirimi ve üçüncü taraf bileşen envanteri.",
+      govLead: "Yayın adayı 2.0.0rc5 durumu, hak sahipliği bildirimi ve üçüncü taraf bileşen envanteri.",
       govCards: [
         {
-          title: "Sürüm 2.0.0rc4 & Lisans Durumu",
-          body: "F01–F06 güvenlik ve geri alma sertleştirmeleri, 5+1 Studio düzeni ve üç dilli (TR/EN/FR) kurulum akışı içerir. Proje şu anda 'All Rights Reserved' statüsündedir; nihai kurumsal/açık kaynak lisans ataması ve RT-25 kod imzalaması onay beklemektedir."
+          title: "Sürüm 2.0.0rc5 & Lisans Durumu",
+          body: "CPython 3.12/3.13/3.15 tam uyumluluğu ve kendi içinde eksiksiz LGPL/MIT/BSD lisans belgeli wheels.zip içerir. İlk-taraf Reconcilia kaynak kodu 'All Rights Reserved' değerlendirme izni altındadır; yönetilen Excel .xlsm için RT-25 imzalama beklenmektedir."
         },
         {
           title: "Çevrimdışı Güvenlik Taahhüdü",
@@ -192,9 +213,9 @@
         ["Reconcilia (Excel & Studio)", "Ana uygulama ve şemalar", "All Rights Reserved", "TXT değerlendirme indirmeleri yetkili; genel lisans bekleniyor"],
         ["polars, fastexcel, openpyxl, et-xmlfile", "Studio veri motoru", "MIT", "NOTICE.md içinde atıflı"],
         ["XlsxWriter", "Excel dışa aktarım", "BSD-2-Clause", "NOTICE.md içinde atıflı"],
-        ["PySide6-Essentials, shiboken6", "Studio masaüstü UI (Qt)", "LGPL-3.0-only", "Uyum değerlendirmesi bekleniyor"]
+        ["PySide6-Essentials, shiboken6", "Studio masaüstü UI (Qt)", "LGPL-3.0-only", "wheels.zip içinde LGPL/GPL + kaynak teklifi dahil; kurum politikası onayı önerilir"]
       ],
-      footerNote: "Aday Sürüm 2.0.0rc4 · Tamamen Çevrimdışı · Yalnızca Sentetik Önizleme"
+      footerNote: "Aday Sürüm 2.0.0rc5 · Tamamen Çevrimdışı · Yalnızca Sentetik Önizleme"
     },
     en: {
       skipLink: "Skip to content",
@@ -208,24 +229,25 @@
         ["#docs", "Documentation"],
         ["#governance", "Governance"]
       ],
-      statusCandidate: "Release Candidate (2.0.0rc4) — Corporate signing, licensing, and public release approval pending (publication_authorized=false).",
+      statusCandidate: "Release Candidate (2.0.0rc5) — Corporate signing, licensing, and public release approval pending (publication_authorized=false).",
       statusQa: "Local QA Preview Active — Verified .zip/.txt artifacts enabled strictly over localhost.",
-      statusPublished: "Release Candidate (2.0.0rc4) — Authorized TXT-only (.zip/.txt) evaluation downloads active (All Rights Reserved; separate binary/wheel prerequisites apply).",
-      pillCandidate: "! 2.0.0rc4 · Approval Pending",
-      pillQa: "✓ 2.0.0rc4 · Local QA Preview",
-      pillPublished: "✓ 2.0.0rc4 · TXT Downloads Active",
-      heroKicker: "OFFLINE ACTUARIAL DATA OPERATIONS · 2.0.0RC4",
+      statusPublished: "Release Candidate (2.0.0rc5) — Authorized Studio TXT + wheels.zip (CPython 3.12, 3.13, 3.15 x64) evaluation downloads active.",
+      pillCandidate: "! 2.0.0rc5 · Approval Pending",
+      pillQa: "✓ 2.0.0rc5 · Local QA Preview",
+      pillPublished: "✓ 2.0.0rc5 · Studio & TXT Active",
+      heroKicker: "OFFLINE ACTUARIAL DATA OPERATIONS · 2.0.0RC5",
       heroTitle: "Dual-engine, reversible, and auditable actuarial spreadsheet operations.",
       heroLead:
         "Reconcilia pairs native Excel VBA with an offline Windows Python Studio app under shared data contracts, K01–K30 integrity checks, A1–A9 analytics, and verified atomic rollback.",
       ctaDownloads: "Packages & Checksums",
       ctaDocs: "Installation Guide",
       specs: [
-        ["Candidate Build", "2.0.0rc4"],
+        ["Candidate Build", "2.0.0rc5"],
         ["Execution Mode", "100% Offline / Local"],
+        ["Supported Python", "CPython 3.12 · 3.13 · 3.15 x64"],
         ["Controls & Analytics", "K01–K30 · A1–A9"],
         ["Cross-Engine Parity", "Oracle == Studio == Excel"],
-        ["Distribution Format", ".zip and .txt only"]
+        ["Install Experience", "2 ZIPs + 1 PowerShell Command"]
       ],
       editionsTitle: "Two Independent Editions",
       editionsLead: "Deploy Reconcilia Excel inside Microsoft Excel Desktop or run Reconcilia Studio with approved CPython—neither edition requires the other.",
@@ -243,7 +265,7 @@
         {
           tag: "Offline Python Desktop + CLI",
           title: "Reconcilia Studio",
-          body: "Local PySide6 desktop GUI and headless CLI running in an isolated .venv on approved Windows x64 CPython 3.12 or 3.13.",
+          body: "Local PySide6 desktop GUI and headless CLI running in an isolated .venv on approved Windows x64 CPython 3.12, 3.13, or 3.15.",
           bullets: [
             "Exact Decimal precision (up to 1000 digits) with K17 OOXML gate.",
             "SQLite WAL transaction journal and SHA-256 verified atomic rollback (ROLLED_BACK_VERIFIED).",
@@ -253,7 +275,7 @@
       ],
       compareHeaders: ["Attribute", "Reconcilia Excel (VBA)", "Reconcilia Studio (Python)"],
       compareRows: [
-        ["Runtime", "Windows x64 + Microsoft Excel Desktop", "Windows x64 + CPython 3.12 / 3.13 + approved --wheelhouse"],
+        ["Runtime", "Windows x64 + Microsoft Excel Desktop", "Windows x64 + CPython 3.12 / 3.13 / 3.15 + wheels.zip"],
         ["Interface", "In-Excel Task Pane + Controls/Audit sheets", "PySide6 Desktop (5+1 tabs) + JSON-capable CLI"],
         ["Numeric Model", "IEEE-754 Double (15 digits) + VBA Decimal", "Python Exact Decimal (contract-governed rounding)"],
         ["Rollback Safety", "Sheet snapshot backup + audit log", "Atomic file replace + SHA-256 pre/post verify + SQLite WAL"],
@@ -301,13 +323,33 @@
       screensEmpty: "No bundled preview screenshots are present in this static checkout. Sanitized PNG previews are attached during the Pages site build.",
       closeLabel: "Close",
       downloadsTitle: "Release Candidate Packages & SHA-256",
-      downloadsLead: "Only transparent .zip and .txt candidate metadata is published on GitHub Pages—no binary wheels or executables are hosted.",
+      downloadsLead: "Plain-text Reconcilia source archives (.zip/.txt) and the binary third-party wheelhouse (wheels.zip) are kept explicitly separate for security and license clarity.",
       calloutPending:
-        "Publication Pending Approval (publication_authorized=false): Public GitHub Pages does not serve downloadable archives yet. Keep two prerequisites in mind: (1) Excel .xlsm builds remain unsigned (RT-25) pending corporate signing; (2) Studio requires separately supplied approved CPython 3.12/3.13 and offline --wheelhouse packages.",
+        "Publication Pending Approval (publication_authorized=false): Public GitHub Pages does not serve downloadable archives yet. Excel .xlsm signing (RT-25) remains separate.",
       calloutQa:
-        "Local QA Preview Mode: Download links below resolve exclusively to verified local .local/dist/r02 artifacts over localhost.",
+        "Local QA Preview Mode: Download links below resolve exclusively to verified local .local/dist artifacts over localhost.",
       calloutPublished:
-        "Authorized TXT Evaluation Downloads Active (2.0.0rc4): Official plain-text (.zip/.txt) candidate packages are served from GitHub Releases with SHA-256 verification (All Rights Reserved — inspection/evaluation only). Managed corporate Excel deployments still require an IT-signed .xlsm (RT-25), and Studio requires approved CPython 3.12/3.13 plus the separate offline --wheelhouse.",
+        "Authorized Studio Binary Wheelhouse + TXT Evaluation Downloads Active (2.0.0rc5): Download Reconcilia Studio source (plain-text .zip, All Rights Reserved — evaluation only) plus wheels.zip (8 hash-locked MIT/BSD/LGPL-3.0-only wheels + full compliance texts). Managed Excel deployments still require an IT-signed .xlsm (RT-25).",
+      summaryPythonLabel: "Supported Python (win_amd64)",
+      summaryPythonVal: "CPython 3.12 · 3.13 · 3.15 x64",
+      summaryTotalLabel: "Studio Total Download (TXT + wheels.zip)",
+      summaryPackagesLabel: "Install Workflow",
+      summaryPackagesVal: "2 ZIPs (reconcilia.zip + wheels.zip)",
+      pkgTagTxt: "Plain-Text Source (TXT)",
+      pkgTagWheel: "Binary Wheelhouse (MIT / BSD / LGPL-3.0)",
+      pkgTagMeta: "Integrity & Release Notes",
+      pkgDescMap: {
+        excel: "Excel VBA source modules and setup docs (compiled .xlsm binary requires separate RT-25 signing).",
+        studio: "Reconcilia Studio Python source and Reconcilia.txt offline installer (zero binary wheels inside).",
+        wheels: "All 8 SHA-256 hash-locked runtime wheels for CPython 3.12, 3.13, and 3.15 x64 plus LGPL-3.0/GPL-3.0/MIT/BSD notices.",
+        sums: "Verified SHA-256 checksums for every 2.0.0rc5 archive and document.",
+        changelog: "Release notes for 2.0.0rc5 and prior release candidates."
+      },
+      install2ZipTitle: "PowerShell — 2-ZIP Offline Studio Install (CPython 3.12, 3.13, 3.15 x64)",
+      install2ZipCmd:
+        "$root = \"C:\\Work\\Reconcilia\"\nExpand-Archive -LiteralPath \"$root\\Reconcilia-Studio-2.0.0rc5-TXT.zip\" -DestinationPath \"$root\\Reconcilia\"\nExpand-Archive -LiteralPath \"$root\\wheels.zip\" -DestinationPath \"$root\\wheels\"\nSet-Location \"$root\\Reconcilia\"\npython -B .\\Reconcilia.txt --check --wheelhouse \"$root\\wheels\" --lang en\npython -B .\\Reconcilia.txt --wheelhouse \"$root\\wheels\" --lang en",
+      dailyRunTitle: "PowerShell — Daily Launch After Install (No --wheelhouse needed)",
+      dailyRunCmd: "python -B \"C:\\Work\\Reconcilia\\Reconcilia\\Reconcilia.txt\" --lang en",
       copyHash: "Copy SHA-256",
       copied: "Copied",
       copyCmd: "Copy Command",
@@ -324,15 +366,15 @@
           cards: [
             {
               title: "Prerequisites & Security Boundary",
-              body: "Targets Windows 10/11 x64. Excel edition needs VBA-enabled Excel Desktop; Studio needs approved CPython 3.12 or 3.13 (3.14/3.15 unsupported) and the separate offline --wheelhouse folder. Never disable global macro security or bypass Mark-of-the-Web."
+              body: "Targets Windows 10/11 x64. Excel edition needs VBA-enabled Excel Desktop; Studio needs approved CPython 3.12, 3.13, or 3.15 (win_amd64) paired with wheels.zip. Python 3.14 is unsupported. Never disable global macro security or bypass Mark-of-the-Web."
             },
             {
               title: "Repair & Clean Removal",
-              body: "Studio stores .venv/, workspace/, and install-logs/ strictly inside its extraction folder with zero global PATH or registry changes. Run --repair to rebuild .venv while keeping sets and history intact."
+              body: "Studio stores .venv/, workspace/, and install-logs/ strictly inside its local installation root with zero global PATH or registry edits. Run --repair --wheelhouse ... to rebuild .venv while keeping sets and history intact."
             }
           ],
-          cmdLabel: "PowerShell — Studio Check, Install & Repair",
-          cmd: "# 1) Non-destructive environment and wheelhouse check\n& '<approved-python.exe>' -B .\\Reconcilia.txt --check --wheelhouse '<approved-wheelhouse>'\n\n# 2) Install into local .venv and launch Studio UI\n& '<approved-python.exe>' -B .\\Reconcilia.txt --wheelhouse '<approved-wheelhouse>' --lang en\n\n# 3) Install only or repair existing installation without losing workspace/\n& '<approved-python.exe>' -B .\\Reconcilia.txt --install-only --wheelhouse '<approved-wheelhouse>' --lang en\n& '<approved-python.exe>' -B .\\Reconcilia.txt --repair --wheelhouse '<approved-wheelhouse>' --lang en"
+          cmdLabel: "PowerShell — 2-ZIP Offline Install, Daily Launch & Repair",
+          cmd: "$root = \"C:\\Work\\Reconcilia\"\nExpand-Archive -LiteralPath \"$root\\Reconcilia-Studio-2.0.0rc5-TXT.zip\" -DestinationPath \"$root\\Reconcilia\"\nExpand-Archive -LiteralPath \"$root\\wheels.zip\" -DestinationPath \"$root\\wheels\"\nSet-Location \"$root\\Reconcilia\"\n\n# 1) Pre-flight check and initial offline setup\npython -B .\\Reconcilia.txt --check --wheelhouse \"$root\\wheels\" --lang en\npython -B .\\Reconcilia.txt --wheelhouse \"$root\\wheels\" --lang en\n\n# 2) Daily launch (--wheelhouse not needed) or repair preserving workspace\npython -B \"$root\\Reconcilia\\Reconcilia.txt\" --lang en\npython -B \"$root\\Reconcilia\\Reconcilia.txt\" --repair --wheelhouse \"$root\\wheels\" --lang en"
         },
         {
           id: "workflow",
@@ -360,19 +402,19 @@
             },
             {
               title: "Known Technical Boundaries",
-              body: "Maximum 1,048,576 rows per Excel worksheet. Excel uses 15-digit IEEE-754 double while Studio/Oracle use exact Decimal. RT-25 signing and LGPL-3.0 compliance sign-off remain open gates before Stable."
+              body: "Maximum 1,048,576 rows per Excel worksheet. Excel uses 15-digit IEEE-754 double while Studio/Oracle use exact Decimal. Supported Python versions: CPython 3.12, 3.13, and 3.15 (win_amd64). RT-25 signing and internal corporate LGPL policy review remain separate gates before Stable."
             }
           ],
           cmdLabel: "PowerShell — Verify Candidate Archives",
-          cmd: "Get-FileHash .\\Reconcilia-Excel-2.0.0rc4-TXT.zip, .\\Reconcilia-Studio-2.0.0rc4-TXT.zip -Algorithm SHA256\nGet-Content .\\SHA256SUMS.txt"
+          cmd: "Get-FileHash .\\Reconcilia-Excel-2.0.0rc5-TXT.zip, .\\Reconcilia-Studio-2.0.0rc5-TXT.zip, .\\wheels.zip -Algorithm SHA256\nGet-Content .\\SHA256SUMS.txt"
         }
       ],
       govTitle: "Release Notes, Legal & Security",
-      govLead: "Candidate status for 2.0.0rc4, copyright governance, and third-party dependency inventory.",
+      govLead: "Candidate status for 2.0.0rc5, copyright governance, and third-party dependency inventory.",
       govCards: [
         {
-          title: "2.0.0rc4 Highlights & Licensing",
-          body: "Includes F01–F06 rollback/lock hardening, refreshed 5+1 Studio workspace UI, and TR/EN/FR offline installation. Repository code currently carries 'All Rights Reserved' pending formal ownership/license assignment and RT-25 signing."
+          title: "2.0.0rc5 Highlights & Licensing",
+          body: "Extends verified support to CPython 3.12, 3.13, and 3.15 x64 using a self-contained wheels.zip bundled with verbatim LGPL-3.0, GPL-3.0, MIT, BSD-2-Clause, and Corresponding Source offer notices. First-party code carries All Rights Reserved evaluation terms; RT-25 Excel signing remains separate."
         },
         {
           title: "Offline Security Guarantee",
@@ -384,9 +426,9 @@
         ["Reconcilia (Excel & Studio)", "Core engines, schemas & UI", "All Rights Reserved", "TXT evaluation downloads authorized; general license pending"],
         ["polars, fastexcel, openpyxl, et-xmlfile", "Studio data pipeline", "MIT", "Attributed in NOTICE.md"],
         ["XlsxWriter", "Workbook writer", "BSD-2-Clause", "Attributed in NOTICE.md"],
-        ["PySide6-Essentials, shiboken6", "Studio desktop UI (Qt)", "LGPL-3.0-only", "Compliance review pending"]
+        ["PySide6-Essentials, shiboken6", "Studio desktop UI (Qt)", "LGPL-3.0-only", "LGPL/GPL texts + source offer bundled in wheels.zip; corporate legal check optional"]
       ],
-      footerNote: "Release Candidate 2.0.0rc4 · 100% Offline · Synthetic Previews Only"
+      footerNote: "Release Candidate 2.0.0rc5 · 100% Offline · Synthetic Previews Only"
     },
     fr: {
       skipLink: "Aller au contenu",
@@ -400,24 +442,25 @@
         ["#docs", "Documentation"],
         ["#governance", "Gouvernance"]
       ],
-      statusCandidate: "Version candidate (2.0.0rc4) — Signature d’entreprise, licence et autorisation de publication en attente (publication_authorized=false).",
+      statusCandidate: "Version candidate (2.0.0rc5) — Signature d’entreprise, licence et autorisation de publication en attente (publication_authorized=false).",
       statusQa: "Aperçu QA local actif — Archives .zip/.txt vérifiées disponibles uniquement via localhost.",
-      statusPublished: "Version candidate (2.0.0rc4) — Téléchargements TXT d’évaluation autorisés actifs (All Rights Reserved ; prérequis binaires séparés).",
-      pillCandidate: "! 2.0.0rc4 · En attente",
-      pillQa: "✓ 2.0.0rc4 · Aperçu QA local",
-      pillPublished: "✓ 2.0.0rc4 · TXT Actifs",
-      heroKicker: "OPÉRATIONS ACTUARIELLES HORS LIGNE · 2.0.0RC4",
+      statusPublished: "Version candidate (2.0.0rc5) — Studio TXT + wheels.zip (CPython 3.12, 3.13, 3.15 x64) autorisés pour évaluation.",
+      pillCandidate: "! 2.0.0rc5 · En attente",
+      pillQa: "✓ 2.0.0rc5 · Aperçu QA local",
+      pillPublished: "✓ 2.0.0rc5 · Studio & TXT Actifs",
+      heroKicker: "OPÉRATIONS ACTUARIELLES HORS LIGNE · 2.0.0RC5",
       heroTitle: "Transferts de données actuarielles réversibles, auditables et double moteur.",
       heroLead:
         "Reconcilia réunit Excel VBA natif et Reconcilia Studio hors ligne sous des contrats communs, contrôles d’intégrité K01–K30, analyses A1–A9 et retour arrière atomique vérifié.",
       ctaDownloads: "Paquets & SHA-256",
       ctaDocs: "Guide d’installation",
       specs: [
-        ["Version candidate", "2.0.0rc4"],
+        ["Version candidate", "2.0.0rc5"],
         ["Exécution", "100 % Hors ligne / Local"],
+        ["Python supportés", "CPython 3.12 · 3.13 · 3.15 x64"],
         ["Contrôles & Analyses", "K01–K30 · A1–A9"],
         ["Parité inter-moteurs", "Oracle == Studio == Excel"],
-        ["Distribution", "Uniquement .zip / .txt"]
+        ["Installation", "2 ZIP + 1 commande PowerShell"]
       ],
       editionsTitle: "Deux Éditions Indépendantes",
       editionsLead: "Utilisez Reconcilia Excel dans Microsoft Excel Desktop ou Reconcilia Studio avec CPython approuvé—chacune fonctionne de manière autonome.",
@@ -435,7 +478,7 @@
         {
           tag: "Python Desktop + CLI hors ligne",
           title: "Reconcilia Studio",
-          body: "Interface PySide6 et CLI exécutées dans un .venv local isolé sous CPython 3.12 ou 3.13 (Windows x64).",
+          body: "Interface PySide6 et CLI exécutées dans un .venv local isolé sous CPython 3.12, 3.13 ou 3.15 (Windows x64).",
           bullets: [
             "Précision Decimal exacte (jusqu’à 1000 chiffres) et porte OOXML K17.",
             "Journal SQLite WAL et restauration atomique vérifiée par SHA-256 (ROLLED_BACK_VERIFIED).",
@@ -445,7 +488,7 @@
       ],
       compareHeaders: ["Critère", "Reconcilia Excel (VBA)", "Reconcilia Studio (Python)"],
       compareRows: [
-        ["Environnement", "Windows x64 + Microsoft Excel Desktop", "Windows x64 + CPython 3.12 / 3.13 + --wheelhouse approuvé"],
+        ["Environnement", "Windows x64 + Microsoft Excel Desktop", "Windows x64 + CPython 3.12 / 3.13 / 3.15 + wheels.zip"],
         ["Interface", "Volet Excel + onglets Contrôles/Audit", "PySide6 Desktop (5+1 onglets) + CLI JSON"],
         ["Calcul numérique", "IEEE-754 Double (15 chiffres) + VBA Decimal", "Python Decimal exact (arrondis encadrés par contrat)"],
         ["Annulation (Rollback)", "Sauvegarde instantanée + journal d’audit", "Remplacement atomique + contrôle SHA-256 + SQLite WAL"],
@@ -493,13 +536,33 @@
       screensEmpty: "Aucune capture intégrée dans cette copie brute. Les aperçus PNG nettoyés sont joints lors de la génération GitHub Pages.",
       closeLabel: "Fermer",
       downloadsTitle: "Paquets Candidats & Empreintes SHA-256",
-      downloadsLead: "Seules les métadonnées .zip et .txt sont publiées sur GitHub Pages—aucun binaire wheel ou exécutable hébergé.",
+      downloadsLead: "Les archives source texte (.zip/.txt) et le dépôt binaire tiers (wheels.zip) restent séparés pour la transparence des licences et la sécurité.",
       calloutPending:
-        "Publication en attente d’approbation (publication_authorized=false) : Aucun paquet binaire n’est servi publiquement sur GitHub Pages. Deux prérequis distincts : (1) le classeur Excel .xlsm reste non signé (RT-25) ; (2) Studio requiert CPython 3.12/3.13 approuvé et un dossier --wheelhouse hors ligne distribués séparément.",
+        "Publication en attente d’approbation (publication_authorized=false) : Aucun téléchargement n’est encore servi publiquement. La signature Excel (.xlsm, RT-25) reste séparée.",
       calloutQa:
-        "Mode Aperçu QA local : Les liens ci-dessous pointent uniquement vers les paquets vérifiés dans .local/dist/r02 via localhost.",
+        "Mode Aperçu QA local : Les liens ci-dessous pointent uniquement vers les paquets vérifiés dans .local/dist via localhost.",
       calloutPublished:
-        "Téléchargements TXT d’évaluation autorisés (2.0.0rc4) : Les archives texte (.zip/.txt) officielles sont servies depuis GitHub Releases avec contrôle SHA-256 (All Rights Reserved — évaluation uniquement). Les postes Excel gérés requièrent toujours un .xlsm signé (RT-25) et Studio exige CPython 3.12/3.13 approuvé plus le --wheelhouse hors ligne séparé.",
+        "Téléchargements Studio TXT + wheels.zip d’évaluation autorisés (2.0.0rc5) : L’archive texte Studio (All Rights Reserved — évaluation) et le dépôt binaire wheels.zip (8 roues verrouillées SHA-256 sous MIT/BSD/LGPL-3.0-only + licences complètes) sont servis avec empreintes vérifiées. Les postes Excel gérés requièrent toujours un .xlsm signé (RT-25).",
+      summaryPythonLabel: "Python pris en charge (win_amd64)",
+      summaryPythonVal: "CPython 3.12 · 3.13 · 3.15 x64",
+      summaryTotalLabel: "Taille totale Studio (TXT + wheels.zip)",
+      summaryPackagesLabel: "Modèle d’installation",
+      summaryPackagesVal: "2 ZIP (reconcilia.zip + wheels.zip)",
+      pkgTagTxt: "Source texte (TXT)",
+      pkgTagWheel: "Wheelhouse binaire (MIT / BSD / LGPL-3.0)",
+      pkgTagMeta: "Intégrité & Notes",
+      pkgDescMap: {
+        excel: "Modules source Excel VBA et guides (le classeur binaire .xlsm requiert la signature RT-25 séparément).",
+        studio: "Code source Python de Reconcilia Studio et lanceur hors ligne Reconcilia.txt (zéro binaire).",
+        wheels: "8 paquets .whl verrouillés SHA-256 pour CPython 3.12, 3.13 et 3.15 x64 avec textes LGPL-3.0/GPL-3.0/MIT/BSD.",
+        sums: "Empreintes SHA-256 vérifiées pour chaque archive 2.0.0rc5.",
+        changelog: "Journal des modifications pour 2.0.0rc5 et versions candidates précédentes."
+      },
+      install2ZipTitle: "PowerShell — Installation hors ligne en 2 ZIP (CPython 3.12, 3.13, 3.15 x64)",
+      install2ZipCmd:
+        "$root = \"C:\\Work\\Reconcilia\"\nExpand-Archive -LiteralPath \"$root\\Reconcilia-Studio-2.0.0rc5-TXT.zip\" -DestinationPath \"$root\\Reconcilia\"\nExpand-Archive -LiteralPath \"$root\\wheels.zip\" -DestinationPath \"$root\\wheels\"\nSet-Location \"$root\\Reconcilia\"\npython -B .\\Reconcilia.txt --check --wheelhouse \"$root\\wheels\" --lang fr\npython -B .\\Reconcilia.txt --wheelhouse \"$root\\wheels\" --lang fr",
+      dailyRunTitle: "PowerShell — Lancement quotidien après installation (sans --wheelhouse)",
+      dailyRunCmd: "python -B \"C:\\Work\\Reconcilia\\Reconcilia\\Reconcilia.txt\" --lang fr",
       copyHash: "Copier SHA-256",
       copied: "Copié",
       copyCmd: "Copier la commande",
@@ -516,15 +579,15 @@
           cards: [
             {
               title: "Prérequis et cadre de sécurité",
-              body: "Windows 10/11 x64. Excel requiert Excel Desktop avec VBA autorisé ; Studio requiert CPython 3.12 ou 3.13 (3.14/3.15 non pris en charge) et le dossier hors ligne --wheelhouse. Ne désactivez jamais les politiques de sécurité des macros."
+              body: "Windows 10/11 x64. Excel requiert Excel Desktop avec VBA autorisé ; Studio requiert CPython 3.12, 3.13 ou 3.15 (win_amd64) et l’archive wheels.zip. Python 3.14 non pris en charge. Ne désactivez jamais les politiques de sécurité des macros."
             },
             {
               title: "Réparation et désinstallation",
-              body: "Studio isole .venv/, workspace/ et install-logs/ dans son dossier d’extraction sans toucher au PATH ou au registre. L’option --repair reconstruit .venv en préservant vos lots et historiques."
+              body: "Studio isole .venv/, workspace/ et install-logs/ dans son répertoire local sans toucher au PATH ou au registre. --repair --wheelhouse ... reconstruit .venv en préservant vos lots et historiques."
             }
           ],
-          cmdLabel: "PowerShell — Contrôle, installation et réparation Studio",
-          cmd: "# 1) Vérification préalable sans modification\n& '<python-approuve.exe>' -B .\\Reconcilia.txt --check --wheelhouse '<dossier-wheelhouse>'\n\n# 2) Installer dans .venv local et lancer l'interface Studio\n& '<python-approuve.exe>' -B .\\Reconcilia.txt --wheelhouse '<dossier-wheelhouse>' --lang fr\n\n# 3) Installer sans lancer ou réparer en conservant workspace/\n& '<python-approuve.exe>' -B .\\Reconcilia.txt --install-only --wheelhouse '<dossier-wheelhouse>' --lang fr\n& '<python-approuve.exe>' -B .\\Reconcilia.txt --repair --wheelhouse '<dossier-wheelhouse>' --lang fr"
+          cmdLabel: "PowerShell — Installation 2 ZIP, lancement quotidien et réparation",
+          cmd: "$root = \"C:\\Work\\Reconcilia\"\nExpand-Archive -LiteralPath \"$root\\Reconcilia-Studio-2.0.0rc5-TXT.zip\" -DestinationPath \"$root\\Reconcilia\"\nExpand-Archive -LiteralPath \"$root\\wheels.zip\" -DestinationPath \"$root\\wheels\"\nSet-Location \"$root\\Reconcilia\"\n\n# 1) Contrôle et installation hors ligne\npython -B .\\Reconcilia.txt --check --wheelhouse \"$root\\wheels\" --lang fr\npython -B .\\Reconcilia.txt --wheelhouse \"$root\\wheels\" --lang fr\n\n# 2) Lancement quotidien (sans --wheelhouse) ou réparation avec préservation\npython -B \"$root\\Reconcilia\\Reconcilia.txt\" --lang fr\npython -B \"$root\\Reconcilia\\Reconcilia.txt\" --repair --wheelhouse \"$root\\wheels\" --lang fr"
         },
         {
           id: "workflow",
@@ -552,19 +615,19 @@
             },
             {
               title: "Limites techniques connues",
-              body: "Limite Excel de 1 048 576 lignes par feuille. Excel calcule en double IEEE-754 (15 chiffres) tandis que Studio/Oracle utilisent Decimal exact. La signature RT-25 et la revue LGPL-3.0 restent ouvertes avant Stable."
+              body: "Limite Excel de 1 048 576 lignes par feuille. Excel calcule en double IEEE-754 (15 chiffres) tandis que Studio/Oracle utilisent Decimal exact. Python supportés : CPython 3.12, 3.13 et 3.15 x64. La signature RT-25 reste requise pour .xlsm en entreprise."
             }
           ],
           cmdLabel: "PowerShell — Vérification SHA-256",
-          cmd: "Get-FileHash .\\Reconcilia-Excel-2.0.0rc4-TXT.zip, .\\Reconcilia-Studio-2.0.0rc4-TXT.zip -Algorithm SHA256\nGet-Content .\\SHA256SUMS.txt"
+          cmd: "Get-FileHash .\\Reconcilia-Excel-2.0.0rc5-TXT.zip, .\\Reconcilia-Studio-2.0.0rc5-TXT.zip, .\\wheels.zip -Algorithm SHA256\nGet-Content .\\SHA256SUMS.txt"
         }
       ],
       govTitle: "Notes de version, Licences & Sécurité",
-      govLead: "Statut 2.0.0rc4, propriété intellectuelle et inventaire des composants tiers.",
+      govLead: "Statut 2.0.0rc5, propriété intellectuelle et inventaire des composants tiers.",
       govCards: [
         {
-          title: "Points clés 2.0.0rc4 & Licence",
-          body: "Inclut le durcissement F01–F06, l’interface Studio 5+1 et l’installation trilingue TR/EN/FR. Le code conserve la mention « All Rights Reserved » en attendant l’attribution officielle de licence et la signature RT-25."
+          title: "Points clés 2.0.0rc5 & Licence",
+          body: "Compatibilité CPython 3.12, 3.13 et 3.15 x64 et distribution autonome wheels.zip incluant textes LGPL-3.0, GPL-3.0, MIT, BSD-2-Clause et offre de code source correspondant. Le code propriétaire reste sous All Rights Reserved ; RT-25 .xlsm reste séparé."
         },
         {
           title: "Garantie hors ligne",
@@ -576,9 +639,9 @@
         ["Reconcilia (Excel & Studio)", "Moteurs, schémas & UI", "All Rights Reserved", "Téléchargements TXT d’évaluation autorisés ; licence générale en attente"],
         ["polars, fastexcel, openpyxl, et-xmlfile", "Pipeline de données", "MIT", "Cité dans NOTICE.md"],
         ["XlsxWriter", "Écriture Excel", "BSD-2-Clause", "Cité dans NOTICE.md"],
-        ["PySide6-Essentials, shiboken6", "Interface Studio (Qt)", "LGPL-3.0-only", "Revue de conformité en attente"]
+        ["PySide6-Essentials, shiboken6", "Interface Studio (Qt)", "LGPL-3.0-only", "LGPL/GPL + offre source inclus dans wheels.zip ; revue interne optionnelle"]
       ],
-      footerNote: "Version candidate 2.0.0rc4 · 100 % Hors ligne · Aperçus synthétiques uniquement"
+      footerNote: "Version candidate 2.0.0rc5 · 100 % Hors ligne · Aperçus synthétiques uniquement"
     }
   };
 
@@ -587,7 +650,7 @@
     screenFilter: "all",
     activeDocTab: "install",
     manifest: {
-      version: "2.0.0rc4",
+      version: "2.0.0rc5",
       publication_authorized: false,
       packages: [],
       screenshots: []
@@ -895,6 +958,17 @@
     });
   }
 
+  function formatBytes(bytes) {
+    if (typeof bytes !== "number") {
+      return "-";
+    }
+    var mib = (bytes / 1048576).toFixed(2);
+    return (bytes >= 1048576 ? mib + " MiB (" : "") + bytes.toLocaleString(state.lang) + " " + tSuffix() + (bytes >= 1048576 ? ")" : "");
+    function tSuffix() {
+      return (CONTENT[state.lang] || CONTENT.tr).bytesSuffix;
+    }
+  }
+
   function renderDownloads(t) {
     setText("downloads-title", t.downloadsTitle);
     setText("downloads-lead", t.downloadsLead);
@@ -908,6 +982,23 @@
     callout.setAttribute("data-tone", (pubActive || qaActive) ? "pass" : "warn");
     callout.textContent = pubActive ? t.calloutPublished : (qaActive ? t.calloutQa : t.calloutPending);
 
+    var summary = document.getElementById("downloads-summary");
+    summary.innerHTML = "";
+    var studioTxtPkg = packages.find(function (p) { return /^Reconcilia-Studio-/.test(p.name || p.filename || ""); });
+    var wheelsPkg = packages.find(function (p) { return (p.name || p.filename) === "wheels.zip"; });
+    var totalStudioBytes = (studioTxtPkg && typeof studioTxtPkg.bytes === "number" ? studioTxtPkg.bytes : 0) +
+      (wheelsPkg && typeof wheelsPkg.bytes === "number" ? wheelsPkg.bytes : 0);
+    [
+      [t.summaryPythonLabel, t.summaryPythonVal],
+      [t.summaryTotalLabel, totalStudioBytes > 0 ? formatBytes(totalStudioBytes) : "-"],
+      [t.summaryPackagesLabel, t.summaryPackagesVal]
+    ].forEach(function (pair) {
+      var tile = el("div", "summary-tile");
+      tile.appendChild(el("span", "summary-tile-label", pair[0]));
+      tile.appendChild(el("span", "summary-tile-val", pair[1]));
+      summary.appendChild(tile);
+    });
+
     var grid = document.getElementById("packages-grid");
     grid.innerHTML = "";
 
@@ -919,11 +1010,24 @@
       packages.forEach(function (pkg) {
         var pkgName = pkg.name || pkg.filename || "package";
         var card = el("article", "card");
+
+        var tagClass = pkgName === "wheels.zip" ? "card-tag pkg-tag-binary" : "card-tag";
+        var tagText = pkgName === "wheels.zip" ? t.pkgTagWheel : (pkgName.endsWith(".zip") ? t.pkgTagTxt : t.pkgTagMeta);
+        card.appendChild(el("span", tagClass, tagText));
+
         var head = el("div", "pkg-head");
         head.appendChild(el("h3", "pkg-name", pkgName));
-        var sizeText = typeof pkg.bytes === "number" ? pkg.bytes.toLocaleString(state.lang) + " " + t.bytesSuffix : "-";
+        var sizeText = formatBytes(pkg.bytes);
         head.appendChild(el("span", "pkg-size", sizeText));
         card.appendChild(head);
+
+        var descKey = pkgName === "wheels.zip" ? "wheels" :
+          (/^Reconcilia-Excel-/.test(pkgName) ? "excel" :
+          (/^Reconcilia-Studio-/.test(pkgName) ? "studio" :
+          (pkgName === "SHA256SUMS.txt" ? "sums" : "changelog")));
+        if (t.pkgDescMap && t.pkgDescMap[descKey]) {
+          card.appendChild(el("p", "pkg-desc", t.pkgDescMap[descKey]));
+        }
 
         var hashBox = el("div", "hash-box");
         var hashVal = pkg.sha256 || "";
@@ -963,8 +1067,11 @@
 
     var verifyWrap = document.getElementById("verify-command-wrap");
     verifyWrap.innerHTML = "";
+    var ver = state.manifest.version || "2.0.0rc5";
     var verifyCmd =
-      "Get-FileHash .\\Reconcilia-Excel-2.0.0rc4-TXT.zip, .\\Reconcilia-Studio-2.0.0rc4-TXT.zip, .\\SHA256SUMS.txt, .\\CHANGELOG.txt -Algorithm SHA256\nGet-Content .\\SHA256SUMS.txt";
+      "Get-FileHash .\\Reconcilia-Excel-" + ver + "-TXT.zip, .\\Reconcilia-Studio-" + ver + "-TXT.zip, .\\wheels.zip, .\\SHA256SUMS.txt, .\\CHANGELOG.txt -Algorithm SHA256\nGet-Content .\\SHA256SUMS.txt";
+    verifyWrap.appendChild(makeCodeBlock(t.install2ZipTitle, t.install2ZipCmd, t.copyCmd, t.copied));
+    verifyWrap.appendChild(makeCodeBlock(t.dailyRunTitle, t.dailyRunCmd, t.copyCmd, t.copied));
     verifyWrap.appendChild(makeCodeBlock(t.hashVerifyTitle, verifyCmd, t.copyCmd, t.copied));
   }
 
@@ -1135,7 +1242,7 @@
           return null;
         }
         state.manifest = {
-          version: data.version || "2.0.0rc4",
+          version: data.version || "2.0.0rc5",
           publication_authorized: data.publication_authorized === true,
           packages: Array.isArray(data.packages) ? data.packages : [],
           screenshots: Array.isArray(data.screenshots) ? data.screenshots : []
