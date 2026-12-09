@@ -64,8 +64,10 @@ def test_reproduce_year_10934_incident_and_end_to_end_transfer(tmp_path: Path) -
     # 1. Inspect must recover exact numeric IDs without crashing and without altering source workbook
     insp = engine.inspect_source(src, "KaynakVeri")
     assert insp["schema"]["row_count_estimate"] == 2
-    assert insp["preview_rows"][0][1] == "3299600"
-    assert insp["preview_rows"][1][1] == "3299601"
+    # v2.0.1: the exact stored number is preserved as a number (not converted to text), so a numeric
+    # target column keeps numbers and no digit is lost.
+    assert insp["preview_rows"][0][1] == 3299600 and isinstance(insp["preview_rows"][0][1], int)
+    assert insp["preview_rows"][1][1] == 3299601
     assert insp["preview_rows"][0][0] == "000123"
     assert any(f["category"] == "date_formatted_numeric" and f["severity"] == "auto_resolved" for f in insp["diagnostics"])
     f0 = next(f for f in insp["diagnostics"] if f["category"] == "date_formatted_numeric")
@@ -101,7 +103,7 @@ def test_reproduce_year_10934_incident_and_end_to_end_transfer(tmp_path: Path) -
     tgt_bundle = read_dataset_bundle(tgt, "HedefAna", role="target")
     assert len(tgt_bundle.rows) == 2
     assert tgt_bundle.rows[0][0] == "000123"
-    assert str(tgt_bundle.rows[0][1]) == "3299600"
+    assert tgt_bundle.rows[0][1] == 3299600  # stored as the exact number (v2.0.1), not text
 
     # Analytics A1 must succeed safely
     src_rows = read_dataset_bundle(src, "KaynakVeri").rows

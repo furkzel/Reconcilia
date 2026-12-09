@@ -306,31 +306,49 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
         # Excel row of the r_i-th (1-based) filtered source row when provenance is known.
         return row_numbers[r_i - 1] if row_numbers and 0 < r_i <= len(row_numbers) else r_i
 
+    k05_warn = []
     for m in mappings:
         t_col = m["target_col_index"]
         exp_t = declared_types.get(t_col)
-        if not exp_t or str(m.get("expected_data_type") or "").lower() in ("text", "numeric_id"):
+        interp = str(m.get("expected_data_type") or "").lower()
+        family = "number" if exp_t in ("DECIMAL", "INTEGER") else "date" if exp_t in ("DATE", "DATETIME") else None
+        if family is None or interp in ("text", "numeric_id"):
             continue  # an explicit Text interpretation stores the value as text: no numeric/date conflict
         s_idx = m["source_col_index"] - 1
         bad_rows: list[int] = []
+        text_rows: list[int] = []
         first_sample = None
         for r_i, row in enumerate(_rows("K05"), 1):
             v = row[s_idx] if s_idx < len(row) else None
             if v is None or (isinstance(v, str) and v.strip() == ""):
                 continue
-            ok = parse_decimal_strict(v)[0] if exp_t == "DECIMAL" else parse_date_strict(v)[0] if exp_t == "DATE" else True
-            if not ok:
+            if family == "number":
+                if isinstance(v, (int, float, Decimal)) and not isinstance(v, bool):
+                    continue
+                parseable = isinstance(v, str) and parse_decimal_strict(v)[0]
+            else:
+                if isinstance(v, (dt.date, dt.datetime)):
+                    continue
+                parseable = isinstance(v, str) and parse_date_strict(v)[0]
+            if parseable:
+                if interp != ("decimal" if family == "number" else "date"):
+                    text_rows.append(_xrow(r_i))  # a valid value stored as text: explicit choice needed
+            else:
                 bad_rows.append(_xrow(r_i))
                 if first_sample is None:
                     first_sample = v
         if bad_rows:
-            code = "K05_TYPE_DECIMAL" if exp_t == "DECIMAL" else "K05_TYPE_DATE"
-            kind = "number" if exp_t == "DECIMAL" else "date"
-            k05_f.append(_finding(code, f"{len(bad_rows)} value(s) in source column {m['source_col_index']} are not a valid {kind} for target column {t_col}.",
+            code = "K05_TYPE_DECIMAL" if family == "number" else "K05_TYPE_DATE"
+            k05_f.append(_finding(code, f"{len(bad_rows)} value(s) in source column {m['source_col_index']} are not a valid {family} for target column {t_col}.",
                                   row_ref=bad_rows[0], col_ref=str(t_col), sample_value=str(first_sample)[:80]))
+        if text_rows:
+            k05_warn.append(_finding("K05_TEXT_AS_NUMBER" if family == "number" else "K05_TEXT_AS_DATE",
+                                     f"{len(text_rows)} {family}(s) stored as text in source column {m['source_col_index']} for {family} target column {t_col}; choose how to store them.",
+                                     row_ref=text_rows[0], col_ref=str(t_col)))
+        if bad_rows or text_rows:
             k05_cols[str(t_col)] = {"source_col": m["source_col_index"], "expected": exp_t, "count": len(bad_rows),
-                                    "rows": bad_rows[:20],
-                                    "detected": type(first_sample).__name__ if first_sample is not None else None}
+                                    "rows": bad_rows[:20], "text_count": len(text_rows), "text_rows": text_rows[:20],
+                                    "detected": type(first_sample).__name__ if first_sample is not None else ("str" if text_rows else None)}
     for issue in ctx.get("representation_issues") or []:
         k05_f.append(_finding(f"K05_NOT_REPRESENTABLE_{issue.get('code')}", str(issue.get("message")), row_ref=issue.get("source_row"),
                               col_ref=str(issue.get("source_col")) if issue.get("source_col") else None, sample_value=issue.get("sample")))
@@ -340,7 +358,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
     k05_metrics = {"columns": k05_cols} if k05_cols else {}
     if ctx.get("representation_issue_total"):
         k05_metrics["not_representable_count"] = int(ctx["representation_issue_total"])
-    results.append(_make_result("K05", "BLOCK" if k05_f else "PASS", k05_f, k05_metrics))
+    results.append(_make_result("K05", "BLOCK" if k05_f else "WARN" if k05_warn else "PASS", k05_f + k05_warn, k05_metrics))
 
     # K06
     k06_f = []

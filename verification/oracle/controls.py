@@ -203,31 +203,38 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
     results.append(_make_result("K04", "BLOCK" if k04_f else "PASS", k04_f, {"mandatory_col_count": len(mandatory_cols)}))
 
     # --- K05: Data Type & Constant Compatibility ---
+    # Numeric (DECIMAL/INTEGER) and date (DATE/DATETIME) targets: invalid values block; valid values that are
+    # stored as text need an explicit interpretation (reviewable warning) unless the operator chose one.
     k05_f = []
+    k05_w = []
     declared_types: dict[int, str] = ctx.get("target_declared_types", {})
     for m in mappings:
-        t_col = m["target_col_index"]
-        exp_t = declared_types.get(t_col)
-        if not exp_t or str(m.get("expected_data_type") or "").lower() in ("text", "numeric_id"):
+        kind = {"DECIMAL": "num", "INTEGER": "num", "DATE": "date", "DATETIME": "date"}.get(declared_types.get(m["target_col_index"], ""))
+        choice = str(m.get("expected_data_type") or "").lower()
+        if kind is None or choice in ("text", "numeric_id"):
             continue
         s_idx = m["source_col_index"] - 1
-        for r_i, row in enumerate(source_rows, 1):
+        invalid = as_text = 0
+        for row in source_rows:
             v = row[s_idx] if s_idx < len(row) else None
-            if v is None or (isinstance(v, str) and v.strip() == ""):
+            if v is None or (isinstance(v, str) and not v.strip()):
                 continue
-            if exp_t == "DECIMAL":
-                ok, _ = parse_decimal_strict(v)
-                if not ok:
-                    k05_f.append(_finding("K05_TYPE_DECIMAL", f"Non-decimal value in DECIMAL column {t_col}.", row_ref=r_i, col_ref=str(t_col), sample_value=str(v)))
-                    break
-            elif exp_t == "DATE":
-                ok, _ = parse_date_strict(v)
-                if not ok:
-                    k05_f.append(_finding("K05_TYPE_DATE", f"Invalid date value in DATE column {t_col}.", row_ref=r_i, col_ref=str(t_col), sample_value=str(v)))
-                    break
+            if kind == "num" and isinstance(v, (int, float, Decimal)) and not isinstance(v, bool):
+                continue
+            if kind == "date" and isinstance(v, (dt.date, dt.datetime)):
+                continue
+            ok = isinstance(v, str) and (parse_decimal_strict(v)[0] if kind == "num" else parse_date_strict(v)[0])
+            if not ok:
+                invalid += 1
+            elif choice != ("decimal" if kind == "num" else "date"):
+                as_text += 1
+        if invalid:
+            k05_f.append(_finding("K05_TYPE_DECIMAL" if kind == "num" else "K05_TYPE_DATE", f"{invalid} invalid value(s)."))
+        if as_text:
+            k05_w.append(_finding("K05_TEXT_AS_VALUE", f"{as_text} value(s) stored as text."))
     for item in list(ctx.get("representation_issues") or []) + list(ctx.get("correction_problems") or []):
         k05_f.append(_finding("K05_NOT_WRITABLE", "A value cannot be written without changing it.", row_ref=item.get("source_row")))
-    results.append(_make_result("K05", "BLOCK" if k05_f else "PASS", k05_f))
+    results.append(_make_result("K05", "BLOCK" if k05_f else "WARN" if k05_w else "PASS", k05_f + k05_w))
 
     # --- K06: Text Identifier & Display Overflow Guard ---
     k06_f = []

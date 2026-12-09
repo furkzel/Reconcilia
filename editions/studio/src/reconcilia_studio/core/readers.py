@@ -516,6 +516,7 @@ def _inspect_ooxml_sheet_details(
     path: Path,
     sheet_name: str,
     headers_count: int,
+    text_cols: set[int] | None = None,
 ) -> dict[str, Any]:
     """Stream-inspect OOXML sheet cells for exact raw <v>, date-formatted numbers, errors, formulas, 1904 & serial 60."""
     details: dict[str, Any] = {
@@ -531,6 +532,7 @@ def _inspect_ooxml_sheet_details(
         "large_numeric_cells": {},  # col1 -> list[(row1, cell_ref, raw_v)]
         "leading_zero_text_cells": set(),  # col1 set
         "row1_headers": {},  # col1 -> raw header string
+        "typed_in_text_cols": {},  # (row1, col1) -> ("n"|"d"|"b", raw) for typed cells in columns read as text
         "origin_row": None,  # first row / column holding a value (start of the reader's used range)
         "origin_col": None,
     }
@@ -575,6 +577,7 @@ def _inspect_ooxml_sheet_details(
         date_cells = details["date_formatted_cells"]
         large_cells = details["large_numeric_cells"]
         lz_cols = details["leading_zero_text_cells"]
+        typed_cells = details["typed_in_text_cols"]
         max_col = max(1, headers_count)
         cached_formulas = 0
         col_cache: dict[str, int] = {}
@@ -667,10 +670,15 @@ def _inspect_ooxml_sheet_details(
                         lz_cols.add(col1)
                     if is_excel_error(v_text):
                         error_cells.append((row1, col1, ref, v_text.strip()))
-                elif (cell_type == "n" or cell_type == "") and v_text is not None:
+                elif cell_type == "b" and v_text is not None and text_cols and col1 in text_cols and not f_present:
+                    typed_cells[(row1, col1)] = ("b", v_text.strip())
+                if (cell_type == "n" or cell_type == "") and v_text is not None:
                     style_str = elem.get("s")
                     style_idx = int(style_str) if style_str and style_str.isdigit() else None
                     is_date_style = style_idx is not None and style_idx in date_styles
+                    if text_cols and col1 in text_cols:
+                        # A typed cell inside a column the frame reader degraded to text: keep its real type.
+                        typed_cells[(row1, col1)] = ("d" if is_date_style else "n", v_text.strip())
                     # Only dates and potentially >=16-digit integers need the exact raw string.
                     if is_date_style or len(v_text) >= 16 or "E" in v_text or "e" in v_text:
                         raw_clean = _format_raw_number_str(v_text)
@@ -782,6 +790,42 @@ def _lookup_override(overrides: dict[str, str], col_name: str, col_idx1: int) ->
         if candidate in overrides:
             return overrides[candidate]
     return "auto"
+
+
+def _raw_number_value(raw: str) -> Any:
+    """Exact Python value of a stored OOXML number: int when integral and exactly representable, else float.
+
+    Integers beyond 15 digits stay exact text (a double could not hold them)."""
+    txt = raw.strip()
+    try:
+        f = float(txt)
+    except ValueError:
+        return raw
+    if f.is_integer():
+        digits = txt.lstrip("+-").split(".")[0].split("E")[0].split("e")[0]
+        if "e" not in txt.lower() and len(digits) > 15:
+            return digits if not txt.startswith("-") else "-" + digits
+        if abs(f) < 1e15:
+            return int(f)
+    return f
+
+
+def _typed_date_from_serial(raw: str, date1904: bool) -> Any:
+    try:
+        serial = float(raw)
+    except ValueError:
+        return raw
+    if not date1904 and abs(serial - 60.0) < 1e-6:
+        return _raw_number_value(raw)  # 1900-02-29 does not exist; keep the stored number
+    base = dt.datetime(1904, 1, 1) if date1904 else dt.datetime(1899, 12, 30)
+    try:
+        value = base + dt.timedelta(days=serial)
+    except OverflowError:
+        return _raw_number_value(raw)
+    if not 1 <= value.year <= 9999:
+        return _raw_number_value(raw)
+    value = value.replace(microsecond=int(round(value.microsecond / 1000.0)) * 1000 % 1_000_000)
+    return value.date() if value.time() == dt.time(0) else value
 
 
 def _header_looks_like_identifier(header: str) -> bool:
@@ -976,7 +1020,12 @@ def read_dataset_bundle(
 
     headers = [str(c) for c in df.columns]
     norm_overrides = _normalize_overrides(column_overrides)
-    ooxml = _inspect_ooxml_sheet_details(p, chosen, len(headers))
+    text_cols = {i for i, dtp in enumerate(df.dtypes, 1) if dtp == pl.Utf8 or dtp == pl.String}
+    ooxml = _inspect_ooxml_sheet_details(p, chosen, len(headers), text_cols)
+    # Typed-cell recovery assumes the reader's frame starts at A1 (the same assumption as the raw overrides).
+    typed_cells: dict[tuple[int, int], tuple[str, str]] = (
+        ooxml.get("typed_in_text_cols") or {} if (ooxml.get("origin_row") in (None, 1) and ooxml.get("origin_col") in (None, 1)) else {}
+    )
     date1904 = bool(ooxml.get("date1904", False))
     findings: list[DiagnosticFinding] = []
 
@@ -1037,7 +1086,9 @@ def read_dataset_bundle(
         findings.append(
             DiagnosticFinding(
                 stage="schema_inference",
-                severity="warning",
+                severity="auto_resolved",
+                auto_recovered=True,
+                data_modified=False,
                 category="duplicate_header",
                 role=role,
                 workbook_name=p.name,
@@ -1047,7 +1098,7 @@ def read_dataset_bundle(
                 title_key="diag_title_irregular_headers",
                 summary_key="diag_sum_dup_headers",
                 summary_params={"workbook": p.name, "sheet": chosen, "count": len(dup_hdr_cols)},
-                recommended_actions=["reload_workbook"],
+                recommended_actions=[],
                 technical_detail=f"Duplicate headers detected: {', '.join(dup_hdr_cols[:10])}",
             )
         )
@@ -1088,7 +1139,7 @@ def read_dataset_bundle(
                 # Recover clean numeric strings for bad rows first
                 for r0 in bad_idx:
                     if r0 in raw_by_row0:
-                        safe_vals[r0] = raw_by_row0[r0][1]
+                        safe_vals[r0] = _raw_number_value(raw_by_row0[r0][1])
 
                 if override == "numeric_id":
                     converted: list[Any] = []
@@ -1269,7 +1320,7 @@ def read_dataset_bundle(
                         recovered_col: list[Any] = []
                         for r0, v in enumerate(safe_vals):
                             if r0 in raw_by_row0:
-                                recovered_col.append(raw_by_row0[r0][1])
+                                recovered_col.append(_raw_number_value(raw_by_row0[r0][1]))
                             elif v is None:
                                 recovered_col.append(None)
                             elif isinstance(v, (dt.date, dt.datetime)):
@@ -1368,6 +1419,20 @@ def read_dataset_bundle(
 
         # Non-date Polars column
         vals = series.to_list()
+        if typed_cells and idx1 in text_cols and override in ("auto", "decimal", "date"):
+            # Numbers, dates and booleans in a column that also holds text were read as strings by the frame
+            # reader; restore each cell's real Excel type from the raw sheet (exact stored value, never parsed text).
+            for r0 in range(len(vals)):
+                tc = typed_cells.get((r0 + 2, idx1))
+                if tc is None or not isinstance(vals[r0], str):
+                    continue
+                kind, raw = tc
+                if kind == "b":
+                    vals[r0] = raw in ("1", "true")
+                elif kind == "d":
+                    vals[r0] = _typed_date_from_serial(raw, date1904)
+                else:
+                    vals[r0] = _raw_number_value(raw)
         # Apply OOXML raw overrides for Excel error tokens and >=16-digit IDs lost by Float64!
         if large_num_cells:
             for row1, _ref, raw_clean in large_num_cells:
@@ -1581,6 +1646,36 @@ def infer_column_type(values: list[Any]) -> tuple[str, int | None, int, int, int
     return "MIXED", None, null_count, error_count, max_len
 
 
+def _storage_type(values: list[Any]) -> str | None:
+    kinds: set[str] = set()
+    for v in values:
+        if v is None or (isinstance(v, str) and v.strip() == "") or is_excel_error(v):
+            continue
+        if isinstance(v, bool):
+            kinds.add("BOOLEAN")
+        elif isinstance(v, dt.datetime):
+            kinds.add("DATETIME")
+        elif isinstance(v, dt.date):
+            kinds.add("DATE")
+        elif isinstance(v, int):
+            kinds.add("INTEGER")
+        elif isinstance(v, (float, Decimal)):
+            kinds.add("DECIMAL")
+        else:
+            kinds.add("TEXT")
+    if not kinds:
+        return None
+    if kinds == {"INTEGER"}:
+        return "INTEGER"
+    if kinds <= {"INTEGER", "DECIMAL"}:
+        return "DECIMAL"
+    if kinds <= {"DATE", "DATETIME"}:
+        return "DATETIME" if "DATETIME" in kinds else "DATE"
+    if len(kinds) == 1:
+        return next(iter(kinds))
+    return None
+
+
 def build_workbook_identity(path: str | Path, sheet_name: str, sheet_index: int, headers: list[str]) -> dict[str, Any]:
     p = Path(path).resolve()
     stat = p.stat()
@@ -1631,7 +1726,9 @@ def build_dataset_schema(
         seen_norms[nh] = seen_norms.get(nh, 0) + 1
         vals = [r[idx1 - 1] for r in sampled_rows if (idx1 - 1) < len(r)] if sampled_rows else []
         inferred, scale, null_cnt, err_cnt, max_len = infer_column_type(vals)
-        declared = inferred if inferred in {"TEXT", "INTEGER", "DECIMAL", "DATE", "DATETIME", "BOOLEAN"} else None
+        # The declared (expected) type reflects how the cells are actually STORED, so a text cell that looks
+        # like a number ("000100") makes the column text, never numeric (K05 compares against this).
+        declared = _storage_type(vals)
         columns.append({
             "col_index": idx1,
             "col_letter": col_index_to_letter(idx1),
