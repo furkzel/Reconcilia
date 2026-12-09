@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core import analytics as an_mod
-from ..core.canonical import normalize, sha256_cjson
+from ..core.canonical import normalize, parse_decimal_strict, sha256_cjson
 from ..core.diagnostics import format_sanitized_report, run_health_check
 from ..core.profiles import ProfileStore, build_mapping_plan, make_company_profile, suggest_column_mappings
 from ..core.readers import (
@@ -46,6 +46,7 @@ from ..i18n import normalize_lang, t
 from ..tx.engine import ReconciliaTxEngine, WarningAcknowledgementError
 from .column_refs import SOURCE, TARGET, column_label, find_mapping_issues, header_at, issue_text, letter_of, role_headers
 from .guided_tour import GuideStepSpec, GuidedWorkflowOverlay
+from .resolution import Issue, unique_output_path
 from .status import operator_error_key
 from .theme import get_stylesheet
 from .views import (
@@ -64,6 +65,7 @@ from .views import (
     TransferView,
     TransferWorkspaceView,
 )
+from .views.resolution_dialogs import CorrectCellsDialog, InterpretColumnDialog
 from .workers import FunctionWorker
 
 
@@ -93,6 +95,8 @@ class MainWindow(QMainWindow):
         # Instrumentation for tests/benchmarks: how many heavy preflights actually ran.
         self.preflight_run_count = 0
         self._history_dirty = True
+        # Working-data corrections staged in a dialog; they join the plan only through one explicit Apply.
+        self._pending_corrections: dict[tuple[int, int], dict[str, Any]] = {}
 
         self.state: dict[str, Any] = {
             "workspace": str(self.workspace),
@@ -111,6 +115,7 @@ class MainWindow(QMainWindow):
             "target_headers": [],
             "mappings": [],
             "column_overrides": {},
+            "cell_corrections": [],
             "last_tx_id": None,
         }
 
@@ -233,9 +238,10 @@ class MainWindow(QMainWindow):
         self.view_sources.diagnostic_banner.action_requested.connect(
             lambda aid, f: self._handle_diagnostic_action(aid, f, origin="sources")
         )
-        self.view_preflight.diagnostic_banner.action_requested.connect(
-            lambda aid, f: self._handle_diagnostic_action(aid, f, origin="preflight")
-        )
+        self.view_preflight.issue_action_requested.connect(self._handle_issue_action)
+        self.view_preflight.corrections_apply_requested.connect(self.apply_pending_corrections)
+        self.view_preflight.corrections_discard_requested.connect(self.discard_pending_corrections)
+        self.view_preflight.corrections_remove_requested.connect(self.remove_applied_corrections)
         self.view_mapping.override_changed.connect(self._set_column_override)
         self.view_mapping.approve_requested.connect(self.approve_mappings)
         self.view_mapping.column_edit_requested.connect(self._edit_mapping_column)
@@ -368,6 +374,7 @@ class MainWindow(QMainWindow):
             "mode": self.state.get("studio_mode"),
             "mappings": mappings,
             "overrides": dict(sorted((self.state.get("column_overrides") or {}).items())),
+            "corrections": list(self.state.get("cell_corrections") or []),
             "cfg": cfg,
             "set": [self.state.get("active_set_name"), self.state.get("active_set_version"), self.state.get("active_set_panel")],
         })
@@ -384,6 +391,8 @@ class MainWindow(QMainWindow):
             self._refresh_overview()
 
     def _clear_source_inspection(self) -> None:
+        # Corrections quote cells of one specific source sheet; they never survive a source change.
+        self._reset_corrections()
         self.state["source_headers"] = []
         self.state["target_headers"] = []
         self.view_sources.clear_inspection()
@@ -777,6 +786,169 @@ class MainWindow(QMainWindow):
             else:
                 return
             self._set_column_override(key, mode_map[action_id])
+
+    # ------------------------------------------------------------------
+    # Resolution Center actions (draft edits only; preflight is never started from here)
+    # ------------------------------------------------------------------
+    def _handle_issue_action(self, action_id: str, issue: Issue) -> None:
+        if action_id in ("use_numeric_id", "preserve_as_text", "interpret_as_date", "review_cells", "reload_workbook"):
+            finding = dict(issue.finding or {})
+            if not finding:
+                finding = {"role": issue.role or "source", "column_index": issue.column, "column_name": issue.column_label}
+            self._handle_diagnostic_action(action_id, finding, origin="preflight")
+        elif action_id == "interpret":
+            self.open_interpret_dialog(issue)
+        elif action_id == "correct_cells":
+            self.open_correct_cells_dialog(issue)
+        elif action_id == "new_output":
+            self.propose_new_output_file()
+        elif action_id == "write_new_output":
+            self.switch_to_new_output_workbook()
+        elif action_id == "remove_corrections":
+            self.remove_applied_corrections()
+        elif action_id == "open_mapping":
+            self.navigate_to("transfer", step=1)
+        elif action_id == "choose_amount":
+            self.focus_amount_selector()
+        elif action_id == "excel_edition":
+            box = QMessageBox(QMessageBox.Icon.Information, t("app_name", self.lang), t("res_excel_edition_info", self.lang), parent=self)
+            box.setTextFormat(Qt.TextFormat.PlainText)
+            box.addButton(t("close", self.lang), QMessageBox.ButtonRole.RejectRole)
+            box.exec()
+
+    def focus_amount_selector(self) -> None:
+        self.navigate_to("transfer", step=1)
+        self.view_transfer_ws.btn_toggle_filters.setChecked(True)
+        self.view_filters.cmb_amount.setFocus()
+
+    def _preflight_tx_id(self) -> str | None:
+        return ((self._last_preflight or {}).get("transaction") or {}).get("transaction_id")
+
+    def affected_cells_for(self, issue: Issue, limit: int = 200) -> tuple[list[dict[str, Any]], int]:
+        """Local-only listing of the cells behind an issue (never exported). Returns (cells, total affected)."""
+        tx_id, col = self._preflight_tx_id(), issue.payload.get("source_col")
+        total = issue.count
+        if not tx_id or not col:
+            return [], total
+        rows = list(issue.payload.get("rows") or issue.rows)
+        if rows:
+            return self.engine.affected_cells(tx_id, int(col), rows[:limit], limit=limit), total
+        if issue.payload.get("scan") != "decimal":
+            return [], total
+        read = int(((self._last_preflight or {}).get("transaction", {}).get("preflight_summary") or {}).get("rows_read") or 0)
+        found: list[dict[str, Any]] = []
+        step = 2000
+        last = min(read + 60, 250_000)
+        for start in range(1, last + 1, step):
+            chunk = list(range(start, min(start + step, last + 1)))
+            for cell in self.engine.affected_cells(tx_id, int(col), chunk, limit=len(chunk)):
+                text = str(cell.get("value") or "")
+                if cell.get("type") == "blank" or not text.strip():
+                    continue
+                if not parse_decimal_strict(text)[0]:
+                    found.append(cell)
+            if len(found) >= limit:
+                break
+        return found[:limit], max(total, len(found))
+
+    def open_interpret_dialog(self, issue: Issue) -> None:
+        col = issue.payload.get("source_col")
+        if not col:
+            return
+        cells, total = self.affected_cells_for(issue, limit=10)
+        samples: list[tuple[Any, str]] = [(c["source_row"], c["value"]) for c in cells[:10]]
+        if not samples:
+            samples = [(None, str(v)) for v in (issue.payload.get("samples") or [])[:10]]
+        dlg = InterpretColumnDialog(
+            issue.column_label, list(issue.payload.get("options") or ["text"]), max(total, issue.count), samples,
+            self.lang, preselect=issue.payload.get("preselect"), parent=self,
+        )
+        if self._exec_dialog(dlg) and dlg.selected_mode():
+            self.apply_column_interpretation(int(col), dlg.selected_mode())
+
+    def apply_column_interpretation(self, source_col: int, mode: str) -> None:
+        """Set the mapping's ``expected_data_type`` for one physical source column (draft edit, marks stale)."""
+        if mode not in ("text", "decimal", "date"):
+            return
+        self._set_column_override(f"col:{int(source_col)}", mode)
+        mode_name = t({"text": "interp_text", "decimal": "override_decimal", "date": "override_date"}[mode], self.lang)
+        self.statusBar().showMessage(t("res_interp_done", self.lang, column=letter_of(self.state, SOURCE, int(source_col)), mode=mode_name))
+
+    def open_correct_cells_dialog(self, issue: Issue) -> None:
+        cells, total = self.affected_cells_for(issue)
+        if not cells:
+            self.statusBar().showMessage(t("res_corr_unavailable", self.lang))
+            return
+        dlg = CorrectCellsDialog(cells, self.lang, total=total, parent=self)
+        if self._exec_dialog(dlg):
+            self.stage_corrections(dlg.corrections())
+
+    def _sync_corrections_view(self) -> None:
+        self.view_preflight.set_corrections_state(len(self._pending_corrections), len(self.state.get("cell_corrections") or []))
+
+    def stage_corrections(self, corrections: list[dict[str, Any]]) -> int:
+        """Hold validated corrections as pending; they only reach the plan through apply_pending_corrections."""
+        for c in corrections:
+            self._pending_corrections[(int(c["source_row"]), int(c["source_col"]))] = dict(c)
+        self._sync_corrections_view()
+        return len(self._pending_corrections)
+
+    def apply_pending_corrections(self) -> int:
+        if not self._pending_corrections:
+            return 0
+        merged = {(int(c["source_row"]), int(c["source_col"])): c for c in self.state.get("cell_corrections") or []}
+        merged.update(self._pending_corrections)
+        applied = len(self._pending_corrections)
+        self._pending_corrections = {}
+        self.state["cell_corrections"] = [merged[k] for k in sorted(merged)]
+        self._sync_corrections_view()
+        self._refresh_preflight_validity()  # one transition to "results out of date"
+        self.statusBar().showMessage(t("res_corr_applied_msg", self.lang, count=applied))
+        return applied
+
+    def discard_pending_corrections(self) -> None:
+        self._pending_corrections = {}
+        self._sync_corrections_view()
+
+    def remove_applied_corrections(self) -> None:
+        had = bool(self.state.get("cell_corrections"))
+        self._pending_corrections = {}
+        self.state["cell_corrections"] = []
+        self._sync_corrections_view()
+        if had:
+            self._refresh_preflight_validity()
+            self.statusBar().showMessage(t("res_corr_removed_msg", self.lang))
+
+    def _reset_corrections(self) -> None:
+        if self._pending_corrections or self.state.get("cell_corrections"):
+            self._pending_corrections = {}
+            self.state["cell_corrections"] = []
+            self._sync_corrections_view()
+
+    def propose_new_output_file(self) -> Path | None:
+        """Switch the output path to a unique, non-existing file next to the chosen one (never overwrites)."""
+        current = self.view_sources.ed_target.text().strip()
+        if not current:
+            return None
+        new = unique_output_path(current)
+        self.view_sources.ed_target.setText(str(new))
+        self.statusBar().showMessage(t("res_new_output_done", self.lang, name=new.name))
+        return new
+
+    def switch_to_new_output_workbook(self) -> Path | None:
+        """K17 safe alternative: write a new workbook instead of updating the master. Only on explicit click."""
+        current = self.view_sources.ed_target.text().strip()
+        if not current:
+            return None
+        new = unique_output_path(current) if Path(current).exists() or Path(current).suffix.lower() != ".xlsx" else Path(current)
+        self.view_sources.ed_target.setText(str(new))
+        combo = self.view_sources.cmb_mode
+        combo.setCurrentIndex(combo.findData("generate"))
+        self._sync_sources_state()
+        if self.state.get("source_headers") and not self.state.get("active_set_name"):
+            self._apply_automap(list(self.state["source_headers"]))
+        self.statusBar().showMessage(t("res_write_new_done", self.lang, name=new.name))
+        return new
 
     def start_health_check(self) -> None:
         def _done(health: dict[str, Any]) -> None:
@@ -1532,6 +1704,7 @@ class MainWindow(QMainWindow):
             period_semantics=cfg["period_semantics"],
             control_roles=roles,
             currency_policy={**(panel or {}).get("currency_policy", {}), "default_currency": cfg["default_currency"]},
+            cell_corrections=list(state.get("cell_corrections") or []) or None,
         )
         set_ref = (
             {"name": state.get("active_set_name"), "version": state.get("active_set_version"),
@@ -1608,10 +1781,7 @@ class MainWindow(QMainWindow):
             return
         tx = preflight["transaction"]
         acks = self.view_preflight.acknowledgements()
-        confirmed = self._confirm(
-            "transfer_title", "transfer_confirm_warn" if acks else "transfer_confirm",
-            rows=preflight["filtered_row_count"], target=Path(tx["target_path"]).name, warnings=len(acks),
-        )
+        confirmed = self._confirm_text("transfer_title", self.transfer_confirmation_text(preflight, len(acks)))
         if confirmed and self._last_preflight is preflight and self._transfer_block_reason() is None:
             self.start_transfer("ONAYLIYORUM", acks)
 
@@ -1671,8 +1841,28 @@ class MainWindow(QMainWindow):
         if self._confirm("rollback_title", "rollback_confirm", target=Path(tx["target_path"]).name):
             self.start_rollback(tx_id)
 
+    def transfer_confirmation_text(self, preflight: dict[str, Any], warnings: int = 0) -> str:
+        """Mode, file, sheet, expected rows and the consequence the operator is about to authorize."""
+        tx = preflight["transaction"]
+        mode = tx.get("studio_mode") or self.state.get("studio_mode") or "generate"
+        rows = (tx.get("preflight_summary") or {}).get("rows_planned", preflight.get("filtered_row_count"))
+        text = t(
+            "transfer_confirm_full", self.lang, mode=t(f"mode_{mode}", self.lang), file=Path(tx["target_path"]).name,
+            sheet=tx.get("target_sheet") or "-", rows=rows,
+            consequence=t("transfer_conseq_update" if mode == "preserve_update" else "transfer_conseq_generate", self.lang),
+        )
+        if warnings:
+            text += t("transfer_confirm_warnings", self.lang, warnings=warnings)
+        return text
+
     def _confirm(self, title: str, message: str, **kwargs: object) -> bool:
-        box = QMessageBox(QMessageBox.Icon.Question, t(title, self.lang), t(message, self.lang, **kwargs), parent=self)
+        return self._confirm_text(title, t(message, self.lang, **kwargs))
+
+    def _exec_dialog(self, dialog: QDialog) -> bool:
+        return bool(dialog.exec())
+
+    def _confirm_text(self, title: str, text: str) -> bool:
+        box = QMessageBox(QMessageBox.Icon.Question, t(title, self.lang), text, parent=self)
         box.setTextFormat(Qt.TextFormat.PlainText)
         confirm = box.addButton(t("confirm", self.lang), QMessageBox.ButtonRole.AcceptRole)
         cancel = box.addButton(t("cancel", self.lang), QMessageBox.ButtonRole.RejectRole)

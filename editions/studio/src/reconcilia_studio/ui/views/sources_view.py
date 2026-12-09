@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from ...core.readers import WorksheetDiscoveryResult, WorksheetInfo, discover_worksheets
 from ...i18n import t
 from ..models import MatrixTableModel
+from ..resolution import unique_output_path
 from .diagnostic_banner import DiagnosticBanner
 
 
@@ -96,7 +97,14 @@ class SourcesView(QWidget):
         self.cmb_mode.addItem("", "generate")
         self.cmb_mode.addItem("", "preserve_update")
         self.lbl_mode = QLabel()
-        form.addRow(self.lbl_mode, self.cmb_mode)
+        self.lbl_mode_hint = QLabel()
+        self.lbl_mode_hint.setObjectName("MutedLabel")
+        self.lbl_mode_hint.setWordWrap(True)
+        mode_col = QVBoxLayout()
+        mode_col.setSpacing(3)
+        mode_col.addWidget(self.cmb_mode)
+        mode_col.addWidget(self.lbl_mode_hint)
+        form.addRow(self.lbl_mode, mode_col)
 
         root.addWidget(self.grp_io)
 
@@ -129,6 +137,7 @@ class SourcesView(QWidget):
         self.ed_target.textChanged.connect(self._on_target_path_text_changed)
         self.cmb_tgt_sheet.currentIndexChanged.connect(self._on_tgt_combo_changed)
         self.ed_tgt_sheet.textChanged.connect(self._on_tgt_edit_changed)
+        self.cmb_mode.currentIndexChanged.connect(self._on_mode_changed)
         self.retranslate_ui("tr")
 
     def retranslate_ui(self, lang: str) -> None:
@@ -146,6 +155,7 @@ class SourcesView(QWidget):
         self.btn_reload_tgt.setText(t("btn_reload_sheets", lang))
         for index in range(self.cmb_mode.count()):
             self.cmb_mode.setItemText(index, t(f"mode_{self.cmb_mode.itemData(index)}", lang))
+        self._update_mode_hint()
         self.diagnostic_banner.retranslate_ui(lang)
         if self._last_target_discovery is not None:
             self.apply_target_discovery(self._last_target_discovery, preserve_selection=True)
@@ -196,6 +206,24 @@ class SourcesView(QWidget):
     def set_target_path(self, path: str) -> None:
         self.ed_target.setText(path)
         self._load_target_sheets_sync_if_fast()
+
+    def _update_mode_hint(self) -> None:
+        key = "mode_hint_preserve" if self.cmb_mode.currentData() == "preserve_update" else "mode_hint_generate"
+        self.lbl_mode_hint.setText(t(key, self.lang))
+
+    def propose_unique_target(self) -> str | None:
+        """In Generate mode an existing output path is never kept: propose the next free ``name_N.xlsx``."""
+        text = self.ed_target.text().strip()
+        if not text or self.cmb_mode.currentData() != "generate" or not Path(text).exists():
+            return None
+        new = unique_output_path(text)
+        self.ed_target.setText(str(new))
+        self.lbl_mode_hint.setText(t("tgt_renamed_note", self.lang, old=Path(text).name, new=new.name))
+        return str(new)
+
+    def _on_mode_changed(self, _index: int) -> None:
+        self._update_mode_hint()
+        self.propose_unique_target()
 
     def _on_target_path_text_changed(self, text: str) -> None:
         self.target_workbook_changed.emit(text.strip())
@@ -361,6 +389,7 @@ class SourcesView(QWidget):
         p, _ = choose(self, t("lbl_target_file", self.lang), self.ed_target.text(), "Excel (*.xlsx)")
         if p:
             self.set_target_path(p)
+            self.propose_unique_target()
 
     def _trigger_inspect(self) -> None:
         self.on_inspect()

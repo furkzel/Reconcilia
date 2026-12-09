@@ -283,6 +283,9 @@ def cell_key(cell: PlannedCell) -> str:
     return f"?:{v!r}"
 
 
+_BLANK = PlannedCell("E")
+
+
 def kind_label(kind: str) -> str:
     return {"E": "blank", "T": "text", "N": "number", "D": "date", "B": "boolean", "F": "formula", "X": "error"}.get(kind, kind)
 
@@ -637,9 +640,10 @@ def verify_written_output(
         act_row = sc.cells.get(r, {})
         keys = []
         for col, exp in zip(expected.plan.columns, exp_row):
-            act = act_row.get(col.target_col, PlannedCell("E"))
-            keys.append(cell_key(act))
-            if cell_key(act) == cell_key(exp):
+            act = act_row.get(col.target_col, _BLANK)
+            ak = cell_key(act)
+            keys.append(ak)
+            if ak == cell_key(exp):
                 matched += 1
             else:
                 total += 1

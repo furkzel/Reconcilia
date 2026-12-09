@@ -4,6 +4,29 @@ All notable changes to **Reconcilia — Actuarial Data Operations** are document
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.1] — Operational quality release
+
+### Fixed — transfers that passed preflight and then rolled back (K24)
+- **Root causes reproduced with synthetic workbooks and fixed:** (1) a header-substring heuristic marked any column whose name contained `NO`, `ID`, `TC`, `POL` or `KOD` (also `PAID_AMOUNT`, `PROVIDER`) as an identifier and wrote its numbers as text; (2) text that starts with `-`, `+`, `=` or `@` (for example a `-` placeholder or a `+90…` phone number) was written with a literal leading apostrophe. Both changed the data, so the post-write check correctly rejected the transfer and rolled it back. Identifier detection is now token-based (`PARTNER_NO`, `Police No`), numbers stay numbers unless the operator chooses the Text interpretation, and formula-like text is stored unchanged with Excel's quote-prefix protection.
+- **K24 now verifies the approved expected output, cell by cell.** Before writing, every output cell (mapped columns, constants, explicit type choices, working-data corrections) is planned with its exact Excel representation and the plan's fingerprint is bound to the approval. After writing, the persisted worksheet is parsed independently (not through the inferring reader) and every written cell, the row count and order, extra rows, the unchanged pre-existing rows and the untouched workbook parts are compared. Genuine changes (changed cell or constant, swapped/missing/extra rows, number→text, lost digits, changed existing content) still block and roll back.
+- **Exact numbers:** Generate mode no longer drops the 17th significant digit (XlsxWriter's default `%.16G`). Values Excel cannot hold exactly (more than 15 significant digits, dates before 1900‑03‑01) are reported at preflight with a Text-interpretation fix instead of being rounded.
+- **1904 workbooks:** dates appended to a 1904-date-system target are stored in that system.
+- **Failure evidence:** a failed post-write check records stage, failed checks and up to 50 exact locations (cell, column, header, source row, expected vs found kind — no values) before rollback; the failed receipt survives restart, shows 0 committed rows and whether the target was restored or the new file removed. The recovery journal now records the true rollback outcome.
+
+### Fixed — error presentation (OP01)
+- Errors are classified structurally (typed engine errors) instead of by message text. A read-back mismatch is no longer reported as "the target may be locked" (the word "block" contained "lock"). Genuine locks, permission problems, changed source/target, expired approvals, missing recovery evidence, cancellations and verification failures each get their own message and next step.
+
+### Workbook compatibility (K17)
+- Capability-based instead of feature-list-based: security and protection risks still block (unsafe packages, digital signatures, ActiveX, embedded OLE objects, write-reservation, protected target sheet, refreshable query on the target sheet). Charts, drawings, pivots, names, comments, links and macros elsewhere are kept byte-for-byte and proven unchanged after the write. Tables and filters ending on the last row are extended to the new rows (including the hidden filter name); tables with totals rows or calculated columns block with a safe alternative. The openpyxl update path was retired; the preserving writer is the only update writer.
+
+### Mapping, roles and reconciliation
+- Physical column identity: mapping rows show `letter · header`, repeated headers (two `partner` columns) are paired by occurrence and never share a type choice, and source and target columns are both editable. Explicit sheet selections never fall back to the first sheet.
+- K07 always reconciles record counts, also without an amount column ("No amount column selected — record verification still required"). Amount and breakdown roles are source columns resolved to the target columns that receive them; reordered or sparse mappings reconcile correctly and an unwritten amount role blocks.
+- Generate mode never overwrites an existing file.
+
+### In-app resolution
+- (see UI notes) Type interpretation per column, transaction-local cell corrections (bound to the approval, re-validated, never written to the source file), and one explicit preflight rerun after all corrections.
+
 ## [2.0.0] — Reconcilia v2.0 Stable
 
 ### Workflow (Studio)

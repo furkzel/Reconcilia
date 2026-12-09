@@ -147,14 +147,15 @@ def test_ambiguous_mixed_column_blocks_until_explicit_override_and_persists_in_s
     win.navigate_to("transfer", step=2)
     win.run_preflight()
     app.processEvents()
-    assert win.view_preflight.diagnostic_banner.isVisible()
+    ambiguous = win.view_preflight.find_issue(category="ambiguous_date_column")
+    assert ambiguous is not None and ambiguous.finding is not None
     assert not win.view_transfer.btn_transfer.isEnabled()
     last_tx = win.engine.get_transaction(win.state["last_tx_id"])
     assert last_tx["state"] == "PREFLIGHT_BLOCKED"
 
     # Click contextual resolution action 'use_numeric_id' on the preflight banner
     runs_before = win.preflight_run_count
-    win._handle_diagnostic_action("use_numeric_id", win.view_preflight.diagnostic_banner.current_finding(), origin="preflight")
+    win.view_preflight.trigger(ambiguous, "use_numeric_id")
     _wait_all_workers(win, app)
     assert win.state["column_overrides"].get("col:2") == "numeric_id"  # physical key (KARMA_ALAN is column B)
     # S01: a diagnostic correction never starts a heavy preflight; the old result is kept but stale.
@@ -314,7 +315,7 @@ def test_preflight_failure_preserves_state_and_recovers_on_rerun(tmp_path: Path)
     assert win.view_sources.ed_source.text() == str(src)
     assert len(win.state["mappings"]) == 2
     assert not win.view_transfer.btn_transfer.isEnabled()
-    assert win.view_preflight.diagnostic_banner.isVisible()
+    assert win.view_preflight.issues  # the failure is explained in the unified list, not a separate banner
 
     # Repair target by switching to generate mode & deleting corrupt file -> immediate rerun succeeds cleanly
     tgt.unlink()
