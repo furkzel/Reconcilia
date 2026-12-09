@@ -63,7 +63,8 @@ ALL_CAPABILITY_FEATURES = BLOCK_CAPABILITY_FEATURES + (
 
 # Priority of the issue kind that supplies the text/primary action when evidence is merged (lower wins).
 _KIND_PRIORITY = {
-    "diagnostic": 0, "type_conflict": 1, "not_representable": 2, "invalid_amount": 3, "unprotected_id": 4,
+    "diagnostic": 0, "type_conflict": 1, "not_representable": 2, "text_as_type": 2, "invalid_amount": 3,
+    "unprotected_id": 4,
 }
 
 DIAG_ACTION_LABEL_KEYS = {
@@ -74,8 +75,11 @@ ACTION_LABEL_KEYS = {
     "interpret": "res_act_interpret", "correct_cells": "res_act_correct", "new_output": "res_act_new_output",
     "write_new_output": "res_act_write_new", "open_mapping": "res_act_open_mapping",
     "choose_amount": "res_act_choose_amount", "remove_corrections": "res_act_remove_corrections",
+    "text_as_decimal": "res_act_as_decimal", "text_as_date": "res_act_as_date", "keep_text": "res_act_keep_text",
     **DIAG_ACTION_LABEL_KEYS,
 }
+# Interpretation chosen by each "text stored where a number/date is expected" action (K05 text-as-type warning).
+TEXT_AS_ACTION_MODES = {"text_as_decimal": "decimal", "text_as_date": "date", "keep_text": "text"}
 
 
 def control_name(cid: str, lang: str) -> str:
@@ -86,6 +90,64 @@ def control_name(cid: str, lang: str) -> str:
 
 def action_label(action_id: str, lang: str) -> str:
     return t(ACTION_LABEL_KEYS.get(action_id, "res_act_open_mapping"), lang)
+
+
+# --------------------------------------------------------------------------- localized control findings
+
+# code -> (message key, regex over the engine's English technical message that supplies the placeholders).
+# The engine text stays available as technical detail (tooltip / details); operators read the localized sentence.
+_FINDING_SPECS: dict[str, tuple[str, str | None]] = {
+    "K11_LARGE_CLAIM": ("res_fnd_k11_large", r"Amount (?P<amount>\S+) >= (?P<threshold>\S+?)\.?$"),
+    "K11_BENFORD_MAD": ("res_fnd_k11_benford", r"MAD (?P<value>\S+) > (?P<threshold>\S+?)\.?$"),
+    "K11_Z_ANOMALY": ("res_fnd_k11_z", r"z-score (?P<value>\S+) > (?P<threshold>\S+?)\.?$"),
+    "K06_UNPROTECTED_ID": ("res_fnd_k06_id", None),
+    "K06_NUMERIC_LONG_ID": ("res_fnd_k06_long", None),
+    "K09_KEY_COLLISION": ("res_fnd_k09_collision", None),
+    "K09_BLANK_KEY": ("res_fnd_k09_blank", None),
+    "K09_EXACT_DUP_ROW": ("res_fnd_k09_dup", None),
+    "K18_INVALID_CURRENCY": ("res_fnd_k18_invalid", r"code (?P<code>.+?)\.?$"),
+    "K18_MIXED_CURRENCIES": ("res_fnd_k18_mixed", r"\[(?P<currencies>.*)\]"),
+    "K19_PARSE_FAILURE": ("res_fnd_k19_parse", None),
+    "K19_FORBIDDEN_AMOUNT_TYPE": ("res_fnd_k19_type", None),
+    "K10_OUT_OF_BOUNDS": ("res_fnd_k10_bounds", r"Date (?P<date>\S+) outside \[(?P<low>[^,\]]+), (?P<high>[^\]]+)\]"),
+    "K08_REPORT_BEFORE_LOSS": ("res_fnd_k08_report", r"Report date (?P<report>\S+) < loss date (?P<loss>\S+?)\.?$"),
+    "K04_BLANK_MANDATORY": ("res_fnd_k04_blank", r"^(?P<blanks>\d+) blank"),
+    "K05_TEXT_AS_NUMBER": ("res_fnd_k05_text_number", r"^(?P<count>\d+) "),
+    "K05_TEXT_AS_DATE": ("res_fnd_k05_text_date", r"^(?P<count>\d+) "),
+    "K05_TYPE_DECIMAL": ("res_fnd_k05_type_decimal", r"^(?P<count>\d+) "),
+    "K05_TYPE_DATE": ("res_fnd_k05_type_date", r"^(?P<count>\d+) "),
+}
+
+
+def localize_finding(finding: dict[str, Any], lang: str, count: int = 1) -> str | None:
+    """Operator-language sentence for a known control finding code, or None when the code has no template."""
+    spec = _FINDING_SPECS.get(str(finding.get("code")))
+    if spec is None:
+        return None
+    key, pattern = spec
+    params: dict[str, Any] = {"count": count, "blanks": count}
+    for name in ("amount", "threshold", "value", "code", "currencies", "date", "low", "high", "report", "loss"):
+        params[name] = "—"
+    match = re.search(pattern, str(finding.get("message") or "")) if pattern else None
+    found = {k: v for k, v in (match.groupdict() if match else {}).items() if v is not None}
+    for name, value in found.items():
+        params[name] = int(value) if name in ("count", "blanks") else value.replace("'", "").replace('"', "")
+    try:
+        return t(key, lang, **params)
+    except (KeyError, IndexError, ValueError):  # never fail rendering on an unexpected template/message pairing
+        return None
+
+
+def localize_findings(findings: list[dict[str, Any]], lang: str) -> str:
+    """One localized line per finding code (counts aggregated); falls back to the engine text for unknown codes."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for f in findings:
+        groups.setdefault(str(f.get("code")), []).append(f)
+    lines = []
+    for items in groups.values():
+        text = localize_finding(items[0], lang, count=len(items))
+        lines.append(text if text else str(items[0].get("message") or ""))
+    return "\n".join(line for line in lines if line)
 
 
 # --------------------------------------------------------------------------- output file names
@@ -251,6 +313,9 @@ class _Builder:
                 controls=[cid], codes=[str(code)], detail=message, message=message or "—", name=control_name(cid, self.lang),
             )
             issue.title = control_name(cid, self.lang)
+            localized = localize_finding(items[0], self.lang, count=len(items))
+            if localized:
+                issue.body = localized  # the engine's English text stays only as technical detail (tooltip)
             self.add(issue)
 
     def _c_k01(self, res: dict[str, Any], findings: list[dict[str, Any]], status: str) -> bool:
@@ -303,6 +368,23 @@ class _Builder:
                     action="interpret" if src else None, actions=["correct_cells"] if src else [],
                     payload={"source_col": src, "options": ["text", other], "preselect": None, "expected": expected,
                              "rows": rows, "samples": [f.get("sample_value")] if f.get("sample_value") else []},
+                    detail=str(f.get("message") or ""),
+                ))
+            elif code in ("K05_TEXT_AS_NUMBER", "K05_TEXT_AS_DATE"):
+                info = columns.get(str(f.get("col_ref"))) or {}
+                src = _col_int(info.get("source_col"))
+                if not src:
+                    self._generic("K05", [f], status)
+                    continue
+                number = code.endswith("NUMBER")
+                rows = [int(r) for r in info.get("text_rows") or [] if isinstance(r, int)]
+                self.add(self.make(
+                    f"data:source:{src}", "text_as_type", SEV_REVIEW, "data",
+                    "res_text_as_num_t" if number else "res_text_as_date_t",
+                    "res_text_as_num_b" if number else "res_text_as_date_b",
+                    role=SOURCE, column=src, count=int(info.get("text_count") or 1), rows=rows, controls=["K05"],
+                    codes=[code], action="text_as_decimal" if number else "text_as_date", actions=["keep_text"],
+                    payload={"source_col": src, "expected": "DECIMAL" if number else "DATE", "rows": rows, "samples": []},
                     detail=str(f.get("message") or ""),
                 ))
             elif code.startswith("K05_NOT_REPRESENTABLE_"):
@@ -544,7 +626,9 @@ def build_resolution(
             issue.location = b.location(issue.role, issue.column, issue.rows, str(issue.payload.get("rows_hint") or ""))
     out.issues = sorted(
         b.issues.values(),
-        key=lambda i: (CATEGORY_ORDER.index(i.category) if i.category in CATEGORY_ORDER else 9, i.role,
-                       i.column or 0, _SEV_RANK[i.severity], i.key),
+        # Most severe first: "cannot safely transfer" and blocking corrections must never sit below the fold behind
+        # informational review items. Within one severity the order is by category, role and column.
+        key=lambda i: (_SEV_RANK[i.severity], CATEGORY_ORDER.index(i.category) if i.category in CATEGORY_ORDER else 9,
+                       i.role, i.column or 0, i.key),
     )
     return out

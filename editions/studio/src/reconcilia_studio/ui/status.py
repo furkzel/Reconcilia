@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..core.reporting import mismatch_difference
 from ..i18n import t
 from ..tx.engine import error_kind
 
@@ -113,19 +114,20 @@ def _mismatch_line(item: dict[str, Any], lang: str) -> str:
     if column:
         where.append(t("fail_loc_column", lang, column=column))
     head = ", ".join(where) or str(item.get("code") or item.get("category") or "?")
-    if item.get("expected_kind") or item.get("actual_kind"):
-        head += ": " + t(
-            "fail_loc_kinds", lang, expected=item.get("expected_kind") or "?", actual=item.get("actual_kind") or "?",
-        )
-    return head
+    difference = mismatch_difference(item, lang)
+    return f"{head}: {difference}" if difference else head
 
 
-def failure_lines(tx: dict[str, Any] | None, lang: str, max_mismatches: int = 5) -> list[str]:
-    """Plain-language receipt lines for a failed transfer (defensive: every ``failure`` field is optional)."""
+def failure_lines(
+    tx: dict[str, Any] | None, lang: str, max_mismatches: int = 5, include_rows: bool = True,
+) -> list[str]:
+    """Plain-language receipt lines for a failed transfer (defensive: every ``failure`` field is optional).
+
+    ``include_rows`` adds the leading "rows committed: 0" line; the receipt card shows that statement itself."""
     tx = tx or {}
     failure = tx.get("failure") if isinstance(tx.get("failure"), dict) else {}
     outcome = failure.get("outcome") or tx.get("state") or ""
-    lines = [t("fail_rows_committed", lang)]
+    lines = [t("fail_rows_committed", lang)] if include_rows else []
     if outcome == "UNCERTAIN_REQUIRES_RECOVERY" or tx.get("state") == "UNCERTAIN_REQUIRES_RECOVERY":
         lines.append(t("fail_target_uncertain", lang))
     elif failure.get("target_restored"):
