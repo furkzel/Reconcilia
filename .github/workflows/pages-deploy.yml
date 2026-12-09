@@ -49,7 +49,18 @@ jobs:
         with:
           python-version: '3.13'
       - name: Compute deterministic candidate package metadata (ephemeral, never uploaded)
-        run: python -B packaging/build_text_release.py --out .local/release-meta
+        env:
+          REL_TAG: ${{ inputs.approved_release_tag }}
+        run: |
+          if [ "${{ inputs.enable_txt_downloads }}" = "true" ] && [ -n "$REL_TAG" ]; then
+            # Rebuild from the approved tag's own commit, so release contents are compared with that commit.
+            git fetch --force --no-tags origin "refs/tags/$REL_TAG:refs/tags/$REL_TAG"
+            git worktree add --detach "$RUNNER_TEMP/reltag" "$REL_TAG"
+            (cd "$RUNNER_TEMP/reltag" && python -B packaging/build_text_release.py --out .local/release-meta)
+            mkdir -p .local && cp -r "$RUNNER_TEMP/reltag/.local/release-meta" .local/release-meta
+          else
+            python -B packaging/build_text_release.py --out .local/release-meta
+          fi
       - name: Merge approved GitHub Release wheels.zip and SHA256SUMS metadata
         if: ${{ inputs.enable_txt_downloads == true }}
         env:
@@ -63,6 +74,8 @@ jobs:
           fi
           gh release view "$REL_TAG" --repo "$GH_REPO" --json assets > .local/release-meta/gh-assets.json
           gh release download "$REL_TAG" --repo "$GH_REPO" -p SHA256SUMS.txt -O .local/release-meta/release-SHA256SUMS.txt
+          mkdir -p .local/release-download
+          gh release download "$REL_TAG" --repo "$GH_REPO" -p "Reconcilia-*-TXT.zip" -D .local/release-download
           python -B - << 'PY'
           import hashlib, json, os
           from pathlib import Path
@@ -76,11 +89,25 @@ jobs:
                   sums[name.strip()] = digest.strip()
           manifest = json.loads((meta_dir / "package-manifest.json").read_text())
           ver = manifest["version"]
-          # Verify freshly built deterministic source ZIPs and CHANGELOG match the GitHub release bit-for-bit
+          # Verify the released source ZIPs against a fresh build of the tag's commit. Every archive member must
+          # match exactly (names, order, bytes, CRC-32, size, timestamps); only the compressed byte stream may
+          # differ, because zlib implementations encode identical deflate input differently. The published
+          # SHA-256 must match the downloaded bytes, and the manifest carries the published values.
+          import zipfile
           for pkg in manifest["packages"]:
               fn = pkg["filename"]
-              assert sums.get(fn) == pkg["sha256"], f"Release SHA mismatch for {fn}"
-              assert gh_assets.get(fn) == pkg["bytes"], f"Release size mismatch for {fn}"
+              rel = Path(".local/release-download") / fn
+              rel_bytes = rel.read_bytes()
+              assert hashlib.sha256(rel_bytes).hexdigest() == sums.get(fn), f"Downloaded {fn} does not match SHA256SUMS"
+              assert gh_assets.get(fn) == len(rel_bytes), f"Release size mismatch for {fn}"
+              with zipfile.ZipFile(rel) as za, zipfile.ZipFile(meta_dir / fn) as zb:
+                  ia, ib = za.infolist(), zb.infolist()
+                  assert [i.filename for i in ia] == [i.filename for i in ib], f"Member list mismatch for {fn}"
+                  for x, y in zip(ia, ib):
+                      assert (x.CRC, x.file_size, x.date_time) == (y.CRC, y.file_size, y.date_time), f"Member metadata mismatch {fn}:{x.filename}"
+                      assert za.read(x) == zb.read(y), f"Member content mismatch {fn}:{x.filename}"
+              pkg["sha256"] = sums[fn]
+              pkg["bytes"] = len(rel_bytes)
               pkg["category"] = "txt-source"
           ch_bytes = (meta_dir / "CHANGELOG.txt").read_bytes()
           ch_sha = hashlib.sha256(ch_bytes).hexdigest()
