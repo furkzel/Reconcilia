@@ -1,4 +1,34 @@
-# Offline Package & Air-Gapped Installation Verification — Reconcilia v2.0
+# Offline Package & Air-Gapped Installation Verification — Reconcilia v2.0.1
+
+## v2.0.1 Release Package Verification
+
+Release assets (URL pattern `https://github.com/<owner>/Reconcilia/releases/download/v2.0.1/<file>`):
+
+| Asset | Size (bytes) | SHA-256 |
+|---|---|---|
+| `Reconcilia-Excel-2.0.1-TXT.zip` | `TBD-MEASURED` | `TBD-MEASURED` |
+| `Reconcilia-Studio-2.0.1-TXT.zip` | `TBD-MEASURED` | `TBD-MEASURED` |
+| `wheels.zip` | `TBD-MEASURED` | `TBD-MEASURED` |
+| `SHA256SUMS.txt` | `TBD-MEASURED` | n/a (lists the others) |
+| `CHANGELOG.txt` | `TBD-MEASURED` | `TBD-MEASURED` |
+
+The authoritative sizes and hashes are the values in the published `SHA256SUMS.txt`. Verify an air-gapped installation as follows, using only the two Studio archives, on Windows x64 CPython 3.12, 3.13 or 3.15 (3.14 is rejected):
+
+```powershell
+$root = "$HOME\Work"
+Get-FileHash "$root\Reconcilia-Studio-2.0.1-TXT.zip", "$root\wheels.zip" -Algorithm SHA256
+Get-Content "$root\SHA256SUMS.txt"
+Expand-Archive -LiteralPath "$root\Reconcilia-Studio-2.0.1-TXT.zip" -DestinationPath "$root\Reconcilia"
+Expand-Archive -LiteralPath "$root\wheels.zip" -DestinationPath "$root\wheels"
+python -B "$root\Reconcilia\Reconcilia.txt" --check --wheelhouse "$root\wheels" --lang en
+python -B "$root\Reconcilia\Reconcilia.txt" --wheelhouse "$root\wheels" --lang en
+```
+
+Upgrade from 2.0.0: extract the 2.0.1 archives into new folders and run `python -B "<new folder>\Reconcilia.txt" --repair --wheelhouse "<new wheels folder>" --lang en`. The workspace and history are preserved, and 2.0.0 ledgers were verified to remain readable and undoable. Recorded results of the 2.0.1 offline installation run: `TBD-MEASURED`.
+
+The sections below are the historical record of the original `2.0.0rc1` packaging run and are kept unchanged as evidence of that run; they do not describe the 2.0.1 assets.
+
+---
 
 ## Packaging & SBOM Artifacts
 

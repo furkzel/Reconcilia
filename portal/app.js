@@ -16,20 +16,20 @@
         ["#docs", "Kılavuz"],
         ["#governance", "Lisans & Güvenlik"]
       ],
-      statusCandidate: "Kararlı Sürüm (2.0.1) — Kurumsal imza, lisans ve genel yayın onayı bekleniyor (publication_authorized=false).",
+      statusCandidate: "Reconcilia v2.0.1 — Kurumsal imza, lisans ve genel yayın onayı bekleniyor (publication_authorized=false).",
       statusQa: "Yerel QA Önizlemesi Aktif — Yalnızca localhost üzerinden doğrulanan .zip/.txt dosyaları etkin.",
-      statusPublished: "Kararlı Sürüm (2.0.1) — Studio TXT + wheels.zip (CPython 3.12, 3.13, 3.15 x64) indirmeleri etkin.",
+      statusPublished: "Reconcilia v2.0.1 — Studio TXT + wheels.zip (CPython 3.12, 3.13, 3.15 x64) indirmeleri etkin.",
       pillCandidate: "! 2.0.1 · Onay Bekliyor",
       pillQa: "✓ 2.0.1 · Yerel QA Önizleme",
       pillPublished: "✓ 2.0.1 · Studio & TXT Etkin",
-      heroKicker: "ÇEVRİMDIŞI AKTÜERYAL VERİ OPERASYONLARI · V2.0 KARARLI",
+      heroKicker: "ÇEVRİMDIŞI AKTÜERYAL VERİ OPERASYONLARI · V2.0.1",
       heroTitle: "Çift motorlu, geri alınabilir ve denetlenebilir aktüeryal veri aktarımı.",
       heroLead:
-        "Reconcilia; Excel VBA ve çevrimdışı Windows Python Studio sürümlerini ortak sözleşmeler, K01–K30 bütünlük kontrolleri, A1–A9 analitikleri ve doğrulanabilir atomik geri alma (Rollback) ile birleştirir.",
+        "Reconcilia; Excel VBA ve çevrimdışı Windows Python Studio sürümlerini ortak sözleşmeler, K01–K30 bütünlük kontrolleri, A1–A9 analitikleri ve doğrulanabilir atomik geri alma (Rollback) ile birleştirir. v2.0.1 ile sorunlar uygulama içindeki Çözüm Merkezi'nde giderilir ve yazılan her hücre önceden planlanan çıktıyla karşılaştırılır.",
       ctaDownloads: "Paketler & SHA-256",
       ctaDocs: "Kurulum Kılavuzu",
       specs: [
-        ["Kararlı Sürüm", "2.0.1"],
+        ["Sürüm", "2.0.1"],
         ["Çalışma Modu", "%100 Çevrimdışı / Yerel"],
         ["Desteklenen Python", "CPython 3.12 · 3.13 · 3.15 x64"],
         ["Kontroller & Analitik", "K01–K30 · A1–A9"],
@@ -54,9 +54,9 @@
           title: "Reconcilia Studio",
           body: "Onaylı Windows x64 CPython 3.12, 3.13 veya 3.15 ile yerel .venv içinde çalışan PySide6 masaüstü arayüzü ve headless CLI.",
           bullets: [
-            "Exact Decimal hassasiyeti (1000 basamağa kadar) ve K17 OOXML ön geçidi.",
-            "SQLite WAL günlüğü + SHA-256 yedek doğrulamalı ROLLED_BACK_VERIFIED geri alma.",
-            "Büyük veri kümeleri, A1–A9 ısı haritası/üçgen analitiği ve otomasyon CLI'ı."
+            "Exact Decimal hassasiyeti (1000 basamağa kadar) ve yetenek tabanlı K17 çalışma kitabı uyum denetimi.",
+            "SQLite WAL günlüğü, hücre hücre K24 doğrulaması ve başarısız denetimde otomatik, doğrulanmış geri alma (ROLLED_BACK_VERIFIED).",
+            "Çözüm Merkezi (sütun yorumlama, yalnızca bu aktarıma özel hücre düzeltmeleri), A1–A9 analitiği ve otomasyon CLI'ı."
           ]
         }
       ],
@@ -65,7 +65,7 @@
         ["Çalışma Ortamı", "Windows x64 + Microsoft Excel Desktop", "Windows x64 + CPython 3.12 / 3.13 / 3.15 + wheels.zip"],
         ["Arayüz", "Excel içi Görev Paneli & Kontroller / Denetim sayfaları", "PySide6 Masaüstü (5+1 sekme) & JSON destekli CLI"],
         ["Hassasiyet", "IEEE-754 Double (15 basamak) + VBA Decimal", "Python Exact Decimal (varsayılan K30 yuvarlama kontrollü)"],
-        ["Geri Alma (Undo)", "Sayfa anlık yedeği + denetim kaydı", "SHA-256 doğrulamalı atomik dosya değişimi + SQLite WAL"],
+        ["Geri Alma (Undo)", "Sayfa anlık yedeği + denetim kaydı", "SHA-256 doğrulamalı atomik dosya değişimi + hücre hücre K24 doğrulaması + SQLite WAL"],
         ["Makro / Kurum Politikası", "Kurumsal ortamda imzalı .xlsm zorunlu (RT-25)", "Makro gerektirmez; sistem PATH / registry değiştirmez"]
       ],
       capabilitiesTitle: "Temel Operasyonel Yetenekler",
@@ -78,13 +78,13 @@
         },
         {
           tag: "K01–K30",
-          title: "Ön Kontrol ve Formül Savunması",
-          body: "Aktarım öncesi K17 OOXML kontrolü, K21 formül enjeksiyon koruması ve kilitli hedef uyarısı."
+          title: "Ön Kontrol, Çözüm Merkezi ve Formül Savunması",
+          body: "Tek tıkla ön kontrol; sorunlar Çözüm Merkezi'nde konuma göre gruplanır ve her biri için tek eylem sunulur. K17 yetenek denetimi, K21 formül enjeksiyon koruması ve kilitli hedef uyarısı."
         },
         {
           tag: "Geri Alma",
-          title: "Doğrulanmış Atomik Rollback",
-          body: "Dosya kilidi altında SHA-256 yedek doğrulaması ve geri yükleme sonrası byte karşılaştırması."
+          title: "Hücre Hücre Doğrulama ve Atomik Rollback",
+          body: "Yazılan her hücre önceden planlanan çıktıyla karşılaştırılır; fark varsa hedef otomatik ve doğrulanarak geri yüklenir, başarısız makbuz değer içermeyen hücre konumlarını gösterir."
         },
         {
           tag: "A1–A9",
@@ -169,11 +169,15 @@
           cards: [
             {
               title: "4 Adımda İlk Doğrulama",
-              body: "1) Sentetik fixture üretin veya açın (gerçek müşteri/sigortalı verisi kullanmayın). 2) Seti etkinleştirip kaynak/hedef eşlemelerini seçin. 3) Ön Kontrol (Preflight) ile K01–K30 sonucunu doğrulayın. 4) Aktarımı onaylayın ve History üzerinden Geri Al (Undo) ile hedefin ilk durumuna döndüğünü teyit edin."
+              body: "1) Dosyalar ve sayfalar: sentetik dosyaları seçin (gerçek müşteri/sigortalı verisi kullanmayın) ve modu seçin: \"Yeni çalışma kitabı oluştur\" (hiçbir dosyanın üzerine yazmaz) veya \"Var olan sayfaya satır ekle\" (doğrulanmış yedek, geri alma). 2) Eşleştirme. 3) Ön Kontrolü Çalıştır (açık tıklama, değişen plan başına bir kez). 4) Onayla ve Aktar; makbuzu inceleyin, gerekirse Geri Al ile hedefin ilk durumuna döndüğünü teyit edin."
             },
             {
               title: "Headless CLI Kısa Yolu",
               body: "Tekrarlayan denetimli işler için sanal ortam aktifken reconcilia-studio --json preflight / transfer / rollback komutları kullanılabilir."
+            },
+            {
+              title: "Çözüm Merkezi Özeti",
+              body: "Ön kontrol tek bir gruplanmış konu listesi gösterir; her konu için bir eylem vardır: \"Sütunu şu şekilde yorumla…\" (Metin/kimlik, Ondalık, Tarih), \"Hücreleri düzelt…\" (gerekçe, özgün ve önerilen değer, tek \"Düzeltmeleri uygula\"; kaynak dosyaya asla yazılmaz, onaya bağlıdır; kaynak hücre değişirse reddedilir), \"Yeni çıktı dosyası seç\" ve çalışma kitabı güvenle güncellenemiyorsa \"Bunun yerine yeni bir çıktı dosyasına yaz (ana çalışma kitabı GÜNCELLENMEZ)\". Tutar sütunu önerilir, ancak yalnızca Kullan'a tıkladığınızda uygulanır. Tüm düzeltmelerden sonra ön kontrolü bir kez yeniden çalıştırın."
             }
           ],
           cmdLabel: "PowerShell — Sentetik Fixture ve CLI Doğrulama",
@@ -189,7 +193,7 @@
             },
             {
               title: "Bilinen Teknik Sınırlar",
-              body: "Sayfa başına Excel sınırı 1.048.576 satırdır. Excel hesapları 15 anlamlı basamak (IEEE-754 Double) kullanırken Studio/Oracle tam Decimal kullanır. Desteklenen Python sürümleri: CPython 3.12, 3.13 ve 3.15 x64. RT-25 Excel kod imzalama ve kurumsal LGPL-3.0 hukuk incelemesi açık maddelerdir."
+              body: "Sayfa başına Excel sınırı 1.048.576 satırdır. Excel hesapları 15 anlamlı basamak (IEEE-754 Double) kullanırken Studio/Oracle tam Decimal kullanır; 15'ten fazla basamaklı değerler ve 1900-03-01 öncesi tarihler metin olarak saklanmalıdır. Güncelleme modu yalnızca son satırın altına ekler; koşullu biçimlendirme, veri doğrulama, adlandırılmış aralıklar ve özet tablo kaynakları yeni satırlara genişletilmez ve Excel hesaplama zincirini açılışta yeniden kurar. Studio'ya Excel COM yazıcısı eklenmedi: güvenle güncellenemeyen çalışma kitapları için Excel sürümünü kullanın. Yönetilen iş istasyonunda kullanıcı kabul testi (UAT) beklemededir ve yetkili bir kullanıcı tarafından yapılmalıdır. RT-25 Excel kod imzalama ve kurumsal LGPL-3.0 hukuk incelemesi açık maddelerdir."
             }
           ],
           cmdLabel: "PowerShell — SHA-256 Hızlı Kontrol",
@@ -197,11 +201,11 @@
         }
       ],
       govTitle: "Sürüm Notları, Lisans ve Güvenlik",
-      govLead: "Kararlı sürüm 2.0.1 durumu, hak sahipliği bildirimi ve üçüncü taraf bileşen envanteri.",
+      govLead: "v2.0.1 durumu, hak sahipliği bildirimi ve üçüncü taraf bileşen envanteri.",
       govCards: [
         {
           title: "Sürüm 2.0.1 & Lisans Durumu",
-          body: "CPython 3.12/3.13/3.15 tam uyumluluğu ve kendi içinde eksiksiz LGPL/MIT/BSD lisans belgeli wheels.zip içerir. İlk-taraf Reconcilia kaynak kodu 'All Rights Reserved' değerlendirme izni altındadır; yönetilen Excel .xlsm için RT-25 imzalama beklenmektedir."
+          body: "v2.0.1: uygulama içi Çözüm Merkezi, hücre hücre K24 doğrulaması ve yetenek tabanlı K17 çalışma kitabı uyumu. CPython 3.12/3.13/3.15 uyumluluğu ve kendi içinde eksiksiz LGPL/MIT/BSD lisans belgeli wheels.zip içerir. İlk-taraf Reconcilia kaynak kodu 'All Rights Reserved' değerlendirme izni altındadır; yönetilen Excel .xlsm için RT-25 imzalama beklenmektedir."
         },
         {
           title: "Çevrimdışı Güvenlik Taahhüdü",
@@ -215,7 +219,7 @@
         ["XlsxWriter", "Excel dışa aktarım", "BSD-2-Clause", "NOTICE.md içinde atıflı"],
         ["PySide6-Essentials, shiboken6", "Studio masaüstü UI (Qt)", "LGPL-3.0-only", "wheels.zip içinde LGPL/GPL + kaynak teklifi dahil; kurum politikası onayı önerilir"]
       ],
-      footerNote: "Reconcilia v2.0 Kararlı · Tamamen Çevrimdışı · Yalnızca Sentetik Önizleme"
+      footerNote: "Reconcilia v2.0.1 · Tamamen Çevrimdışı · Yalnızca Sentetik Önizleme"
     },
     en: {
       skipLink: "Skip to content",
@@ -229,20 +233,20 @@
         ["#docs", "Documentation"],
         ["#governance", "Governance"]
       ],
-      statusCandidate: "Stable Release (2.0.1) — Corporate signing, licensing, and public release approval pending (publication_authorized=false).",
+      statusCandidate: "Reconcilia v2.0.1 — Corporate signing, licensing, and public release approval pending (publication_authorized=false).",
       statusQa: "Local QA Preview Active — Verified .zip/.txt artifacts enabled strictly over localhost.",
-      statusPublished: "Stable Release (2.0.1) — Authorized Studio TXT + wheels.zip (CPython 3.12, 3.13, 3.15 x64) downloads active.",
+      statusPublished: "Reconcilia v2.0.1 — Authorized Studio TXT + wheels.zip (CPython 3.12, 3.13, 3.15 x64) downloads active.",
       pillCandidate: "! 2.0.1 · Approval Pending",
       pillQa: "✓ 2.0.1 · Local QA Preview",
       pillPublished: "✓ 2.0.1 · Studio & TXT Active",
-      heroKicker: "OFFLINE ACTUARIAL DATA OPERATIONS · V2.0 STABLE",
+      heroKicker: "OFFLINE ACTUARIAL DATA OPERATIONS · V2.0.1",
       heroTitle: "Dual-engine, reversible, and auditable actuarial spreadsheet operations.",
       heroLead:
-        "Reconcilia pairs native Excel VBA with an offline Windows Python Studio app under shared data contracts, K01–K30 integrity checks, A1–A9 analytics, and verified atomic rollback.",
+        "Reconcilia pairs native Excel VBA with an offline Windows Python Studio app under shared data contracts, K01–K30 integrity checks, A1–A9 analytics, and verified atomic rollback. v2.0.1 adds an in-app Resolution Center and cell-by-cell verification of every written cell.",
       ctaDownloads: "Packages & Checksums",
       ctaDocs: "Installation Guide",
       specs: [
-        ["Stable Version", "2.0.1"],
+        ["Version", "2.0.1"],
         ["Execution Mode", "100% Offline / Local"],
         ["Supported Python", "CPython 3.12 · 3.13 · 3.15 x64"],
         ["Controls & Analytics", "K01–K30 · A1–A9"],
@@ -267,9 +271,9 @@
           title: "Reconcilia Studio",
           body: "Local PySide6 desktop GUI and headless CLI running in an isolated .venv on approved Windows x64 CPython 3.12, 3.13, or 3.15.",
           bullets: [
-            "Exact Decimal precision (up to 1000 digits) with K17 OOXML gate.",
-            "SQLite WAL transaction journal and SHA-256 verified atomic rollback (ROLLED_BACK_VERIFIED).",
-            "High-volume transfers, A1–A9 loss triangles/heatmaps, and automation CLI."
+            "Exact Decimal precision (up to 1000 digits) with a capability-based K17 workbook compatibility check.",
+            "SQLite WAL journal, cell-by-cell K24 verification and automatic verified rollback on a failed check (ROLLED_BACK_VERIFIED).",
+            "Resolution Center (column interpretation, transaction-local cell corrections), A1–A9 analytics, and automation CLI."
           ]
         }
       ],
@@ -278,7 +282,7 @@
         ["Runtime", "Windows x64 + Microsoft Excel Desktop", "Windows x64 + CPython 3.12 / 3.13 / 3.15 + wheels.zip"],
         ["Interface", "In-Excel Task Pane + Controls/Audit sheets", "PySide6 Desktop (5+1 tabs) + JSON-capable CLI"],
         ["Numeric Model", "IEEE-754 Double (15 digits) + VBA Decimal", "Python Exact Decimal (contract-governed rounding)"],
-        ["Rollback Safety", "Sheet snapshot backup + audit log", "Atomic file replace + SHA-256 pre/post verify + SQLite WAL"],
+        ["Rollback Safety", "Sheet snapshot backup + audit log", "Atomic file replace + SHA-256 pre/post verify + cell-by-cell K24 verification + SQLite WAL"],
         ["Enterprise Policy", "Requires corporate code signing (RT-25)", "No VBA macros; zero global PATH or registry edits"]
       ],
       capabilitiesTitle: "Core Operational Capabilities",
@@ -291,13 +295,13 @@
         },
         {
           tag: "K01–K30",
-          title: "Preflight & Formula Defense",
-          body: "Fail-closed K17 OOXML checks, K21 formula-injection neutralization, and lock detection before write."
+          title: "Preflight, Resolution Center & Formula Defense",
+          body: "One-click preflight; issues are grouped by location with one action each in the Resolution Center. Capability-based K17 checks, K21 formula-injection neutralization, and lock detection before write."
         },
         {
           tag: "Rollback",
-          title: "Verified Atomic Recovery",
-          body: "Lock-protected backup SHA-256 verification and post-restore byte fingerprint confirmation."
+          title: "Cell-by-Cell Verification & Atomic Recovery",
+          body: "Every written cell is compared with the output planned before writing; any difference restores the target automatically and verifiably, and the failed receipt lists exact cell locations without values."
         },
         {
           tag: "A1–A9",
@@ -322,7 +326,7 @@
       filterStudio: "Reconcilia Studio",
       screensEmpty: "No bundled preview screenshots are present in this static checkout. Sanitized PNG previews are attached during the Pages site build.",
       closeLabel: "Close",
-      downloadsTitle: "Stable Release Packages & SHA-256",
+      downloadsTitle: "v2.0.1 Release Packages & SHA-256",
       downloadsLead: "Plain-text Reconcilia source archives (.zip/.txt) and the binary third-party wheelhouse (wheels.zip) are kept explicitly separate for security and license clarity.",
       calloutPending:
         "Publication Pending Approval (publication_authorized=false): Public GitHub Pages does not serve downloadable archives yet. Excel .xlsm signing (RT-25) remains separate.",
@@ -382,11 +386,15 @@
           cards: [
             {
               title: "4-Step First Verification",
-              body: "1) Use synthetic fixture workbooks (never real customer records). 2) Activate the transfer set and review column mappings. 3) Run Preflight and inspect K01–K30 statuses. 4) Confirm transfer, inspect the receipt, and run Undo from History."
+              body: "1) Files & sheets: choose synthetic workbooks (never real customer records) and a mode: \"Create new workbook\" (never overwrites a file) or \"Append to existing sheet\" (verified backup, undo available). 2) Mapping. 3) Run Preflight (an explicit click, once per changed plan). 4) Approve & Transfer, inspect the receipt, and run Undo if you want to confirm the target returns to its starting state."
             },
             {
               title: "Headless CLI Execution",
               body: "Run scripted preflight, transfer, analytics, and rollback steps via python -B -m reconcilia_studio --json from the installed .venv."
+            },
+            {
+              title: "Resolution Center Summary",
+              body: "Preflight shows one grouped issue list with one action per issue: \"Interpret column as…\" (Text/identifier, Decimal, Date), \"Correct cells…\" (reason, original vs proposed value, a single \"Apply corrections\"; never written to the source file, bound to the approval, rejected if the source cell changes), \"Choose a new output file\", and, when a workbook cannot be updated safely, \"Write to a new output file instead (master NOT updated)\". The amount column is suggested and applied only when you click Use. After all corrections, run preflight once more."
             }
           ],
           cmdLabel: "PowerShell — CLI Preflight & Rollback",
@@ -402,7 +410,7 @@
             },
             {
               title: "Known Technical Boundaries",
-              body: "Maximum 1,048,576 rows per Excel worksheet. Excel uses 15-digit IEEE-754 double while Studio/Oracle use exact Decimal. Supported Python versions: CPython 3.12, 3.13, and 3.15 (win_amd64). RT-25 signing and internal corporate LGPL policy review remain separate gates before Stable."
+              body: "Maximum 1,048,576 rows per Excel worksheet. Excel uses 15-digit IEEE-754 double while Studio/Oracle use exact Decimal. Supported Python versions: CPython 3.12, 3.13, and 3.15 (win_amd64). Values with more than 15 significant digits and dates before 1900-03-01 must be stored as text. Update mode only appends below the last row; conditional formatting, data validation, defined names and pivot sources are not extended to new rows, and Excel rebuilds the calculation chain on open. No Excel COM writer was added to Studio: use the Excel edition for workbooks Studio cannot update safely. Managed-workstation user acceptance testing (UAT) is pending and must be run by an authorized user. RT-25 signing and internal corporate LGPL policy review remain separate gates."
             }
           ],
           cmdLabel: "PowerShell — Verify Release Archives",
@@ -410,11 +418,11 @@
         }
       ],
       govTitle: "Release Notes, Legal & Security",
-      govLead: "Release status for 2.0.1, copyright governance, and third-party dependency inventory.",
+      govLead: "Release status for v2.0.1, copyright governance, and third-party dependency inventory.",
       govCards: [
         {
           title: "2.0.1 Highlights & Licensing",
-          body: "Extends verified support to CPython 3.12, 3.13, and 3.15 x64 using a self-contained wheels.zip bundled with verbatim LGPL-3.0, GPL-3.0, MIT, BSD-2-Clause, and Corresponding Source offer notices. First-party code carries All Rights Reserved evaluation terms; RT-25 Excel signing remains separate."
+          body: "v2.0.1: in-app Resolution Center, cell-by-cell K24 verification and capability-based K17 workbook compatibility. Verified support covers CPython 3.12, 3.13, and 3.15 x64 using a self-contained wheels.zip bundled with verbatim LGPL-3.0, GPL-3.0, MIT, BSD-2-Clause, and Corresponding Source offer notices. First-party code carries All Rights Reserved evaluation terms; RT-25 Excel signing remains separate."
         },
         {
           title: "Offline Security Guarantee",
@@ -428,7 +436,7 @@
         ["XlsxWriter", "Workbook writer", "BSD-2-Clause", "Attributed in NOTICE.md"],
         ["PySide6-Essentials, shiboken6", "Studio desktop UI (Qt)", "LGPL-3.0-only", "LGPL/GPL texts + source offer bundled in wheels.zip; corporate legal check optional"]
       ],
-      footerNote: "Reconcilia v2.0 Stable · 100% Offline · Synthetic Previews Only"
+      footerNote: "Reconcilia v2.0.1 · 100% Offline · Synthetic Previews Only"
     },
     fr: {
       skipLink: "Aller au contenu",
@@ -442,20 +450,20 @@
         ["#docs", "Documentation"],
         ["#governance", "Gouvernance"]
       ],
-      statusCandidate: "Version stable (2.0.1) — Signature d’entreprise, licence et autorisation de publication en attente (publication_authorized=false).",
+      statusCandidate: "Reconcilia v2.0.1 — Signature d’entreprise, licence et autorisation de publication en attente (publication_authorized=false).",
       statusQa: "Aperçu QA local actif — Archives .zip/.txt vérifiées disponibles uniquement via localhost.",
-      statusPublished: "Version stable (2.0.1) — Studio TXT + wheels.zip (CPython 3.12, 3.13, 3.15 x64) autorisés.",
+      statusPublished: "Reconcilia v2.0.1 — Studio TXT + wheels.zip (CPython 3.12, 3.13, 3.15 x64) autorisés.",
       pillCandidate: "! 2.0.1 · En attente",
       pillQa: "✓ 2.0.1 · Aperçu QA local",
       pillPublished: "✓ 2.0.1 · Studio & TXT Actifs",
-      heroKicker: "OPÉRATIONS ACTUARIELLES HORS LIGNE · V2.0 STABLE",
+      heroKicker: "OPÉRATIONS ACTUARIELLES HORS LIGNE · V2.0.1",
       heroTitle: "Transferts de données actuarielles réversibles, auditables et double moteur.",
       heroLead:
-        "Reconcilia réunit Excel VBA natif et Reconcilia Studio hors ligne sous des contrats communs, contrôles d’intégrité K01–K30, analyses A1–A9 et retour arrière atomique vérifié.",
+        "Reconcilia réunit Excel VBA natif et Reconcilia Studio hors ligne sous des contrats communs, contrôles d’intégrité K01–K30, analyses A1–A9 et retour arrière atomique vérifié. La v2.0.1 ajoute un centre de résolution intégré et la vérification cellule par cellule de chaque cellule écrite.",
       ctaDownloads: "Paquets & SHA-256",
       ctaDocs: "Guide d’installation",
       specs: [
-        ["Version stable", "2.0.1"],
+        ["Version", "2.0.1"],
         ["Exécution", "100 % Hors ligne / Local"],
         ["Python supportés", "CPython 3.12 · 3.13 · 3.15 x64"],
         ["Contrôles & Analyses", "K01–K30 · A1–A9"],
@@ -480,9 +488,9 @@
           title: "Reconcilia Studio",
           body: "Interface PySide6 et CLI exécutées dans un .venv local isolé sous CPython 3.12, 3.13 ou 3.15 (Windows x64).",
           bullets: [
-            "Précision Decimal exacte (jusqu’à 1000 chiffres) et porte OOXML K17.",
-            "Journal SQLite WAL et restauration atomique vérifiée par SHA-256 (ROLLED_BACK_VERIFIED).",
-            "Gros volumes, matrices/cartes thermiques A1–A9 et automatisation CLI."
+            "Précision Decimal exacte (jusqu’à 1000 chiffres) et contrôle K17 de compatibilité des classeurs fondé sur les capacités.",
+            "Journal SQLite WAL, vérification K24 cellule par cellule et restauration automatique vérifiée en cas d’échec (ROLLED_BACK_VERIFIED).",
+            "Centre de résolution (interprétation de colonne, corrections de cellules propres au transfert), analyses A1–A9 et automatisation CLI."
           ]
         }
       ],
@@ -491,7 +499,7 @@
         ["Environnement", "Windows x64 + Microsoft Excel Desktop", "Windows x64 + CPython 3.12 / 3.13 / 3.15 + wheels.zip"],
         ["Interface", "Volet Excel + onglets Contrôles/Audit", "PySide6 Desktop (5+1 onglets) + CLI JSON"],
         ["Calcul numérique", "IEEE-754 Double (15 chiffres) + VBA Decimal", "Python Decimal exact (arrondis encadrés par contrat)"],
-        ["Annulation (Rollback)", "Sauvegarde instantanée + journal d’audit", "Remplacement atomique + contrôle SHA-256 + SQLite WAL"],
+        ["Annulation (Rollback)", "Sauvegarde instantanée + journal d’audit", "Remplacement atomique + contrôle SHA-256 + vérification K24 cellule par cellule + SQLite WAL"],
         ["Politique IT", "Signature de code requise (RT-25)", "Aucune macro VBA ; aucune écriture PATH ou registre"]
       ],
       capabilitiesTitle: "Capacités Clés",
@@ -504,13 +512,13 @@
         },
         {
           tag: "K01–K30",
-          title: "Pré-contrôle et défense formules",
-          body: "Contrôle OOXML K17 bloquant, protection K21 contre l’injection de formules et détection de verrou."
+          title: "Pré-contrôle, centre de résolution et défense formules",
+          body: "Pré-contrôle en un clic ; les problèmes sont regroupés par emplacement avec une action chacun dans le centre de résolution. Contrôle K17 fondé sur les capacités, protection K21 contre l’injection de formules et détection de verrou."
         },
         {
           tag: "Rollback",
-          title: "Restauration atomique vérifiée",
-          body: "Vérification SHA-256 sous verrou exclusif et contrôle d’empreinte binaire après restauration."
+          title: "Vérification cellule par cellule et restauration atomique",
+          body: "Chaque cellule écrite est comparée à la sortie planifiée avant l’écriture ; au moindre écart, la cible est restaurée automatiquement et de façon vérifiée, et le reçu d’échec liste les emplacements exacts sans valeurs."
         },
         {
           tag: "A1–A9",
@@ -535,7 +543,7 @@
       filterStudio: "Reconcilia Studio",
       screensEmpty: "Aucune capture intégrée dans cette copie brute. Les aperçus PNG nettoyés sont joints lors de la génération GitHub Pages.",
       closeLabel: "Fermer",
-      downloadsTitle: "Paquets Candidats & Empreintes SHA-256",
+      downloadsTitle: "Paquets v2.0.1 & Empreintes SHA-256",
       downloadsLead: "Les archives source texte (.zip/.txt) et le dépôt binaire tiers (wheels.zip) restent séparés pour la transparence des licences et la sécurité.",
       calloutPending:
         "Publication en attente d’approbation (publication_authorized=false) : Aucun téléchargement n’est encore servi publiquement. La signature Excel (.xlsm, RT-25) reste séparée.",
@@ -595,11 +603,15 @@
           cards: [
             {
               title: "Vérification en 4 étapes",
-              body: "1) Utilisez uniquement des classeurs synthétiques. 2) Activez le lot et vérifiez le mappage. 3) Lancez le pré-contrôle K01–K30. 4) Confirmez le transfert, consultez le reçu puis testez Annuler (Undo) depuis l’historique."
+              body: "1) Fichiers et feuilles : choisissez des classeurs synthétiques uniquement et un mode : « Créer un nouveau classeur » (n’écrase jamais un fichier) ou « Ajouter à une feuille existante » (sauvegarde vérifiée, annulation possible). 2) Correspondances. 3) Lancez le pré-contrôle (clic explicite, une fois par plan modifié). 4) Approuvez et transférez, consultez le reçu puis annulez pour confirmer le retour de la cible à son état initial."
             },
             {
               title: "Exécution CLI",
               body: "Automatisez pré-contrôle, transfert et rollback via python -B -m reconcilia_studio --json dans le .venv installé."
+            },
+            {
+              title: "Résumé du centre de résolution",
+              body: "Le pré-contrôle affiche une liste groupée de problèmes avec une action par problème : « Interpréter la colonne comme… » (Texte/identifiant, Décimal, Date), « Corriger les cellules… » (motif, valeur d’origine et proposée, un seul « Appliquer les corrections » ; jamais écrit dans le fichier source, lié à l’approbation, rejeté si la cellule source change), « Choisir un nouveau fichier de sortie » et, si le classeur ne peut pas être mis à jour en sécurité, « Écrire plutôt dans un nouveau fichier (le classeur maître ne sera PAS mis à jour) ». La colonne de montant est suggérée et appliquée seulement si vous cliquez sur Utiliser. Après toutes les corrections, relancez le pré-contrôle une fois."
             }
           ],
           cmdLabel: "PowerShell — Pré-contrôle et Rollback CLI",
@@ -615,7 +627,7 @@
             },
             {
               title: "Limites techniques connues",
-              body: "Limite Excel de 1 048 576 lignes par feuille. Excel calcule en double IEEE-754 (15 chiffres) tandis que Studio/Oracle utilisent Decimal exact. Python supportés : CPython 3.12, 3.13 et 3.15 x64. La signature RT-25 reste requise pour .xlsm en entreprise."
+              body: "Limite Excel de 1 048 576 lignes par feuille. Excel calcule en double IEEE-754 (15 chiffres) tandis que Studio/Oracle utilisent Decimal exact. Python supportés : CPython 3.12, 3.13 et 3.15 x64. Les valeurs de plus de 15 chiffres significatifs et les dates antérieures au 01/03/1900 doivent être stockées en texte. Le mode de mise à jour ajoute seulement sous la dernière ligne ; mises en forme conditionnelles, validations de données, noms définis et sources de tableaux croisés ne sont pas étendus aux nouvelles lignes, et Excel reconstruit la chaîne de calcul à l’ouverture. Aucun écrivain COM Excel n’a été ajouté à Studio : utilisez l’édition Excel pour les classeurs que Studio ne peut pas mettre à jour en sécurité. Les tests d’acceptation utilisateur (UAT) sur poste géré sont en attente et doivent être menés par un utilisateur habilité. La signature RT-25 reste requise pour .xlsm en entreprise."
             }
           ],
           cmdLabel: "PowerShell — Vérification SHA-256",
@@ -623,11 +635,11 @@
         }
       ],
       govTitle: "Notes de version, Licences & Sécurité",
-      govLead: "Statut 2.0.1, propriété intellectuelle et inventaire des composants tiers.",
+      govLead: "Statut v2.0.1, propriété intellectuelle et inventaire des composants tiers.",
       govCards: [
         {
           title: "Points clés 2.0.1 & Licence",
-          body: "Compatibilité CPython 3.12, 3.13 et 3.15 x64 et distribution autonome wheels.zip incluant textes LGPL-3.0, GPL-3.0, MIT, BSD-2-Clause et offre de code source correspondant. Le code propriétaire reste sous All Rights Reserved ; RT-25 .xlsm reste séparé."
+          body: "v2.0.1 : centre de résolution intégré, vérification K24 cellule par cellule et compatibilité K17 fondée sur les capacités. Compatibilité CPython 3.12, 3.13 et 3.15 x64 et distribution autonome wheels.zip incluant textes LGPL-3.0, GPL-3.0, MIT, BSD-2-Clause et offre de code source correspondant. Le code propriétaire reste sous All Rights Reserved ; RT-25 .xlsm reste séparé."
         },
         {
           title: "Garantie hors ligne",
@@ -641,7 +653,7 @@
         ["XlsxWriter", "Écriture Excel", "BSD-2-Clause", "Cité dans NOTICE.md"],
         ["PySide6-Essentials, shiboken6", "Interface Studio (Qt)", "LGPL-3.0-only", "LGPL/GPL + offre source inclus dans wheels.zip ; revue interne optionnelle"]
       ],
-      footerNote: "Reconcilia v2.0 Stable · 100 % Hors ligne · Aperçus synthétiques uniquement"
+      footerNote: "Reconcilia v2.0.1 · 100 % Hors ligne · Aperçus synthétiques uniquement"
     }
   };
 
