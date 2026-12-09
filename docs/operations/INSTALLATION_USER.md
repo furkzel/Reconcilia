@@ -1,6 +1,6 @@
-# Reconcilia v2.0 Stable (2.0.0) — Kurulum Kılavuzu / Installation Guide / Guide d’installation
+# Reconcilia v2.0.1 — Kurulum Kılavuzu / Installation Guide / Guide d’installation
 
-> Reconcilia Studio kaynak arşivi (`Reconcilia-Studio-2.0.0-TXT.zip`, yalnızca düz metin) ile üçüncü taraf çalışma zamanı deposu (`wheels.zip`, MIT / BSD-2-Clause / LGPL-3.0-only wheel paketleri ve lisans metinleri) ayrı dosyalardır. Excel `.xlsm` çalışma kitabı ayrı, yetkili bir dağıtım kapsamıdır ve yönetilen ortamlarda kurumsal kod imzası (`RT-25`) gerektirir.
+> Reconcilia Studio kaynak arşivi (`Reconcilia-Studio-2.0.1-TXT.zip`, yalnızca düz metin) ile üçüncü taraf çalışma zamanı deposu (`wheels.zip`, MIT / BSD-2-Clause / LGPL-3.0-only wheel paketleri ve lisans metinleri) ayrı dosyalardır. Excel `.xlsm` çalışma kitabı ayrı, yetkili bir dağıtım kapsamıdır ve yönetilen ortamlarda kurumsal kod imzası (`RT-25`) gerektirir.
 > Makro güvenliğini kapatmayın, `Unblock-File` ile toplu engel kaldırmayın, yönetici hakkı, global `pip` veya `PATH` değişikliği kullanmayın.
 
 ---
@@ -9,9 +9,11 @@
 
 ### 1. İndirme ve SHA-256 doğrulaması (açmadan önce)
 
+Yayın dosyaları: `Reconcilia-Studio-2.0.1-TXT.zip`, `wheels.zip`, `SHA256SUMS.txt` (Excel kaynakları için `Reconcilia-Excel-2.0.1-TXT.zip`, sürüm notları için `CHANGELOG.txt`). Adres kalıbı: `https://github.com/<owner>/Reconcilia/releases/download/v2.0.1/<dosya>`. Boyutlar ve özetler: `TBD-MEASURED` (kesin değerler yayındaki `SHA256SUMS.txt` içindedir).
+
 ```powershell
 $root = "$HOME\Work"
-Get-FileHash "$root\Reconcilia-Studio-2.0.0-TXT.zip", "$root\wheels.zip" -Algorithm SHA256
+Get-FileHash "$root\Reconcilia-Studio-2.0.1-TXT.zip", "$root\wheels.zip" -Algorithm SHA256
 Get-Content "$root\SHA256SUMS.txt"
 ```
 
@@ -27,7 +29,7 @@ Her sürümü **yeni ve boş** bir klasöre açın:
 
 ```powershell
 $root = "$HOME\Work"
-Expand-Archive -LiteralPath "$root\Reconcilia-Studio-2.0.0-TXT.zip" -DestinationPath "$root\Reconcilia"
+Expand-Archive -LiteralPath "$root\Reconcilia-Studio-2.0.1-TXT.zip" -DestinationPath "$root\Reconcilia"
 Expand-Archive -LiteralPath "$root\wheels.zip" -DestinationPath "$root\wheels"
 python -B "$root\Reconcilia\Reconcilia.txt" --check --wheelhouse "$root\wheels" --lang tr
 python -B "$root\Reconcilia\Reconcilia.txt" --wheelhouse "$root\wheels" --lang tr
@@ -41,9 +43,9 @@ python -B "$root\Reconcilia\Reconcilia.txt" --wheelhouse "$root\wheels" --lang t
 python -B "$HOME\Work\Reconcilia\Reconcilia.txt" --lang tr
 ```
 
-### 5. Yükseltme (2.0.0rc5 / 2.0.0rc6 → 2.0.0) ve onarım
+### 5. Yükseltme (2.0.0 / 2.0.0rc5 / 2.0.0rc6 → 2.0.1) ve onarım
 
-Yeni paketi yeni bir klasöre açın ve onarım çalıştırın. `workspace/` (setler, işlem geçmişi, denetim kaydı, kurtarma kayıtları) korunur:
+Yeni paketi (ve `wheels.zip` dosyasını) yeni, boş klasörlere açın ve yeni klasördeki `Reconcilia.txt` ile onarım çalıştırın. `workspace/` (setler, işlem geçmişi, denetim kaydı, kurtarma kayıtları) korunur; 2.0.0 ile yazılmış kayıtların okunabilir ve geri alınabilir kaldığı doğrulanmıştır:
 
 ```powershell
 python -B "$HOME\Work\Reconcilia\Reconcilia.txt" --repair --wheelhouse "$HOME\Work\wheels" --lang tr
@@ -65,9 +67,11 @@ Onaylı Microsoft Excel (Windows) ve ayrı sağlanan imzalı çalışma kitabı 
 
 ### 1. Download and verify SHA-256 (before extracting)
 
+Release assets: `Reconcilia-Studio-2.0.1-TXT.zip`, `wheels.zip`, `SHA256SUMS.txt` (plus `Reconcilia-Excel-2.0.1-TXT.zip` for the Excel sources and `CHANGELOG.txt` for the release notes). URL pattern: `https://github.com/<owner>/Reconcilia/releases/download/v2.0.1/<file>`. Sizes and hashes: `TBD-MEASURED` (the authoritative values are in the published `SHA256SUMS.txt`).
+
 ```powershell
 $root = "$HOME\Work"
-Get-FileHash "$root\Reconcilia-Studio-2.0.0-TXT.zip", "$root\wheels.zip" -Algorithm SHA256
+Get-FileHash "$root\Reconcilia-Studio-2.0.1-TXT.zip", "$root\wheels.zip" -Algorithm SHA256
 Get-Content "$root\SHA256SUMS.txt"
 ```
 
@@ -83,7 +87,7 @@ Always extract into **new, empty** folders:
 
 ```powershell
 $root = "$HOME\Work"
-Expand-Archive -LiteralPath "$root\Reconcilia-Studio-2.0.0-TXT.zip" -DestinationPath "$root\Reconcilia"
+Expand-Archive -LiteralPath "$root\Reconcilia-Studio-2.0.1-TXT.zip" -DestinationPath "$root\Reconcilia"
 Expand-Archive -LiteralPath "$root\wheels.zip" -DestinationPath "$root\wheels"
 python -B "$root\Reconcilia\Reconcilia.txt" --check --wheelhouse "$root\wheels" --lang en
 python -B "$root\Reconcilia\Reconcilia.txt" --wheelhouse "$root\wheels" --lang en
@@ -97,9 +101,9 @@ python -B "$root\Reconcilia\Reconcilia.txt" --wheelhouse "$root\wheels" --lang e
 python -B "$HOME\Work\Reconcilia\Reconcilia.txt" --lang en
 ```
 
-### 5. Upgrade (2.0.0rc5 / 2.0.0rc6 → 2.0.0) and repair
+### 5. Upgrade (2.0.0 / 2.0.0rc5 / 2.0.0rc6 → 2.0.1) and repair
 
-Extract the new package into a new folder and run repair. `workspace/` (sets, transaction history, audit trail, recovery records) is preserved:
+Extract the new package (and `wheels.zip`) into new, empty folders and run repair from the new folder's `Reconcilia.txt`. `workspace/` (sets, transaction history, audit trail, recovery records) is preserved; it has been verified that ledgers written by 2.0.0 stay readable and undoable:
 
 ```powershell
 python -B "$HOME\Work\Reconcilia\Reconcilia.txt" --repair --wheelhouse "$HOME\Work\wheels" --lang en
@@ -121,9 +125,11 @@ Requires approved Microsoft Excel for Windows and the separately supplied signed
 
 ### 1. Téléchargement et vérification SHA-256 (avant extraction)
 
+Fichiers de la version : `Reconcilia-Studio-2.0.1-TXT.zip`, `wheels.zip`, `SHA256SUMS.txt` (ainsi que `Reconcilia-Excel-2.0.1-TXT.zip` pour les sources Excel et `CHANGELOG.txt` pour les notes de version). Modèle d’URL : `https://github.com/<owner>/Reconcilia/releases/download/v2.0.1/<fichier>`. Tailles et empreintes : `TBD-MEASURED` (les valeurs de référence figurent dans le `SHA256SUMS.txt` publié).
+
 ```powershell
 $root = "$HOME\Work"
-Get-FileHash "$root\Reconcilia-Studio-2.0.0-TXT.zip", "$root\wheels.zip" -Algorithm SHA256
+Get-FileHash "$root\Reconcilia-Studio-2.0.1-TXT.zip", "$root\wheels.zip" -Algorithm SHA256
 Get-Content "$root\SHA256SUMS.txt"
 ```
 
@@ -139,7 +145,7 @@ Extrayez toujours dans des dossiers **neufs et vides** :
 
 ```powershell
 $root = "$HOME\Work"
-Expand-Archive -LiteralPath "$root\Reconcilia-Studio-2.0.0-TXT.zip" -DestinationPath "$root\Reconcilia"
+Expand-Archive -LiteralPath "$root\Reconcilia-Studio-2.0.1-TXT.zip" -DestinationPath "$root\Reconcilia"
 Expand-Archive -LiteralPath "$root\wheels.zip" -DestinationPath "$root\wheels"
 python -B "$root\Reconcilia\Reconcilia.txt" --check --wheelhouse "$root\wheels" --lang fr
 python -B "$root\Reconcilia\Reconcilia.txt" --wheelhouse "$root\wheels" --lang fr
@@ -151,9 +157,9 @@ python -B "$root\Reconcilia\Reconcilia.txt" --wheelhouse "$root\wheels" --lang f
 python -B "$HOME\Work\Reconcilia\Reconcilia.txt" --lang fr
 ```
 
-### 5. Mise à niveau (2.0.0rc5 / 2.0.0rc6 → 2.0.0) et réparation
+### 5. Mise à niveau (2.0.0 / 2.0.0rc5 / 2.0.0rc6 → 2.0.1) et réparation
 
-Extrayez le nouveau paquet dans un nouveau dossier puis lancez la réparation ; `workspace/` (jeux, historique, audit, récupération) est conservé :
+Extrayez le nouveau paquet (et `wheels.zip`) dans de nouveaux dossiers vides, puis lancez la réparation avec le `Reconcilia.txt` du nouveau dossier ; `workspace/` (jeux, historique, audit, récupération) est conservé, et il a été vérifié que les registres écrits par la 2.0.0 restent lisibles et annulables :
 
 ```powershell
 python -B "$HOME\Work\Reconcilia\Reconcilia.txt" --repair --wheelhouse "$HOME\Work\wheels" --lang fr

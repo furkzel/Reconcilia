@@ -1,4 +1,4 @@
-# Reconcilia v2.0 — Recoverable Transaction & Concurrency Protocol
+# Reconcilia v2.0.1 — Recoverable Transaction & Concurrency Protocol
 
 **Transaction Contract:** `contracts/schemas/transaction_state.schema.json`, `approval_manifest.schema.json`, `recovery_metadata.schema.json`, `audit_event.schema.json`  
 Reconcilia uses a recoverable protocol per target. Studio stages a same-volume replacement. Excel coordinates workbook saves and range evidence. An interrupted or indeterminate write requires recovery. Multi-panel transfer can operate on multiple targets, each subject to its own transaction, evidence and lock.
@@ -35,7 +35,8 @@ stateDiagram-v2
 2. **Pre-commit TOCTOU re-check (`K14`)**: Re-hashes all mapped source columns, target pre-state, mapping plan, and policy snapshot inside the lock before mutating target bytes.
 3. **Fail-closed locking (`K26`)**. Acquire the exclusive target handle before write and retain it through verification and mandatory audit finalization. A contention or storage error blocks an unlocked write.
 4. **Verified completion (`K30`)**. The receipt requires target persistence and verification, with the mandatory audit state recorded. Studio checks byte fingerprints. Excel verifies saved workbooks and target-range evidence.
-5. **Recovery lock-out (`UNCERTAIN_REQUIRES_RECOVERY`)**. Review the durable journal and compare current and saved evidence after an interrupted write. Keep the target unavailable for subsequent transfers while the candidate detects a pending outcome requiring recovery.
+5. **Expected-output binding (`K24`, Studio).** The expected output (see 2.3) is planned before any write and its fingerprint is part of the `ApprovalManifest`. An approval can authorize only the output it was created for. Approvals expire after 12 hours and are single-use.
+6. **Recovery lock-out (`UNCERTAIN_REQUIRES_RECOVERY`)**. Review the durable journal and compare current and saved evidence after an interrupted write. Keep the target unavailable for subsequent transfers while the candidate detects a pending outcome requiring recovery.
 
 ---
 
@@ -50,6 +51,15 @@ stateDiagram-v2
   4. Execute `os.replace(staged_path, target_path)` (atomic rename on local NTFS; crash-safe single-file replacement).
   5. Reopen the persisted target, verify the committed bytes and K07/K13/K24 evidence, finalize the journal, transaction state and chained `COMMIT_VERIFIED` audit event in one SQLite transaction, then release the handle.
 - **Rollback**. Verify the current target and backup fingerprints under the lock. Restore the verified backup or remove a verified generated target as appropriate. Confirm resulting bytes before recording verified rollback. If the evidence diverges, follow the recovery path.
+
+### 2.1.1 Expected output and post-write verification (`K24`)
+
+1. **Plan before writing.** Every output cell is planned with its exact Excel representation: mapped source columns, constants, explicit type choices (Text/identifier, Decimal, Date) and transaction-local working-data corrections. The plan carries a fingerprint that is stored in the approval manifest. A correction is bound to the source cell it replaces; if the source cell differs when the plan is re-validated, the correction is rejected, not applied. Corrections are never written to the source file.
+2. **Representation rules.** Blank or empty text is stored as a blank cell. Text is stored verbatim; text that begins with `=`, `+`, `-` or `@` is stored as a string with Excel's quote-prefix style flag and is never modified. Numbers are stored in their shortest round-trip decimal form. A value with more than 15 significant digits, or a date earlier than 1900-03-01, cannot be represented exactly as an Excel number or date; preflight reports it and offers Text interpretation, and it is never silently rounded. Date-times are stored to the millisecond. A 1904 date-system workbook receives serials in that system.
+3. **Independent read-back.** After the write, the persisted worksheet is parsed by a reader that does not infer types and is separate from the planning code. It compares every written cell (including constants) with the plan; the row count and order; that no extra rows exist; that every pre-existing row is unchanged; and, for an append to an existing workbook, that every package member other than the target worksheet (and the parts that are intentionally patched: styles, `calcChain` removal, expanded table/filter references) is byte-identical (`verify_package`).
+4. **`K07` count reconciliation** always runs, with or without an amount column. Amount and breakdown roles are source columns resolved to the target columns that receive them; an unwritten amount role blocks.
+5. **Failure path.** A failed check moves the transaction to `ROLLBACK_IN_PROGRESS`. Studio restores the verified backup (or removes the newly generated file) and verifies the result under the lock. It then records a failed receipt: stage, failed checks, outcome of the rollback, and up to 50 locations (cell, column, header, source row, expected vs found kind) with no cell values. The receipt and the recovery journal persist across a restart and report zero committed rows. The approval is consumed and cannot be reused; a corrected attempt needs a new preflight and a new approval.
+6. **Errors are typed.** The operator message comes from the structured error kind (locked, permission denied, approval stale, source/target changed, pre-commit blocked, missing recovery evidence, cancelled, warning review, verification failed), never from searching the exception text.
 
 ### 2.2 Reconcilia Excel (Standalone VBA)
 Excel runs in a native desktop session. The panel workbook owns its recovery journal, `Yedek` ranges and audit sheets.

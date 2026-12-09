@@ -6,6 +6,9 @@ All Rights Reserved.
 
 No open-source or general public redistribution license is granted for first-party Reconcilia source code or branding at this stage. Formal copyright ownership and open-source or commercial licensing terms remain pending formal designation by the project owner.
 
+**Official First-Party TXT Evaluation Notice (`2.0.1` — Reconcilia v2.0.1):**
+The project owner authorizes direct evaluation download of the official first-party plain-text (`.zip` / `.txt`) packages (`Reconcilia-Excel-2.0.1-TXT.zip`, `Reconcilia-Studio-2.0.1-TXT.zip`, `SHA256SUMS.txt`, and `CHANGELOG.txt`) from the authorized GitHub Release / documentation portal solely for inspection and internal evaluation. These plain-text packages contain zero executable binaries and bundle zero third-party wheels. Third-party copying, redistribution, modification, or commercial use of first-party Reconcilia source code remains prohibited without an explicit license agreement from the project owner. Earlier notices (`2.0.0` and `2.0.0rc4`–`2.0.0rc6`) keep their original scope.
+
 **Official First-Party TXT Evaluation Notice (`2.0.0` — Reconcilia v2.0 Stable):**
 The project owner authorizes direct evaluation download of the official first-party plain-text (`.zip` / `.txt`) packages (`Reconcilia-Excel-2.0.0-TXT.zip`, `Reconcilia-Studio-2.0.0-TXT.zip`, `SHA256SUMS.txt`, and `CHANGELOG.txt`) from the authorized GitHub Release / documentation portal solely for inspection and internal evaluation. These plain-text packages contain zero executable binaries and bundle zero third-party wheels. Third-party copying, redistribution, modification, or commercial use of first-party Reconcilia source code remains prohibited without an explicit license agreement from the project owner. Earlier candidate notices (`2.0.0rc4`–`2.0.0rc6`) keep their original scope.
 
