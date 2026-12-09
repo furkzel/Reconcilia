@@ -9,7 +9,7 @@
 
 ### 1. İndirme ve SHA-256 doğrulaması (açmadan önce)
 
-Yayın dosyaları: `Reconcilia-Studio-2.0.1-TXT.zip`, `wheels.zip`, `SHA256SUMS.txt` (Excel kaynakları için `Reconcilia-Excel-2.0.1-TXT.zip`, sürüm notları için `CHANGELOG.txt`). Adres kalıbı: `https://github.com/<owner>/Reconcilia/releases/download/v2.0.1/<dosya>`. Boyutlar ve özetler: `TBD-MEASURED` (kesin değerler yayındaki `SHA256SUMS.txt` içindedir).
+Yayın dosyaları: `Reconcilia-Studio-2.0.1-TXT.zip`, `wheels.zip`, `SHA256SUMS.txt` (Excel kaynakları için `Reconcilia-Excel-2.0.1-TXT.zip`, sürüm notları için `CHANGELOG.txt`). Adres kalıbı: `https://github.com/<owner>/Reconcilia/releases/download/v2.0.1/<dosya>`. Boyutlar ve özetler yayın sayfasındaki `SHA256SUMS.txt` içindedir.
 
 ```powershell
 $root = "$HOME\Work"
@@ -67,7 +67,7 @@ Onaylı Microsoft Excel (Windows) ve ayrı sağlanan imzalı çalışma kitabı 
 
 ### 1. Download and verify SHA-256 (before extracting)
 
-Release assets: `Reconcilia-Studio-2.0.1-TXT.zip`, `wheels.zip`, `SHA256SUMS.txt` (plus `Reconcilia-Excel-2.0.1-TXT.zip` for the Excel sources and `CHANGELOG.txt` for the release notes). URL pattern: `https://github.com/<owner>/Reconcilia/releases/download/v2.0.1/<file>`. Sizes and hashes: `TBD-MEASURED` (the authoritative values are in the published `SHA256SUMS.txt`).
+Release assets: `Reconcilia-Studio-2.0.1-TXT.zip`, `wheels.zip`, `SHA256SUMS.txt` (plus `Reconcilia-Excel-2.0.1-TXT.zip` for the Excel sources and `CHANGELOG.txt` for the release notes). URL pattern: `https://github.com/<owner>/Reconcilia/releases/download/v2.0.1/<file>`. Sizes and hashes are listed in `SHA256SUMS.txt` on the release page.
 
 ```powershell
 $root = "$HOME\Work"
@@ -125,7 +125,7 @@ Requires approved Microsoft Excel for Windows and the separately supplied signed
 
 ### 1. Téléchargement et vérification SHA-256 (avant extraction)
 
-Fichiers de la version : `Reconcilia-Studio-2.0.1-TXT.zip`, `wheels.zip`, `SHA256SUMS.txt` (ainsi que `Reconcilia-Excel-2.0.1-TXT.zip` pour les sources Excel et `CHANGELOG.txt` pour les notes de version). Modèle d’URL : `https://github.com/<owner>/Reconcilia/releases/download/v2.0.1/<fichier>`. Tailles et empreintes : `TBD-MEASURED` (les valeurs de référence figurent dans le `SHA256SUMS.txt` publié).
+Fichiers de la version : `Reconcilia-Studio-2.0.1-TXT.zip`, `wheels.zip`, `SHA256SUMS.txt` (ainsi que `Reconcilia-Excel-2.0.1-TXT.zip` pour les sources Excel et `CHANGELOG.txt` pour les notes de version). Modèle d’URL : `https://github.com/<owner>/Reconcilia/releases/download/v2.0.1/<fichier>`. Tailles et empreintes : voir `SHA256SUMS.txt` sur la page de la version.
 
 ```powershell
 $root = "$HOME\Work"

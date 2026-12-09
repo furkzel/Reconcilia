@@ -24,8 +24,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - K07 always reconciles record counts, also without an amount column ("No amount column selected — record verification still required"). Amount and breakdown roles are source columns resolved to the target columns that receive them; reordered or sparse mappings reconcile correctly and an unwritten amount role blocks.
 - Generate mode never overwrites an existing file.
 
-### In-app resolution
-- (see UI notes) Type interpretation per column, transaction-local cell corrections (bound to the approval, re-validated, never written to the source file), and one explicit preflight rerun after all corrections.
+### Type fidelity (found by the packaged-build walkthrough)
+- Numbers, dates and booleans in a source column that also contains some text were read as text and written as text; their real Excel type is now restored from the stored cell. Date-formatted numeric identifiers keep their exact number (the year-10934 class stays fixed).
+- K05 now checks date and integer target columns too. Invalid values block with exact locations; valid numbers or dates stored as text are a reviewable warning resolved by **Interpret column as Decimal/Date** (converted exactly) or **Keep as text**. The expected target type follows how the target cells are actually stored.
+
+### In-app resolution (Resolution Center)
+- One grouped list of issues with location (sheet, column letter, Excel row), affected count and one action each; passing and not-applicable checks are in a collapsed details list. No control IDs or hashes in the main list.
+- **Interpret column as…** with a preview, **Correct cells…** (transaction-local corrections with original vs proposed value and a reason, applied together with one **Apply corrections**, bound to the approval and re-validated, never written to the source file), **Choose a new output file**, and the safe K17 alternative **Write to a new output file (the master is not updated)**. All edits mark the result out of date; preflight runs only when the operator clicks it.
+- Repeated headers are told apart by column letter; the notice no longer asks to rename columns in Excel.
+- Receipts: a failed transfer shows the failed stage, the exact cells and "0 rows committed"; an undone transfer no longer looks like committed rows. Reports (TXT/CSV/XLSX) show counts instead of a coverage percentage, verified cells, and a failure section without cell values.
+- Faster theme switching (about 9 s → 1 s), a filters drawer that no longer enlarges the window at 1366×768, Esc closes the guide.
+
+### Performance (same laptop, see `docs/verification/PERFORMANCE_BENCHMARKS.md` §4)
+- Append to an existing workbook: 10k rows 16.1 s → 5.1 s, 100k rows 190 s → 80 s (single run) with lower peak memory. Create new workbook: unchanged transfer time. Preflight about 20% slower because every output cell is planned exactly; Create-mode peak memory at 100k rows rose from 668 MB to 946 MB.
+
+### Packaging
+- Version `2.0.1`. Dependencies unchanged (same hash-locked wheel set). Verified offline installs on Windows x64 CPython 3.12, 3.13 and 3.15 and an upgrade from 2.0.0 with `--repair` (2.0.0 ledgers stay readable and undoable).
+
+### Not done / limitations
+- No in-app native Excel (COM) writer; use the Excel edition for workbooks Studio cannot update safely. Update mode appends only. Named ranges, conditional formats, validations and pivot sources are not extended to new rows. Managed-workstation acceptance by an authorized user is pending.
 
 ## [2.0.0] — Reconcilia v2.0 Stable
 

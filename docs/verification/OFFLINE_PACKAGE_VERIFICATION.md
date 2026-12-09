@@ -4,13 +4,7 @@
 
 Release assets (URL pattern `https://github.com/<owner>/Reconcilia/releases/download/v2.0.1/<file>`):
 
-| Asset | Size (bytes) | SHA-256 |
-|---|---|---|
-| `Reconcilia-Excel-2.0.1-TXT.zip` | `TBD-MEASURED` | `TBD-MEASURED` |
-| `Reconcilia-Studio-2.0.1-TXT.zip` | `TBD-MEASURED` | `TBD-MEASURED` |
-| `wheels.zip` | `TBD-MEASURED` | `TBD-MEASURED` |
-| `SHA256SUMS.txt` | `TBD-MEASURED` | n/a (lists the others) |
-| `CHANGELOG.txt` | `TBD-MEASURED` | `TBD-MEASURED` |
+Assets: `Reconcilia-Excel-2.0.1-TXT.zip`, `Reconcilia-Studio-2.0.1-TXT.zip`, `wheels.zip`, `SHA256SUMS.txt`, `CHANGELOG.txt`. Sizes and SHA-256 values are not repeated here because this document ships inside the archives it would describe.
 
 The authoritative sizes and hashes are the values in the published `SHA256SUMS.txt`. Verify an air-gapped installation as follows, using only the two Studio archives, on Windows x64 CPython 3.12, 3.13 or 3.15 (3.14 is rejected):
 
@@ -24,7 +18,7 @@ python -B "$root\Reconcilia\Reconcilia.txt" --check --wheelhouse "$root\wheels" 
 python -B "$root\Reconcilia\Reconcilia.txt" --wheelhouse "$root\wheels" --lang en
 ```
 
-Upgrade from 2.0.0: extract the 2.0.1 archives into new folders and run `python -B "<new folder>\Reconcilia.txt" --repair --wheelhouse "<new wheels folder>" --lang en`. The workspace and history are preserved, and 2.0.0 ledgers were verified to remain readable and undoable. Recorded results of the 2.0.1 offline installation run: `TBD-MEASURED`.
+Upgrade from 2.0.0: extract the 2.0.1 archives into new folders and run `python -B "<new folder>\Reconcilia.txt" --repair --wheelhouse "<new wheels folder>" --lang en`. The workspace and history are preserved, and 2.0.0 ledgers were verified to remain readable and undoable. Recorded results of the 2.0.1 offline installation run (candidate built from the release commit, isolated `--install-dir`, extracted wheelhouse, no network): `--install-only` and `--check` succeeded on Windows x64 CPython 3.12.12, 3.13 and 3.15.2; a 2.0.0 installation was upgraded with `--repair`, the 2.0.0 ledger and report stayed readable, the audit chain verified and a 2.0.0 transfer was undone with verification.
 
 The sections below are the historical record of the original `2.0.0rc1` packaging run and are kept unchanged as evidence of that run; they do not describe the 2.0.1 assets.
 
