@@ -78,6 +78,7 @@ class OutputColumn:
     formula: bool = False        # restricted formula transfer
     text_format: bool = False    # apply the "@" display format to text cells
     constant_value: Any = None
+    interp: str = ""             # explicit interpretation: "decimal" / "date" convert valid text values
 
 
 @dataclass(slots=True)
@@ -126,6 +127,7 @@ def build_output_plan(plan: dict[str, Any], studio_mode: str, source_headers: li
             out_pos=pos, target_col=t, source_col=s, header=str(hdr), origin="mapped",
             text=interp in TEXT_INTERPRETATIONS, formula=m.get("transfer_mode") == "formula_restricted",
             text_format=bool(m.get("preserve_text_code")) or interp in TEXT_INTERPRETATIONS,
+            interp=interp if interp in ("decimal", "date") else "",
         ))
         pos += 1
     for c in constants:
@@ -212,6 +214,18 @@ def plan_cell(value: Any, col: OutputColumn) -> PlannedCell:
             return PlannedCell("E")
         if col.formula and value.lstrip().startswith("="):
             return PlannedCell("F", value.lstrip()[1:])
+        if col.interp == "decimal":
+            from ..core.canonical import parse_decimal_strict
+
+            ok, dec = parse_decimal_strict(value)
+            if not ok or dec is None:
+                raise RepresentationError("NOT_A_NUMBER", f"{value[:40]!r} is not an unambiguous number; correct the cell or choose another interpretation.")
+            return plan_cell(dec, OutputColumn(col.out_pos, col.target_col, col.source_col, col.header, col.origin))
+        if col.interp == "date":
+            parsed = _parse_date_text(value)
+            if parsed is None:
+                raise RepresentationError("NOT_A_DATE", f"{value[:40]!r} is not a valid date; correct the cell or choose another interpretation.")
+            return plan_cell(parsed, OutputColumn(col.out_pos, col.target_col, col.source_col, col.header, col.origin))
         if len(value) > EXCEL_MAX_TEXT:
             raise RepresentationError("TEXT_TOO_LONG", f"Text of {len(value)} characters exceeds Excel's {EXCEL_MAX_TEXT}.")
         return PlannedCell("T", value, quote_prefix=is_formula_injection(value))
@@ -251,6 +265,19 @@ def plan_cell(value: Any, col: OutputColumn) -> PlannedCell:
     if isinstance(value, dt.time):
         return PlannedCell("T", value.isoformat())
     raise RepresentationError("UNSUPPORTED_TYPE", f"Unsupported cell value type {type(value).__name__}.")
+
+
+def _parse_date_text(text: str) -> dt.date | dt.datetime | None:
+    from ..core.canonical import parse_date_strict
+
+    t = text.strip()
+    try:
+        v = dt.datetime.fromisoformat(t)
+        return v.date() if v.time() == dt.time(0) and len(t) <= 10 else v
+    except ValueError:
+        pass
+    ok, d = parse_date_strict(t)
+    return d if ok else None
 
 
 def _round_ms(v: dt.datetime) -> dt.datetime:
