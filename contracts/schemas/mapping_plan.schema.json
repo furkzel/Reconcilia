@@ -121,6 +121,31 @@
         "exposure_col": { "type": ["integer", "null"], "minimum": 1 }
       }
     },
+    "cell_corrections": {
+      "description": "Transaction-local working-data corrections (v2.0.1). Never applied to the source workbook; bound into plan_hash and re-validated against the recorded original value.",
+      "type": "array",
+      "maxItems": 5000,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["source_row", "source_col", "original", "replacement", "reason"],
+        "properties": {
+          "source_row": { "type": "integer", "minimum": 2 },
+          "source_col": { "type": "integer", "minimum": 1 },
+          "original": { "type": "string" },
+          "replacement": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type", "value"],
+            "properties": {
+              "type": { "type": "string", "enum": ["text", "number", "date", "blank"] },
+              "value": { "type": ["string", "null"] }
+            }
+          },
+          "reason": { "type": "string", "minLength": 3, "maxLength": 200 }
+        }
+      }
+    },
     "plan_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
   }
 }

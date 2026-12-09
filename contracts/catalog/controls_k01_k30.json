@@ -122,7 +122,7 @@
     "override_eligible": false,
     "threshold_keys": ["K7_SUTUN", "K7_TOLERANS"],
     "edition_support": { "excel": "full", "studio": "full" },
-    "definition": "Verifies zero Excel error/boolean/date-coerced values in numeric columns during preflight, and performs exact Decimal read-back verification after write: written_count == source_filtered_count and |(target_post - target_pre) - source_sum| <= tolerance across all reconciled numeric columns.",
+    "definition": "Always reconciles record counts: written/read-back row count == source filtered (planned) row count, also when no amount column is configured (financial portion then reported as not configured, never as reconciled). When amount columns are configured, verifies zero Excel error/boolean/date-coerced values in numeric columns during preflight and performs exact Decimal read-back verification after write: |(target_post - target_pre) - source_sum| <= tolerance per reconciled column. Amount roles are source columns resolved explicitly to the target columns that receive them; a financial role that is not written blocks.",
     "evidence_fields": ["reconciled_cols", "source_row_count", "written_row_count", "source_sums", "target_deltas", "max_abs_diff"]
   },
   {
@@ -302,7 +302,7 @@
     "override_eligible": false,
     "threshold_keys": [],
     "edition_support": { "excel": "not_applicable", "studio": "full" },
-    "definition": "In Reconcilia Studio Preserve & Update mode, scans OOXML parts of the target workbook and fails closed if unsupported features (VBA macros, pivot tables, charts, slicers, PowerQuery connections, ActiveX/Form controls, external links, or encrypted sheets) would be silently stripped or corrupted.",
+    "definition": "In Reconcilia Studio Preserve & Update mode, evaluates the capability of the specific append to the selected sheet: security and protection risks (unsafe packages, digital signatures, ActiveX, embedded objects, write-reservation, protected target sheet, refreshable query on the target sheet) block; tables and filters that end on the last data row are extended and verified; other workbook features are preserved byte-for-byte by the streaming writer and proven unchanged after the write; tables with totals rows or calculated columns, or written columns outside a touching table/filter, block with a safe alternative.",
     "evidence_fields": ["studio_mode", "detected_ooxml_features", "unsupported_features"]
   },
   {
@@ -428,7 +428,7 @@
     "override_eligible": false,
     "threshold_keys": [],
     "edition_support": { "excel": "bounded", "studio": "full" },
-    "definition": "Verifies SHA-256 content equality of written target records (using R2-CELL-v1 canonical encoding across all mapped columns) against expected post-filter source records, catching sum-preserving permutations or column swaps.",
+    "definition": "Verifies every cell the operation is authorized to write (mapped columns, constants and generated fields) against the expected output derived before writing from the approved plan and source snapshot (explicit type choices, working-data corrections, exact Excel representation), by independently parsing the persisted worksheet: kind- and value-exact per cell, row count and order, no extra rows, and unchanged pre-existing content. The R2-CELL-v1 record hash of mapped source columns remains the provenance fingerprint; expected/actual output fingerprints are recorded as evidence.",
     "evidence_fields": ["expected_records_sha256", "readback_records_sha256", "mismatch_row_count"]
   },
   {

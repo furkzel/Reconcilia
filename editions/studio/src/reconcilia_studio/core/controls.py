@@ -103,6 +103,27 @@ OVERRIDE_ELIGIBLE: frozenset[str] = frozenset({
 })
 
 
+def _group_key(value: Any) -> str:
+    """Breakdown key shared with the engine's read-back side: numbers by value (5 == 5.0), text by bh()."""
+    if value is None or value == "":
+        return ""
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, (int, float, Decimal)):
+        d = Decimal(repr(value)) if isinstance(value, float) else Decimal(value)
+        if not d.is_finite():
+            return bh(str(value))
+        t = format(d, "f")
+        if "." in t:
+            t = t.rstrip("0").rstrip(".")
+        return "0" if t in ("", "-0") else t
+    if isinstance(value, dt.datetime):
+        return value.date().isoformat() if value.time() == dt.time(0) else value.isoformat(timespec="milliseconds")
+    if isinstance(value, dt.date):
+        return value.isoformat()
+    return bh(value)
+
+
 def _finding(
     code: str,
     message: str,
@@ -204,6 +225,10 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
         k01_f.append(_finding("K01_MISSING_MAPPING", "Source/target headers or column mappings missing."))
     if ctx.get("unapproved_suggestions", 0) > 0:
         k01_f.append(_finding("K01_UNAPPROVED_SUGGESTIONS", "Unapproved column mapping suggestions remain."))
+    if ctx.get("output_plan_problem"):
+        k01_f.append(_finding("K01_OUTPUT_PLAN", str(ctx["output_plan_problem"])))
+    if ctx.get("generate_target_exists"):
+        k01_f.append(_finding("K01_TARGET_EXISTS", "Generate mode creates a new workbook and never overwrites an existing file; choose a new output file name or use update mode."))
     results.append(_make_result("K01", "BLOCK" if k01_f else "PASS", k01_f, {"mapped_count": len(mappings)}))
 
     # K02
@@ -273,28 +298,49 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
 
     # K05
     k05_f = []
+    k05_cols: dict[str, Any] = {}
     declared_types: dict[int, str] = ctx.get("target_declared_types", {})
+    row_numbers: list[int] | None = ctx.get("source_row_numbers")
+
+    def _xrow(r_i: int) -> int:
+        # Excel row of the r_i-th (1-based) filtered source row when provenance is known.
+        return row_numbers[r_i - 1] if row_numbers and 0 < r_i <= len(row_numbers) else r_i
+
     for m in mappings:
         t_col = m["target_col_index"]
         exp_t = declared_types.get(t_col)
-        if not exp_t:
-            continue
+        if not exp_t or str(m.get("expected_data_type") or "").lower() in ("text", "numeric_id"):
+            continue  # an explicit Text interpretation stores the value as text: no numeric/date conflict
         s_idx = m["source_col_index"] - 1
+        bad_rows: list[int] = []
+        first_sample = None
         for r_i, row in enumerate(_rows("K05"), 1):
             v = row[s_idx] if s_idx < len(row) else None
             if v is None or (isinstance(v, str) and v.strip() == ""):
                 continue
-            if exp_t == "DECIMAL":
-                ok, _ = parse_decimal_strict(v)
-                if not ok:
-                    k05_f.append(_finding("K05_TYPE_DECIMAL", f"Non-decimal value in DECIMAL column {t_col}.", row_ref=r_i, col_ref=str(t_col), sample_value=str(v)))
-                    break
-            elif exp_t == "DATE":
-                ok, _ = parse_date_strict(v)
-                if not ok:
-                    k05_f.append(_finding("K05_TYPE_DATE", f"Invalid date value in DATE column {t_col}.", row_ref=r_i, col_ref=str(t_col), sample_value=str(v)))
-                    break
-    results.append(_make_result("K05", "BLOCK" if k05_f else "PASS", k05_f))
+            ok = parse_decimal_strict(v)[0] if exp_t == "DECIMAL" else parse_date_strict(v)[0] if exp_t == "DATE" else True
+            if not ok:
+                bad_rows.append(_xrow(r_i))
+                if first_sample is None:
+                    first_sample = v
+        if bad_rows:
+            code = "K05_TYPE_DECIMAL" if exp_t == "DECIMAL" else "K05_TYPE_DATE"
+            kind = "number" if exp_t == "DECIMAL" else "date"
+            k05_f.append(_finding(code, f"{len(bad_rows)} value(s) in source column {m['source_col_index']} are not a valid {kind} for target column {t_col}.",
+                                  row_ref=bad_rows[0], col_ref=str(t_col), sample_value=str(first_sample)[:80]))
+            k05_cols[str(t_col)] = {"source_col": m["source_col_index"], "expected": exp_t, "count": len(bad_rows),
+                                    "rows": bad_rows[:20],
+                                    "detected": type(first_sample).__name__ if first_sample is not None else None}
+    for issue in ctx.get("representation_issues") or []:
+        k05_f.append(_finding(f"K05_NOT_REPRESENTABLE_{issue.get('code')}", str(issue.get("message")), row_ref=issue.get("source_row"),
+                              col_ref=str(issue.get("source_col")) if issue.get("source_col") else None, sample_value=issue.get("sample")))
+    for prob in ctx.get("correction_problems") or []:
+        k05_f.append(_finding(f"K05_{prob.get('code')}", "A working-data correction could not be applied.",
+                              row_ref=prob.get("source_row"), col_ref=str(prob.get("source_col")) if prob.get("source_col") else None))
+    k05_metrics = {"columns": k05_cols} if k05_cols else {}
+    if ctx.get("representation_issue_total"):
+        k05_metrics["not_representable_count"] = int(ctx["representation_issue_total"])
+    results.append(_make_result("K05", "BLOCK" if k05_f else "PASS", k05_f, k05_metrics))
 
     # K06
     k06_f = []
@@ -331,8 +377,18 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
                 total += dec
         source_sums[col] = total
 
+    for prob in ctx.get("role_problems") or []:
+        k07_f.append(_finding("K07_ROLE_UNMAPPED", f"Financial role column {prob} is not written to the target, so it cannot be reconciled.", col_ref=prob))
     if not amount_cols:
-        results.append(_make_result("K07", "NOT_APPLICABLE", [], {}, "No numeric amount columns configured in control_roles.amount_cols."))
+        # Record counts are always reconciled; the financial portion is explicitly not configured.
+        k07_count_f = list(k07_f)
+        written_rows = ctx.get("written_row_count")
+        if phase in ("post_commit", "pre_commit") and written_rows is not None and written_rows != len(source_rows):
+            k07_count_f.append(_finding("K07_COUNT_MISMATCH", f"Written rows ({written_rows}) != source rows ({len(source_rows)})."))
+        results.append(_make_result("K07", "BLOCK" if k07_count_f else "PASS", k07_count_f, {
+            "financial": "not_configured", "source_row_count": len(source_rows),
+            **({"written_row_count": written_rows} if written_rows is not None else {}),
+        }))
     elif phase in ("post_commit", "pre_commit") and ctx.get("target_post_sums") is not None:
         target_pre = ctx.get("target_pre_sums", {})
         target_post = ctx.get("target_post_sums", {})
@@ -347,9 +403,9 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
                 max_diff = diff
             if diff > tol:
                 k07_f.append(_finding("K07_SUM_MISMATCH", f"Col {col}: target delta {delta} != source sum {s_sum} (diff {diff} > {tol}).", col_ref=str(col)))
-        results.append(_make_result("K07", "BLOCK" if k07_f else "PASS", k07_f, {"max_abs_diff": str(max_diff), "source_sums": {str(k): str(v) for k, v in source_sums.items()}}))
+        results.append(_make_result("K07", "BLOCK" if k07_f else "PASS", k07_f, {"max_abs_diff": str(max_diff), "source_sums": {str(k): str(v) for k, v in source_sums.items()}, "financial": "configured", "source_row_count": len(source_rows), "written_row_count": written_rows}))
     else:
-        results.append(_make_result("K07", "BLOCK" if k07_f else "PASS", k07_f, {"source_sums": {str(k): str(v) for k, v in source_sums.items()}}))
+        results.append(_make_result("K07", "BLOCK" if k07_f else "PASS", k07_f, {"source_sums": {str(k): str(v) for k, v in source_sums.items()}, "financial": "configured", "source_row_count": len(source_rows)}))
 
     # K08
     if loss_col is None or report_col is None:
@@ -469,7 +525,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
         src_groups: dict[str, dict[int, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
         src_counts: Counter[str] = Counter()
         for row in _rows("K13"):
-            g = bh(row[b_idx]) if b_idx < len(row) else ""
+            g = _group_key(row[b_idx]) if b_idx < len(row) else ""
             src_counts[g] += 1
             for col in amount_cols:
                 ok, dec = parse_decimal_strict(row[col - 1] if col - 1 < len(row) else None)
@@ -523,7 +579,17 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
     # K17
     unsupported = ctx.get("unsupported_ooxml_features", [])
     studio_mode = ctx.get("studio_mode", "inspect")
-    if studio_mode == "preserve_update" and unsupported:
+    capability = ctx.get("update_capability")
+    if studio_mode == "preserve_update" and capability is not None:
+        # Capability model: only security/protection blocks and preservation risks of THIS write block.
+        cap_items = capability.get("items") or []
+        blocks = [i for i in cap_items if i.get("severity") == "block"]
+        results.append(_make_result(
+            "K17", "BLOCK" if blocks else "PASS",
+            [_finding(i["code"], f"{i.get('feature')}: {i.get('detail') or ''}".strip(": ")) for i in blocks],
+            {"capability": [{"code": i["code"], "severity": i["severity"], "feature": i.get("feature")} for i in cap_items]},
+        ))
+    elif studio_mode == "preserve_update" and unsupported:
         results.append(_make_result("K17", "BLOCK", [_finding("K17_UNSUPPORTED_OBJECTS", f"Unsupported OOXML features for Preserve & Update: {unsupported}")]))
     elif ctx.get("edition") == "excel":
         results.append(_make_result("K17", "NOT_APPLICABLE", [], {}, "Native Excel COM preserves workbook objects."))
@@ -626,7 +692,22 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
         results.append(_make_result("K23", "WARN" if k23_f else "PASS", k23_f))
 
     # K24
-    if phase in ("post_commit", "rollback"):
+    if phase in ("post_commit", "rollback") and ctx.get("k24_verification") is not None:
+        ver = ctx["k24_verification"]
+        metrics = {k: ver.get(k) for k in ("cells_expected", "cells_matched", "rows_expected", "rows_found", "extra_rows",
+                                             "untouched_ok", "mismatch_count", "expected_sha256", "actual_sha256")}
+        ok = bool(ver.get("executed")) and not ver.get("mismatch_count") and not ver.get("extra_rows") and ver.get("untouched_ok", False) \
+            and ver.get("rows_found") == ver.get("rows_expected") and ver.get("cells_matched") == ver.get("cells_expected")
+        if not ver.get("executed"):
+            results.append(_make_result("K24", "ERROR", [_finding("K24_NO_READBACK", "Persisted cells could not be read back.")], metrics))
+        elif ok:
+            results.append(_make_result("K24", "PASS", [], metrics))
+        else:
+            k24_f = [_finding(m.get("code", "K24_RECORD_MISMATCH"),
+                              f"{m.get('category')}: expected {m.get('expected_kind')}, found {m.get('actual_kind')}",
+                              row_ref=m.get("row"), col_ref=m.get("column_letter")) for m in (ver.get("mismatches") or [])]
+            results.append(_make_result("K24", "BLOCK", k24_f or [_finding("K24_RECORD_MISMATCH", "Persisted output differs from the approved expected output.")], metrics))
+    elif phase in ("post_commit", "rollback"):
         readback_rows = ctx.get("target_written_rows")
         if readback_rows is None:
             results.append(_make_result("K24", "ERROR", [_finding("K24_NO_READBACK", "Target written rows missing for read-back verification.")]))

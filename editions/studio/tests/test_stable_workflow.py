@@ -156,7 +156,9 @@ def test_transfer_reuses_snapshot_only_for_identical_source(tmp_path: Path, monk
     calls.clear()
     res = engine.execute_transfer(pre["transaction"]["transaction_id"])
     assert res["transaction"]["state"] == "COMMITTED_VERIFIED"
-    assert calls == ["target"]  # source parse reused (SHA-256 identical under lock); only the read-back runs
+    # Source parse reused (SHA-256 identical under lock). The read-back is an independent raw OOXML parse
+    # (tx/output_model.read_sheet_cells), never the inferring dataset reader, so no dataset read happens.
+    assert calls == []
     assert res["transaction"]["report"]["source_snapshot_reused"] is True
     pre_eval = res["post_controls"]
     k09 = next(r for r in pre_eval["results"] if r["control_id"] == "K09")
@@ -169,7 +171,7 @@ def test_source_mutation_after_preflight_is_reread_and_blocked(tmp_path: Path) -
     tgt = tmp_path / "out.xlsx"
     pre = engine.run_preflight(src, tgt, _plan(), studio_mode="generate")
     _source(src, [["000201", Decimal("99.00"), "OTO", "TRY"]])  # same shape, different content
-    with pytest.raises(TransactionError, match="Pre-commit gate blocked"):
+    with pytest.raises(engine_mod.SourceChangedError, match="K14"):
         engine.execute_transfer(pre["transaction"]["transaction_id"])
     assert not tgt.exists()
     assert engine.get_transaction(pre["transaction"]["transaction_id"])["state"] == "FAILED_SAFE"

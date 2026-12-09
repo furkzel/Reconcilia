@@ -16,7 +16,24 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, BinaryIO, Callable, Iterator
 
-from .excel_writer import PreserveUpdateError, generate_excel_workbook, preserve_and_update_excel
+from .capabilities import assess_update_capability, package_digest, verify_package
+from .excel_writer import PreserveUpdateError, append_expected_output, write_generated_workbook
+from .output_model import (
+    ExpectedOutput,
+    Mismatch,
+    OutputPlan,
+    OutputPlanError,
+    VerificationResult,
+    build_expected_output,
+    build_output_plan,
+    cell_python_value,
+    expected_header_digest,
+    group_key,
+    read_sheet_cells,
+    resolve_roles,
+    verify_written_output,
+)
+from .working_data import apply_cell_corrections
 from .locking import local_write_path, open_exclusive, validate_installation
 from .. import CONTRACT_VERSION, __version__
 from ..core.canonical import (
@@ -35,7 +52,7 @@ from ..core.controls import (
     compute_policy_hash,
     evaluate_controls,
 )
-from ..core.diagnostics import DiagnosticFinding, DiagnosticLogStore, finding_from_exception
+from ..core.diagnostics import DiagnosticFinding, DiagnosticLogStore, finding_from_exception, sanitize_diagnostic_text
 from ..core.filters import filter_table_rows
 from ..core.readers import (
     IngestionError,
@@ -50,22 +67,143 @@ from ..core.readers import (
 )
 
 GENESIS_HASH = "0" * 64
+_UNRESOLVED_STATES = (
+    "UNCERTAIN_REQUIRES_RECOVERY", "STAGING_WRITTEN", "COMMITTING", "POST_WRITE_VERIFYING", "ROLLBACK_IN_PROGRESS",
+)
+_UNRESOLVED_SQL = ", ".join(f"'{s}'" for s in _UNRESOLVED_STATES)
+
+
+def _by_source(amount_src: list[int], amount_tgt: list[int], sums_t: dict[int, Decimal]) -> dict[int, Decimal]:
+    """Re-key target-column sums by the source role column they reconcile (explicit role resolution)."""
+    return {s: sums_t.get(t, Decimal("0")) for s, t in zip(amount_src, amount_tgt)}
+
+
+def _written_groups(
+    verification: Any, out_plan: Any, start_row: int, n_rows: int, b_tgt: list[int],
+    amount_src: list[int], amount_tgt: list[int],
+) -> dict[str, dict[str, Any]] | None:
+    """Per-group counts and exact sums from the independently read persisted cells (K13)."""
+    if not b_tgt:
+        return None
+    b_col = b_tgt[0]
+    groups: dict[str, dict[str, Any]] = {}
+    for i in range(n_rows):
+        row = verification.actual_cells.get(start_row + i, {})
+        cell = row.get(b_col)
+        g = group_key(cell_python_value(cell)) if cell is not None else ""
+        ent = groups.setdefault(g, {"count": 0, "sums": {}})
+        ent["count"] += 1
+        for s_col, t_col in zip(amount_src, amount_tgt):
+            a_cell = row.get(t_col)
+            if a_cell is None:
+                continue
+            ok, dec = parse_decimal_strict(cell_python_value(a_cell))
+            if ok and dec is not None:
+                ent["sums"][str(s_col)] = str(Decimal(ent["sums"].get(str(s_col), "0")) + dec)
+    return groups
 
 
 class TransactionError(RuntimeError):
-    """Raised on transaction gate failure, state violation, or integrity breach."""
+    """Raised on transaction gate failure, state violation, or integrity breach.
+
+    Every subclass carries a stable machine-readable ``kind`` so that user interfaces classify errors
+    structurally (never by substring matching on the message text).
+    """
+
+    kind = "technical"
 
 
 class WarningAcknowledgementError(TransactionError):
     """Raised before any write when preflight warnings lack a valid explicit acknowledgement."""
 
+    kind = "warning_review"
+
 
 class TransactionCancelled(TransactionError):
     """Raised when the operator cancels before any target write; no data was changed."""
 
+    kind = "cancelled"
+
 
 class TargetLockError(TransactionError):
     """Raised when an exclusive target lock is held or cannot be acquired (K26)."""
+
+    kind = "target_locked"
+
+
+class ApprovalStaleError(TransactionError):
+    """The prepared approval is consumed, expired, from an older version or the preflight is not current (K16)."""
+
+    kind = "approval_stale"
+
+
+class SourceChangedError(TransactionError):
+    """The source content or mapping plan changed after approval (K14). Nothing was written."""
+
+    kind = "source_changed"
+
+
+class TargetChangedError(TransactionError):
+    """The target workbook changed after approval or before rollback (K14/K29)."""
+
+    kind = "target_changed"
+
+
+class PreCommitBlockedError(TransactionError):
+    """A fresh pre-commit gate under the lock blocked the write. Nothing was written."""
+
+    kind = "precommit_blocked"
+
+    def __init__(self, message: str, controls: list[str] | None = None) -> None:
+        super().__init__(message)
+        self.controls = list(controls or [])
+
+
+class RecoveryEvidenceError(TransactionError):
+    """Backup or recovery journal evidence is missing or does not verify (K29)."""
+
+    kind = "recovery_evidence"
+
+
+class VerificationFailedError(TransactionError):
+    """Mandatory post-write verification (K07/K13/K24/K30) did not pass."""
+
+    kind = "verification_failed"
+
+    def __init__(self, message: str, controls: dict[str, str] | None = None, evidence: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.controls = dict(controls or {})
+        self.evidence = dict(evidence or {})
+
+
+class TransferFailedError(TransactionError):
+    """A write was attempted and then failed; ``outcome`` is the verified recovery state.
+
+    ``cause_kind`` is the ``kind`` of the underlying failure (e.g. ``verification_failed``) and
+    ``outcome`` is ``ROLLED_BACK_VERIFIED`` (target restored / new output removed and verified) or
+    ``UNCERTAIN_REQUIRES_RECOVERY``.
+    """
+
+    kind = "transfer_failed"
+
+    def __init__(self, message: str, *, transaction_id: str, outcome: str, cause_kind: str, stage: str) -> None:
+        super().__init__(message)
+        self.transaction_id = transaction_id
+        self.outcome = outcome
+        self.cause_kind = cause_kind
+        self.stage = stage
+
+
+def error_kind(exc: BaseException) -> str:
+    """Stable classification of any exception raised by the engine or readers."""
+    kind = getattr(exc, "kind", None)
+    if isinstance(kind, str) and kind:
+        return kind
+    if isinstance(exc, OSError) and getattr(exc, "winerror", None) in (32, 33):
+        return "target_locked"  # ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION (often a PermissionError)
+    if isinstance(exc, PermissionError):
+        return "permission_denied"
+    return "technical"
 
 
 def _utc_now() -> str:
@@ -97,14 +235,14 @@ def _target_fingerprint(path: Path) -> str:
 
 def _restore_target(path: Path, backup: Path | None, previous: str, written: str) -> None:
     if _target_fingerprint(path) != written:
-        raise TransactionError("K29: Target changed. Preserve the workbook and contact recovery support.")
+        raise TargetChangedError("K29: Target changed. Preserve the workbook and contact recovery support.")
     if previous == written:
         return
     if previous == sha256_utf8("NEW_TARGET"):
         path.unlink()
     else:
         if backup is None or not backup.is_file() or sha256_file(backup) != previous:
-            raise TransactionError("K29: Verified backup is missing or changed. Contact recovery support.")
+            raise RecoveryEvidenceError("K29: Verified backup is missing or changed. Contact recovery support.")
         with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".reconcilia-undo", delete=False) as stream:
             staged = Path(stream.name)
             try:
@@ -118,12 +256,12 @@ def _restore_target(path: Path, backup: Path | None, previous: str, written: str
                 raise
         try:
             if sha256_file(staged) != previous or _target_fingerprint(path) != written:
-                raise TransactionError("K29: Backup or target changed during restoration.")
+                raise RecoveryEvidenceError("K29: Backup or target changed during restoration.")
             os.replace(staged, path)
         finally:
             staged.unlink(missing_ok=True)
     if _target_fingerprint(path) != previous:
-        raise TransactionError("K29: Restored workbook fingerprint could not be verified.")
+        raise RecoveryEvidenceError("K29: Restored workbook fingerprint could not be verified.")
 
 
 class ReconciliaTxEngine:
@@ -472,6 +610,8 @@ class ReconciliaTxEngine:
             "rows_eligible": rows_eligible,
             "target_rows_before": target_rows,
             "automatic_corrections": sorted({f.category for f in findings if f.auto_recovered}),
+            "rows_planned": rows_eligible,
+            "financial_reconciliation": by_id.get("K07", {}).get("metrics", {}).get("financial", "not_configured"),
             "stage_times": dict(stage_times),
         }
 
@@ -652,13 +792,12 @@ class ReconciliaTxEngine:
         src_df, chosen_src_sheet = src_bundle.df, src_bundle.sheet_name
         src_headers, raw_src_rows = src_bundle.headers, src_bundle.rows
         diag_findings.extend(src_bundle.findings)
+        src_header_row = int(src_bundle.workbook_meta.get("header_row") or 1)
 
-        filter_dict = {
-            f.get("column_name_or_index", ""): f.get("expression", "")
-            for f in plan.get("filters", [])
-            if f.get("expression")
-        }
-        filtered_rows, _ = filter_table_rows(src_headers, raw_src_rows, filter_dict)
+        prep = self._prepare_output(plan, studio_mode, src_headers, raw_src_rows, src_header_row)
+        filtered_rows = prep["filtered_rows"]
+        out_plan: OutputPlan | None = prep["out_plan"]
+        roles_out = prep["roles"]
         stage_times["read_source_s"] = round(time.perf_counter() - stage_t0, 3)
 
         target_headers: list[str] = []
@@ -673,11 +812,19 @@ class ReconciliaTxEngine:
 
         key_cols = plan.get("control_roles", {}).get("key_cols", [])
         amount_cols = plan.get("control_roles", {}).get("amount_cols", [])
+        # Roles are SOURCE column indices; on the target they are read from the column that receives them.
+        key_tgt = [t for t in (roles_out.get("key_cols") or [])] if len(roles_out.get("key_cols") or []) == len(key_cols) else []
+        amount_tgt = list(roles_out.get("amount_cols") or [])
+        capability = None
+        generate_target_exists = studio_mode == "generate" and tgt_p.exists()
+        target_header_row = 1
 
-        if tgt_p.exists():
+        if tgt_p.exists() and not generate_target_exists:
             if tgt_p.suffix.lower() in (".xlsx", ".xlsm"):
                 safety = inspect_ooxml_safety(tgt_p)
                 unsupported_ooxml = safety.unsupported_features
+                if studio_mode == "preserve_update" and out_plan is not None:
+                    capability = assess_update_capability(tgt_p, target_sheet, out_plan.target_cols)
             target_read_only = not os.access(tgt_p, os.W_OK)
             target_pre_hash = sha256_file(tgt_p)
             try:
@@ -703,17 +850,20 @@ class ReconciliaTxEngine:
             tgt_df, chosen_tgt_sheet = tgt_bundle.df, tgt_bundle.sheet_name
             target_headers, tgt_rows = tgt_bundle.headers, tgt_bundle.rows
             diag_findings.extend(tgt_bundle.findings)
+            target_header_row = int(tgt_bundle.workbook_meta.get("header_row") or 1)
             target_existing_rows = len(tgt_rows)
             tgt_schema_cols = build_dataset_schema(tgt_p, tgt_df, chosen_tgt_sheet, rows_override=tgt_rows)["columns"]
             for row in tgt_rows:
-                if key_cols:
-                    kt = tuple("" if (c - 1 >= len(row) or row[c - 1] is None) else str(row[c - 1]).strip() for c in key_cols)
+                if key_tgt:
+                    kt = tuple("" if (c - 1 >= len(row) or row[c - 1] is None) else str(row[c - 1]).strip() for c in key_tgt)
                     existing_keys.append(kt)
-                for c in amount_cols:
-                    v = row[c - 1] if (c - 1 < len(row)) else None
+                for s_col, t_col in zip(amount_cols, amount_tgt):
+                    v = row[t_col - 1] if (t_col - 1 < len(row)) else None
                     ok, dec = parse_decimal_strict(v)
                     if ok and dec is not None:
-                        target_pre_sums[c] = target_pre_sums.get(c, Decimal("0")) + dec
+                        target_pre_sums[s_col] = target_pre_sums.get(s_col, Decimal("0")) + dec
+        elif generate_target_exists:
+            target_headers = [c.header for c in out_plan.columns] if out_plan else list(src_headers)
         else:
             # Target does not yet exist (Generate mode): derive expected headers from mappings + constants
             max_t_col = max(
@@ -794,6 +944,14 @@ class ReconciliaTxEngine:
             "prior_same_period_snapshot_active": same_period_snap,
             "audit_chain_corrupted": not chain_ok,
             "unapproved_suggestions": sum(1 for m in plan.get("column_mappings", []) if m.get("approval_state") == "suggested"),
+            "source_row_numbers": prep["provenance"],
+            "representation_issues": [vars(i) for i in prep["rep_issues"][:50]],
+            "representation_issue_total": prep["rep_total"],
+            "role_problems": [p for p in prep["role_problems"] if p.split(":")[0] in ("amount_cols", "breakdown_cols")],
+            "output_plan_problem": prep["plan_problem"],
+            "correction_problems": prep["correction_problems"],
+            "generate_target_exists": generate_target_exists,
+            "update_capability": capability.summary() if capability else None,
         }
 
         stage_times["read_target_s"] = round(time.perf_counter() - stage_t0 - stage_times["read_source_s"], 3)
@@ -848,6 +1006,7 @@ class ReconciliaTxEngine:
                 "control_summary_hash": sha256_cjson(k_statuses),
                 "preflight_result_hash": preflight_result_hash,
                 "warn_evidence": warn_evidence,
+                "expected_output_sha256": prep["expected"].fingerprint if prep["expected"] else None,
                 "overridden_warnings": [],
                 "prepared_at_utc": created_dt.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "approved_by": None,
@@ -901,6 +1060,10 @@ class ReconciliaTxEngine:
             "written_start_row": None,
             "source_file_sha256": src_file_sha,
             "set_ref": set_ref,
+            "target_header_row": target_header_row,
+            "expected_output_sha256": prep["expected"].fingerprint if prep["expected"] else None,
+            "corrections_applied": prep["corrections_applied"],
+            "capability": capability.summary() if capability else None,
             "preflight_summary": self._preflight_summary(
                 eval_bundle, warn_evidence, len(raw_src_rows), len(filtered_rows), target_existing_rows,
                 diag_findings, preflight_result_hash, stage_times,
@@ -914,6 +1077,7 @@ class ReconciliaTxEngine:
             "source_key": (str(src_p), chosen_src_sheet, cjson_r2(src_ov), src_file_sha),
             "source_headers": src_headers,
             "source_rows": raw_src_rows,
+            "source_header_row": src_header_row,
             "target_key": (str(tgt_p), target_sheet, cjson_r2(tgt_ov), target_pre_hash) if tgt_p.exists() else None,
             "target_headers": target_headers,
             "target_rows": tgt_rows,
@@ -936,6 +1100,42 @@ class ReconciliaTxEngine:
             "diagnostics": [f.to_dict() for f in diag_findings],
         }
 
+    def _prepare_output(
+        self, plan: dict[str, Any], studio_mode: str, src_headers: list[str], raw_rows: list[list[Any]],
+        header_row: int,
+    ) -> dict[str, Any]:
+        """Apply working-data corrections and filters, then plan every output cell (shared by preflight and transfer)."""
+        corrected, corr_problems, corr_applied = apply_cell_corrections(raw_rows, header_row, plan.get("cell_corrections") or [])
+        filter_dict = {
+            f.get("column_name_or_index", ""): f.get("expression", "")
+            for f in plan.get("filters", [])
+            if f.get("expression")
+        }
+        filtered_rows, kept = filter_table_rows(src_headers, corrected, filter_dict)
+        provenance = [header_row + k for k in kept]
+        out_plan: OutputPlan | None = None
+        plan_problem: str | None = None
+        try:
+            out_plan = build_output_plan(plan, studio_mode, src_headers)
+        except OutputPlanError as exc:
+            plan_problem = str(exc)
+        expected = None
+        rep_issues: list[Any] = []
+        rep_total = 0
+        roles_resolved: dict[str, Any] = {}
+        role_problems: list[str] = []
+        if out_plan is not None:
+            mapped_idx = [c.source_col - 1 for c in out_plan.columns if c.origin == "mapped"]
+            consts = [c.constant_value for c in out_plan.columns if c.origin == "constant"]
+            write_rows = [[r[i] if 0 <= i < len(r) else None for i in mapped_idx] + consts for r in filtered_rows]
+            expected, rep_issues, rep_total = build_expected_output(out_plan, write_rows, provenance)
+            roles_resolved, role_problems = resolve_roles(plan, out_plan)
+        return {
+            "filtered_rows": filtered_rows, "provenance": provenance, "out_plan": out_plan, "plan_problem": plan_problem,
+            "expected": expected, "rep_issues": rep_issues, "rep_total": rep_total, "roles": roles_resolved,
+            "role_problems": role_problems, "corrections_applied": corr_applied, "correction_problems": corr_problems,
+        }
+
     def execute_transfer(
         self,
         transaction_id: str,
@@ -946,17 +1146,18 @@ class ReconciliaTxEngine:
         fault_injector: Callable[[str], None] | None = None,
         cancel_check: Callable[[], bool] | None = None,
     ) -> dict[str, Any]:
-        """Execute a manifest-bound transfer with lock, backup, K24/K07/K13/K30 verification & auto-rollback."""
+        """Execute a manifest-bound transfer: lock, backup, write the approved expected output, verify every
+        written cell independently (K24) plus counts/amounts (K07/K13) and persistence (K30), else roll back."""
         tx = self.get_transaction(transaction_id)
         if not tx:
             raise TransactionError(f"Unknown transaction_id: {transaction_id}")
         if tx["state"] == "PREFLIGHT_BLOCKED":
-            raise TransactionError("Cannot commit PREFLIGHT_BLOCKED transaction (K16).")
+            raise PreCommitBlockedError("Cannot commit PREFLIGHT_BLOCKED transaction (K16).", ["K16"])
         if tx["state"] not in {"PREFLIGHT_PASSED", "PREFLIGHT_WARN"}:
-            raise TransactionError("K16: Run a fresh preflight before transferring again.")
+            raise ApprovalStaleError("K16: Run a fresh preflight before transferring again.")
         manifest_id = tx.get("manifest_id")
         if not manifest_id:
-            raise TransactionError("ApprovalManifest missing for transaction (K16).")
+            raise ApprovalStaleError("ApprovalManifest missing for transaction (K16).")
 
         with self._connect() as conn:
             mrow = conn.execute(
@@ -964,11 +1165,11 @@ class ReconciliaTxEngine:
                 (manifest_id,),
             ).fetchone()
         if not mrow:
-            raise TransactionError("Stored ApprovalManifest record not found (K16).")
+            raise ApprovalStaleError("Stored ApprovalManifest record not found (K16).")
         manifest = json.loads(mrow[0])
         expires = manifest.get("expires_at_utc")
         if expires and expires < _utc_now():
-            raise TransactionError("K16: The prepared approval expired. Run a fresh preflight.")
+            raise ApprovalStaleError("K16: The prepared approval expired. Run a fresh preflight.")
         acknowledgements = self._validate_warning_acknowledgements(tx, manifest, overridden_warnings)
         stage_t0 = time.perf_counter()
         stage_times: dict[str, float] = {}
@@ -980,8 +1181,8 @@ class ReconciliaTxEngine:
         target_sheet = tx.get("target_sheet", "Ana")
         column_overrides = dict(tx.get("column_overrides") or {})
         src_ov, tgt_ov = split_overrides(column_overrides)
-        post_ov = {**src_ov, **tgt_ov}
         eff_policy = {**DEFAULT_POLICY, **tx.get("policy", {}), **(policy_override or {})}
+        stage = "pre_write"
 
         def set_state(new_state: str, err_code: str | None = None, err_msg: str | None = None) -> None:
             tx["state"] = new_state
@@ -994,11 +1195,16 @@ class ReconciliaTxEngine:
         backup_path: Path | None = None
         written_file_hash: str | None = None
         rec_meta: dict[str, Any] | None = None
+        journal_id: str | None = None
+        target_existed_before = tgt_p.exists()
+        target_pre_hash = _target_fingerprint(tgt_p)
+        verification: VerificationResult | None = None
+        staged_path: Path | None = None
 
         try:
             current = self.get_transaction(transaction_id)
             if not current or current["state"] != tx["state"]:
-                raise TransactionError("K16: Approval was consumed. Run a fresh preflight.")
+                raise ApprovalStaleError("K16: Approval was consumed. Run a fresh preflight.")
             # The actual operator authorization: bind approver, time, phrase and warning acknowledgements
             # into a re-hashed manifest, persisted (single use) before anything touches the target.
             manifest = self._finalize_manifest(manifest, acknowledgements, operator_ack_phrase)
@@ -1012,14 +1218,8 @@ class ReconciliaTxEngine:
                 control_statuses={a["control_id"]: "WARN" for a in acknowledgements},
                 metrics={"approved_warnings": acknowledgements, "preflight_result_hash": manifest.get("preflight_result_hash")},
             )
-            target_existed_before = tgt_p.exists()
             set_state("LOCK_ACQUIRED")
-            self._append_audit_event(
-                "LOCK_ACQUIRED",
-                "SUCCESS",
-                f"Acquired exclusive lock {lock_token}",
-                transaction_id=transaction_id,
-            )
+            self._append_audit_event("LOCK_ACQUIRED", "SUCCESS", f"Acquired exclusive lock {lock_token}", transaction_id=transaction_id)
 
             if cancel_check and cancel_check():
                 raise TransactionCancelled("Transaction cancelled before target backup/write; no data changed.")
@@ -1028,66 +1228,31 @@ class ReconciliaTxEngine:
                 unresolved = [
                     r[0]
                     for r in conn.execute(
-                        """
-                        SELECT transaction_id FROM transactions
-                        WHERE target_path = ? AND transaction_id != ?
-                          AND state IN (
-                            'UNCERTAIN_REQUIRES_RECOVERY',
-                            'STAGING_WRITTEN',
-                            'COMMITTING',
-                            'POST_WRITE_VERIFYING',
-                            'ROLLBACK_IN_PROGRESS'
-                          )
-                        """,
+                        f"SELECT transaction_id FROM transactions WHERE target_path = ? AND transaction_id != ? AND state IN ({_UNRESOLVED_SQL})",
                         (str(tgt_p), transaction_id),
                     ).fetchall()
                 ]
             if unresolved:
-                raise TransactionError(f"K16 blocked commit: unresolved transactions {unresolved}")
+                raise PreCommitBlockedError(f"K16 blocked commit: unresolved transactions {unresolved}", ["K16"])
 
-            # Backup existing target if Preserve & Update or overwriting existing file
             backup_sha = None
-            target_pre_hash = sha256_utf8("NEW_TARGET")
-            target_pre_rows: list[list[Any]] = []
-            target_pre_sums: dict[int, Decimal] = {}
-            target_headers: list[str] = []
-            target_existing_rows = 0
-
-            amount_cols = plan.get("control_roles", {}).get("amount_cols", [])
-            target_pre_hash = _target_fingerprint(tgt_p)
             if target_pre_hash != manifest.get("target_pre_hash"):
-                raise TransactionError("K14 TOCTOU blocked: target workbook changed after preflight approval.")
+                raise TargetChangedError("K14 TOCTOU blocked: target workbook changed after preflight approval.")
+            if studio_mode == "generate" and target_existed_before:
+                raise PreCommitBlockedError("Generate mode never overwrites an existing file; choose a new output file.", ["K01"])
             if target_existed_before:
                 backup_path = self.backups_dir / f"{tx['transaction_id']}_{tgt_p.name}"
                 shutil.copy2(tgt_p, backup_path)
                 backup_sha = sha256_file(backup_path)
                 if backup_sha != target_pre_hash:
-                    raise TransactionError("Backup SHA-256 verification failed.")
-                if studio_mode == "preserve_update":
-                    snap = self._snapshot if (self._snapshot or {}).get("transaction_id") == transaction_id else None
-                    t_key = (str(tgt_p), target_sheet, cjson_r2(tgt_ov), target_pre_hash)
-                    if snap is not None and snap.get("target_key") == t_key:
-                        # Byte-identical target (SHA-256 verified above, under the lock): reuse the preflight parse.
-                        target_headers, target_pre_rows = snap["target_headers"], snap["target_rows"]
-                    else:
-                        t_bundle = read_dataset_bundle(tgt_p, target_sheet, role="target", column_overrides=tgt_ov)
-                        target_headers, target_pre_rows = t_bundle.headers, t_bundle.rows
-                    target_existing_rows = len(target_pre_rows)
-                    for row in target_pre_rows:
-                        for c in amount_cols:
-                            ok, dec = parse_decimal_strict(row[c - 1] if c - 1 < len(row) else None)
-                            if ok and dec is not None:
-                                target_pre_sums[c] = target_pre_sums.get(c, Decimal("0")) + dec
-
+                    raise RecoveryEvidenceError("Backup SHA-256 verification failed.")
             set_state("BACKUP_VERIFIED")
             self._append_audit_event(
-                "BACKUP_CREATED",
-                "SUCCESS",
-                f"Backup verified ({backup_sha[:16] if backup_sha else 'new_file'})",
+                "BACKUP_CREATED", "SUCCESS", f"Backup verified ({backup_sha[:16] if backup_sha else 'new_file'})",
                 transaction_id=transaction_id,
             )
-
             stage_times["lock_backup_s"] = round(time.perf_counter() - stage_t0, 3)
+
             # Fresh source identity under the lock (K14). A byte-identical SHA-256 lets us reuse the parsed
             # preflight snapshot; any difference forces a full re-read and content re-verification.
             src_now_sha = sha256_file(src_p) if src_p.is_file() else None
@@ -1099,45 +1264,38 @@ class ReconciliaTxEngine:
             )
             if source_snapshot_reused:
                 src_headers, raw_rows = snap["source_headers"], snap["source_rows"]
+                src_header_row = int(snap.get("source_header_row") or 1)
             else:
                 src_bundle = read_dataset_bundle(src_p, tx.get("source_sheet"), role="source", column_overrides=src_ov)
                 src_headers, raw_rows = src_bundle.headers, src_bundle.rows
+                src_header_row = int(src_bundle.workbook_meta.get("header_row") or 1)
             self._snapshot = None  # single use: an approval consumes its snapshot
-            filter_dict = {
-                f.get("column_name_or_index", ""): f.get("expression", "")
-                for f in plan.get("filters", [])
-                if f.get("expression")
-            }
-            filtered_rows, _ = filter_table_rows(src_headers, raw_rows, filter_dict)
-
+            prep = self._prepare_output(plan, studio_mode, src_headers, raw_rows, src_header_row)
+            filtered_rows = prep["filtered_rows"]
+            expected: ExpectedOutput | None = prep["expected"]
+            if expected is None or prep["plan_problem"]:
+                raise PreCommitBlockedError(f"K01: {prep['plan_problem'] or 'output plan unavailable'}", ["K01"])
+            if prep["rep_total"] or prep["correction_problems"]:
+                raise PreCommitBlockedError("K05: values cannot be written without changing them; run preflight again.", ["K05"])
+            if manifest.get("expected_output_sha256") and manifest["expected_output_sha256"] != expected.fingerprint:
+                raise SourceChangedError("K14: the expected output changed after approval (source or plan changed).")
+            out_plan: OutputPlan = prep["out_plan"]
+            roles_out = prep["roles"]
+            amount_src = list((plan.get("control_roles") or {}).get("amount_cols") or [])
+            amount_tgt = list(roles_out.get("amount_cols") or [])
             mappings = plan.get("column_mappings", [])
-            constants = plan.get("constant_assignments", [])
-            mapped_src_indices = [m["source_col_index"] - 1 for m in mappings]
-            projected_rows = [[row[i] if i < len(row) else None for i in mapped_src_indices] for row in filtered_rows]
-            target_col_indices = [m["target_col_index"] for m in mappings]
+            content_hash = hash_records_r2(
+                [[r[m["source_col_index"] - 1] if m["source_col_index"] - 1 < len(r) else None for m in mappings] for r in filtered_rows]
+            )
 
-            # Build full row matrix matching mapped + constants for writing
-            all_t_cols = list(target_col_indices) + [c["target_col_index"] for c in constants]
-            const_vals = [c.get("canonical_value") for c in constants]
-            write_rows = [proj + const_vals for proj in projected_rows]
-            preserve_cols = {m["target_col_index"] for m in mappings if m.get("preserve_text_code")}
-            formula_cols = {m["target_col_index"] for m in mappings if m.get("transfer_mode") == "formula_restricted"}
+            capability = None
+            if studio_mode == "preserve_update" and target_existed_before:
+                capability = assess_update_capability(tgt_p, target_sheet, out_plan.target_cols)
 
+            target_headers = list(snap.get("target_headers") or []) if snap else []
             if studio_mode == "generate":
-                gen_headers: list[str] = []
-                for m in mappings:
-                    s_idx = m["source_col_index"] - 1
-                    gen_headers.append(src_headers[s_idx] if 0 <= s_idx < len(src_headers) else m["source_header_normalized"])
-                for c in constants:
-                    gen_headers.append(c.get("target_header", f"CONST_{c['target_col_index']}"))
-                if not target_headers:
-                    target_headers = gen_headers
-                all_t_cols = list(range(1, len(gen_headers) + 1))
-
-            # Pre-commit gate: only the catalog's pre_commit controls (K01/K02/K14/K15/K16/K17/K21/K26-K29),
-            # evaluated fresh under the lock against the current source content and target state.
+                target_headers = [c.header for c in out_plan.columns]
             chain_ok, _, _ = self.verify_audit_chain()
-            content_hash = hash_records_r2(projected_rows)
             with self._connect() as conn:
                 prior_hashes = [
                     r[0] for r in conn.execute(
@@ -1153,29 +1311,49 @@ class ReconciliaTxEngine:
                 "studio_mode": studio_mode,
                 "source_rows": filtered_rows,
                 "source_headers": src_headers,
-                "target_headers": target_headers,
+                "target_headers": target_headers or src_headers,
                 "mapping_plan": plan,
                 "policy": eff_policy,
                 "approval_manifest": manifest,
                 "lock_acquired": True,
                 "storage_class": classify_storage_path(tgt_p),
                 "target_read_only": bool(target_existed_before and not os.access(tgt_p, os.W_OK)),
-                "target_existing_rows": target_existing_rows,
+                "target_existing_rows": int(tx.get("preflight_summary", {}).get("target_rows_before") or 0),
                 "prior_active_content_hashes": prior_hashes,
                 "unresolved_uncertain_tx_ids": unresolved,
                 "unapproved_suggestions": sum(1 for m in mappings if m.get("approval_state") == "suggested"),
                 "audit_chain_corrupted": not chain_ok,
-                "unsupported_ooxml_features": inspect_ooxml_safety(tgt_p).unsupported_features if (target_existed_before and tgt_p.suffix.lower() in (".xlsx", ".xlsm")) else [],
+                "update_capability": capability.summary() if capability else None,
             }
             pre_eval = evaluate_controls(pre_ctx)
             stage_times["pre_commit_checks_s"] = round(time.perf_counter() - stage_t0 - stage_times["lock_backup_s"], 3)
             if pre_eval["summary"]["critical_controls_status"] != "ALL_PASS":
                 blocking = [r["control_id"] for r in pre_eval["results"] if r["status"] in ("BLOCK", "ERROR")]
-                raise TransactionError(f"Pre-commit gate blocked by {blocking}")
+                if "K14" in blocking:
+                    raise SourceChangedError(f"K14: source content or mapping plan changed after approval ({blocking}).")
+                raise PreCommitBlockedError(f"Pre-commit gate blocked by {blocking}", blocking)
 
-            # Write durable staging Parquet snapshot
+            # Untouched-content evidence of the existing target (independent raw read, before any write).
+            untouched_before: str | None = None
+            pre_max_row = 0
+            target_header_row = int(tx.get("target_header_row") or 1)
+            target_pre_sums_t: dict[int, Decimal] = {c: Decimal("0") for c in amount_tgt}
+            pkg_before: dict[str, tuple[int, int]] | None = None
+            if target_existed_before:
+                # One independent pass: untouched-region digest, last row and exact pre-write amount totals.
+                pre_scan = read_sheet_cells(tgt_p, target_sheet, 10**9, 10**9, sum_cols=amount_tgt,
+                                            sum_from_row=target_header_row + 1)
+                untouched_before, pre_max_row = pre_scan.rows_digest_before, pre_scan.max_row
+                target_pre_sums_t = {c: pre_scan.sums_before.get(c, Decimal("0")) for c in amount_tgt}
+                pkg_before = package_digest(tgt_p)
+            target_pre_sums = _by_source(amount_src, amount_tgt, target_pre_sums_t)
+
+            # Durable staging record: plan identity only (no cell values are retained on disk for debugging).
             staged_path = self.staging_dir / f"{tx['transaction_id']}.json"
-            staged_path.write_text(json.dumps({"rows": write_rows}, ensure_ascii=False, default=str), encoding="utf-8")
+            staged_path.write_text(json.dumps({
+                "expected_output_sha256": expected.fingerprint, "rows": len(expected.rows),
+                "target_cols": out_plan.target_cols,
+            }), encoding="utf-8")
             staged_sha = sha256_file(staged_path)
 
             journal_id = str(uuid.uuid4())
@@ -1227,92 +1405,75 @@ class ReconciliaTxEngine:
             set_state("STAGING_WRITTEN")
 
             set_state("COMMITTING")
+            stage = "write"
             if fault_injector:
                 fault_injector("before_write")
             if _target_fingerprint(tgt_p) != target_pre_hash:
-                raise TransactionError("K14 TOCTOU blocked: target workbook changed before write.")
+                raise TargetChangedError("K14 TOCTOU blocked: target workbook changed before write.")
 
             if studio_mode == "generate":
-                export_res = generate_excel_workbook(
-                    tgt_p,
-                    target_sheet,
-                    gen_headers,
-                    write_rows,
-                    preserve_text_cols=preserve_cols,
-                    # Generated column positions of the configured amount roles only (not every column).
-                    amount_target_cols=[target_col_indices.index(a) + 1 for a in amount_cols if a in target_col_indices],
-                    formula_cols=formula_cols,
-                    precomputed_content_hash=content_hash if not constants else None,
+                export_res = write_generated_workbook(
+                    tgt_p, target_sheet, [c.header for c in out_plan.columns], expected, amount_target_cols=amount_tgt,
                 )
+                write_sheet = export_res.sheet_name
             elif studio_mode == "preserve_update":
-                export_res = preserve_and_update_excel(
-                    tgt_p,
-                    target_sheet,
-                    all_t_cols,
-                    write_rows,
-                    preserve_text_cols=preserve_cols,
-                    amount_target_cols=amount_cols,
-                    formula_cols=formula_cols,
+                assert capability is not None
+                export_res = append_expected_output(
+                    tgt_p, target_sheet, expected, amount_target_cols=amount_tgt,
+                    table_patches={**capability.patches_for(len(expected.rows), tgt_p),
+                                   **capability.workbook_patch(len(expected.rows), tgt_p)},
+                    sheet_replacements=capability.sheet_replacements(len(expected.rows)),
                 )
+                write_sheet = target_sheet
             else:
-                raise TransactionError(f"Unsupported studio_mode: {studio_mode!r}")
+                raise PreCommitBlockedError(f"Unsupported studio_mode: {studio_mode!r}", ["K01"])
 
             written_file_hash = sha256_file(tgt_p)
             stage_times["write_s"] = round(time.perf_counter() - stage_t0 - sum(stage_times.values()), 3)
             rec_meta["written_content_hash"] = written_file_hash
+            rec_meta["written_range"] = f"rows {export_res.start_row}..{export_res.start_row + export_res.written_rows - 1}"
             with self._connect() as conn:
-                conn.execute("UPDATE recovery_journals SET payload_json = ? WHERE journal_id = ?",
-                             (json.dumps(rec_meta), journal_id))
+                conn.execute("UPDATE recovery_journals SET payload_json = ? WHERE journal_id = ?", (json.dumps(rec_meta), journal_id))
 
             if cancel_check and cancel_check():
-                raise TransactionError("Transaction cancelled after write; rolling back cleanly.")
-
+                raise TransactionCancelled("Transaction cancelled after write; rolling back cleanly.")
             if fault_injector:
                 fault_injector("after_write_before_verify")
 
             set_state("POST_WRITE_VERIFYING")
-            # Re-read actual written workbook from disk!
-            post_bundle = read_dataset_bundle(tgt_p, target_sheet, role="target", column_overrides=post_ov)
-            post_rows_all = post_bundle.rows
-            start_idx0 = export_res.start_row - 2
-            end_idx0 = start_idx0 + len(write_rows)
-            actual_written_slice = post_rows_all[start_idx0:end_idx0]
+            stage = "verify"
             if studio_mode == "generate":
-                actual_proj_rows = [r[: len(mappings)] for r in actual_written_slice]
-            else:
-                actual_proj_rows = [[r[c - 1] if c - 1 < len(r) else None for c in target_col_indices] for r in actual_written_slice]
+                untouched_before = expected_header_digest([c.header for c in out_plan.columns])
+            verification = verify_written_output(
+                expected, tgt_p, write_sheet, export_res.start_row, untouched_digest_before=untouched_before,
+            )
+            if pkg_before is not None:
+                changed_members = verify_package(pkg_before, tgt_p, export_res.changed_members)
+                if changed_members:
+                    verification.untouched_ok = False
+                    verification.mismatch_count += len(changed_members)
+                    for name in changed_members[:10]:
+                        verification.mismatches.append(Mismatch("K24_PACKAGE_MEMBER_CHANGED", None, None, Path(name).name,
+                                                                None, None, None, "workbook_part_changed"))
+            end_row = export_res.start_row + len(expected.rows) - 1
+            # Post totals from the persisted file: the pre-existing region is proven unchanged by its digest,
+            # so post = measured pre totals + exact sums of the independently read written cells.
+            target_post_sums_t: dict[int, Decimal] = {c: target_pre_sums_t.get(c, Decimal("0")) for c in amount_tgt}
+            for r in range(export_res.start_row, end_row + 1):
+                row_cells = verification.actual_cells.get(r, {})
+                for c in amount_tgt:
+                    cell = row_cells.get(c)
+                    if cell is not None:
+                        ok, dec = parse_decimal_strict(cell_python_value(cell))
+                        if ok and dec is not None:
+                            target_post_sums_t[c] += dec
+            target_post_sums = _by_source(amount_src, amount_tgt, target_post_sums_t)
 
-            target_post_sums: dict[int, Decimal] = {}
-            for row in post_rows_all:
-                for c in amount_cols:
-                    pos = c - 1
-                    ok, dec = parse_decimal_strict(row[pos] if pos < len(row) else None)
-                    if ok and dec is not None:
-                        target_post_sums[c] = target_post_sums.get(c, Decimal("0")) + dec
-
-            # Breakdown sums for K13
-            b_cols = plan.get("control_roles", {}).get("breakdown_cols", [])
+            b_src = list((plan.get("control_roles") or {}).get("breakdown_cols") or [])
             written_groups: dict[str, dict[str, Any]] | None = None
-            if b_cols and amount_cols:
-                from ..core.canonical import bh
-                b_idx = b_cols[0] - 1
-                written_groups = {}
-                for row in actual_written_slice:
-                    g = bh(row[b_idx]) if (studio_mode == "preserve_update" and b_idx < len(row)) else ""
-                    if studio_mode == "generate":
-                        # Map target col index to generated column offset
-                        if b_cols[0] in target_col_indices:
-                            g_pos = target_col_indices.index(b_cols[0])
-                            g = bh(row[g_pos]) if g_pos < len(row) else ""
-                    ent = written_groups.setdefault(g, {"count": 0, "sums": {}})
-                    ent["count"] += 1
-                    for a_c in amount_cols:
-                        pos = (a_c - 1) if studio_mode == "preserve_update" else (target_col_indices.index(a_c) if a_c in target_col_indices else -1)
-                        if pos >= 0 and pos < len(row):
-                            ok, dec = parse_decimal_strict(row[pos])
-                            if ok and dec is not None:
-                                prev_d = Decimal(ent["sums"].get(str(a_c), "0"))
-                                ent["sums"][str(a_c)] = str(prev_d + dec)
+            if b_src and amount_src:
+                written_groups = _written_groups(verification, out_plan, export_res.start_row, len(expected.rows),
+                                                 roles_out.get("breakdown_cols") or [], amount_src, amount_tgt)
 
             post_ctx = {
                 "phase": "post_commit",
@@ -1322,39 +1483,37 @@ class ReconciliaTxEngine:
                 "studio_mode": studio_mode,
                 "source_rows": filtered_rows,
                 "source_headers": src_headers,
-                "target_headers": target_headers,
+                "target_headers": target_headers or src_headers,
                 "mapping_plan": plan,
                 "policy": eff_policy,
-                "written_row_count": len(actual_written_slice),
+                "written_row_count": verification.rows_found if verification.extra_rows == 0 else verification.rows_found + verification.extra_rows,
                 "target_pre_sums": target_pre_sums,
                 "target_post_sums": target_post_sums,
-                "target_written_rows": actual_proj_rows,
+                "k24_verification": {**verification.summary(), "mismatches": [m.to_dict() for m in verification.mismatches]},
                 "target_written_group_sums": written_groups,
                 "target_dirty": False,
-                "target_persisted_verified": tgt_p.is_file(),
+                "target_persisted_verified": bool(tgt_p.is_file() and verification.executed),
                 "audit_persisted_verified": True,
                 "lock_acquired": True,
                 "storage_class": classify_storage_path(tgt_p),
             }
             post_eval = evaluate_controls(post_ctx)
-            # Filter K07/K13/K24/K30 verification checks specifically
-            critical_post = {
-                r["control_id"]: r["status"]
-                for r in post_eval["results"]
-                if r["control_id"] in ("K07", "K13", "K24", "K30")
-            }
+            critical_post = {r["control_id"]: r["status"] for r in post_eval["results"] if r["control_id"] in ("K07", "K13", "K24", "K30")}
             if any(st in ("BLOCK", "ERROR") for st in critical_post.values()):
-                raise TransactionError(f"Post-commit read-back verification failed: {critical_post}")
+                raise VerificationFailedError(
+                    f"Post-commit read-back verification failed: {critical_post}", critical_post,
+                    {"mismatches": verification.mismatches, "mismatch_count": verification.mismatch_count,
+                     "post_findings": [f for r in post_eval["results"] if r["status"] in ("BLOCK", "ERROR") for f in r["findings"]][:20]},
+                )
 
             if fault_injector:
                 fault_injector("before_final_commit_record")
 
             post_file_hash = sha256_file(tgt_p)
             if post_file_hash != written_file_hash:
-                raise TransactionError("K30: Target changed during post-write verification.")
+                raise TargetChangedError("K30: Target changed during post-write verification.")
             stage_times["post_write_verify_s"] = round(time.perf_counter() - stage_t0 - sum(stage_times.values()), 3)
             rec_meta["state"] = "COMMITTED_VERIFIED"
-            rec_meta["written_range"] = f"rows {export_res.start_row}..{export_res.start_row + export_res.written_rows - 1}"
             rec_meta["written_content_hash"] = post_file_hash
             rec_meta["updated_at_utc"] = _utc_now()
             reconciliation = {
@@ -1366,11 +1525,12 @@ class ReconciliaTxEngine:
                 written_rows=export_res.written_rows, written_start_row=export_res.start_row,
                 post_commit_hash=post_file_hash, target_pre_hash=target_pre_hash,
                 backup_path=str(backup_path) if backup_path else None, target_existed_before=target_existed_before,
-                reconciliation=reconciliation,
+                reconciliation=reconciliation, verification=verification.summary(),
+                capability=capability.summary() if capability else None,
             )
             tx["report"] = self._build_transfer_report(
                 tx, manifest, post_eval, filtered_rows_count=len(filtered_rows), rows_read=len(raw_rows),
-                verified_rows=len(actual_written_slice) if critical_post.get("K24") == "PASS" else None,
+                verified_rows=verification.rows_found if critical_post.get("K24") == "PASS" else None,
                 target_pre_sums=target_pre_sums, target_post_sums=target_post_sums, tolerance=str(eff_policy["K7_TOLERANS"]),
                 stage_times=stage_times, source_snapshot_reused=source_snapshot_reused,
             )
@@ -1380,8 +1540,7 @@ class ReconciliaTxEngine:
                     "UPDATE recovery_journals SET state = ?, updated_at_utc = ?, payload_json = ? WHERE journal_id = ?",
                     ("COMMITTED_VERIFIED", _utc_now(), json.dumps(rec_meta), journal_id),
                 )
-                first_amt_col = amount_cols[0] if amount_cols else None
-                # Exact source total of the same (first) amount column used for target_pre/post_sum.
+                first_amt_col = amount_src[0] if amount_src else None
                 src_sum_str = str((tx.get("preflight_summary") or {}).get("source_sums", {}).get(str(first_amt_col), "0")) if first_amt_col else "0"
                 conn.execute(
                     """
@@ -1392,13 +1551,8 @@ class ReconciliaTxEngine:
                     ) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
-                        str(uuid.uuid4()),
-                        tx["transaction_id"],
-                        str(tgt_p),
-                        target_sheet,
-                        manifest["source_content_hash"],
-                        export_res.written_rows,
-                        src_sum_str,
+                        str(uuid.uuid4()), tx["transaction_id"], str(tgt_p), target_sheet, manifest["source_content_hash"],
+                        export_res.written_rows, src_sum_str,
                         str(target_pre_sums.get(first_amt_col, Decimal("0"))) if first_amt_col else "0",
                         str(target_post_sums.get(first_amt_col, Decimal("0"))) if first_amt_col else "0",
                         plan.get("period_semantics", {}).get("accounting_period", ""),
@@ -1406,54 +1560,154 @@ class ReconciliaTxEngine:
                         _utc_now(),
                     ),
                 )
-
                 self._save_transaction(tx, conn)
                 ev = self._append_audit_event(
-                    "COMMIT_VERIFIED",
-                    "SUCCESS",
+                    "COMMIT_VERIFIED", "SUCCESS",
                     f"Committed {export_res.written_rows} rows ({rec_meta['written_range']})",
-                    transaction_id=transaction_id,
-                    control_statuses=critical_post,
+                    transaction_id=transaction_id, control_statuses=critical_post,
                     metrics={"written_rows": export_res.written_rows,
-                             "written_sha256": export_res.written_content_hash, "persisted_sha256": post_file_hash,
-                             "reconciliation": reconciliation},
+                             "source_content_sha256": content_hash,
+                             "expected_output_sha256": expected.fingerprint, "persisted_sha256": post_file_hash,
+                             "verification": verification.summary(), "reconciliation": reconciliation},
                     connection=conn,
                 )
+            staged_path.unlink(missing_ok=True)
             return {"transaction": tx, "audit_event": ev, "recovery_journal": rec_meta, "post_controls": post_eval}
 
         except Exception as exc:
             err_msg = str(exc)
+            cause = error_kind(exc)
+            mismatches = []
+            controls: dict[str, str] = {}
+            if isinstance(exc, VerificationFailedError):
+                controls = dict(exc.controls)
+                mismatches = list(exc.evidence.get("mismatches") or [])
+            elif isinstance(exc, PreCommitBlockedError):
+                controls = {c: "BLOCK" for c in exc.controls}
+            failure = {
+                "stage": stage, "kind": cause, "controls": controls,
+                "target_existed_before": target_existed_before,
+                "target_restored": False, "new_output_removed": False,
+                "mismatch_count": int(getattr(exc, "evidence", {}).get("mismatch_count", len(mismatches)) if isinstance(exc, VerificationFailedError) else 0),
+                "mismatches": [m.to_dict() if isinstance(m, Mismatch) else dict(m) for m in mismatches[:50]],
+                "mismatch_values_local": [m.to_dict(include_values=True) for m in mismatches[:20] if isinstance(m, Mismatch)],
+                "post_findings": list(getattr(exc, "evidence", {}).get("post_findings") or [])[:20] if isinstance(exc, VerificationFailedError) else [],
+                "message": sanitize_diagnostic_text(err_msg)[:500],
+                "transaction_id": transaction_id,
+                "recorded_at_utc": _utc_now(),
+            }
             if rec_meta is None:
+                # Nothing was written: the target is exactly as before.
+                failure["outcome"] = "CANCELLED" if isinstance(exc, TransactionCancelled) else "STOPPED_BEFORE_WRITE"
                 if tx["state"] in {"LOCK_ACQUIRED", "BACKUP_VERIFIED"}:
+                    tx["failure"] = failure
                     set_state("FAILED_SAFE", type(exc).__name__, err_msg)
+                    self._append_audit_event("COMMIT_FAILED", "BLOCKED", f"Stopped before writing: {cause}",
+                                             transaction_id=transaction_id, control_statuses=controls)
+                if staged_path is not None:
+                    staged_path.unlink(missing_ok=True)
                 raise
+            # Persist the bounded mismatch evidence BEFORE rollback removes the attempted output.
+            tx["failure"] = {**failure, "outcome": "ROLLBACK_IN_PROGRESS"}
             set_state("ROLLBACK_IN_PROGRESS", type(exc).__name__, err_msg)
             self._append_audit_event(
-                "COMMIT_FAILED",
-                "FAILED",
-                f"Commit failed ({err_msg}); initiating verified rollback.",
-                transaction_id=transaction_id,
+                "COMMIT_FAILED", "FAILED", f"Commit failed ({cause}); initiating verified rollback.",
+                transaction_id=transaction_id, control_statuses=controls,
+                metrics={"mismatch_count": failure["mismatch_count"], "mismatches": failure["mismatches"][:10]},
             )
+            stage = "rollback"
             try:
-                _restore_target(tgt_p, backup_path, target_pre_hash, written_file_hash or target_pre_hash)
+                _restore_target(tgt_p, backup_path, target_pre_hash, written_file_hash or _target_fingerprint(tgt_p))
+                failure.update(outcome="ROLLED_BACK_VERIFIED", target_restored=target_existed_before,
+                               new_output_removed=not target_existed_before)
+                tx["failure"] = failure
+                tx["written_rows"] = 0
+                tx["report"] = self._build_failed_report(tx, manifest, failure)
                 set_state("ROLLED_BACK_VERIFIED", type(exc).__name__, err_msg)
+                self._set_journal_state(journal_id, rec_meta, "ROLLED_BACK_VERIFIED")
                 self._append_audit_event(
-                    "ROLLBACK_VERIFIED",
-                    "SUCCESS",
-                    f"Automatic verified rollback completed for {tgt_p.name}",
+                    "ROLLBACK_VERIFIED", "SUCCESS", f"Automatic verified rollback completed for {tgt_p.name}",
                     transaction_id=transaction_id,
                 )
             except Exception as rb_exc:
+                failure.update(outcome="UNCERTAIN_REQUIRES_RECOVERY", rollback_error=sanitize_diagnostic_text(str(rb_exc))[:300])
+                tx["failure"] = failure
+                tx["written_rows"] = 0
+                tx["report"] = self._build_failed_report(tx, manifest, failure)
                 set_state("UNCERTAIN_REQUIRES_RECOVERY", "ROLLBACK_FAILED", f"{err_msg} | rollback: {rb_exc}")
+                self._set_journal_state(journal_id, rec_meta, "UNCERTAIN_REQUIRES_RECOVERY")
                 self._append_audit_event(
-                    "ROLLBACK_VERIFIED",
-                    "UNCERTAIN",
-                    f"Automatic rollback failed: {rb_exc}",
-                    transaction_id=transaction_id,
+                    "ROLLBACK_VERIFIED", "UNCERTAIN", f"Automatic rollback failed: {rb_exc}", transaction_id=transaction_id,
                 )
-            raise TransactionError(f"Transfer failed and rolled back ({tx['state']}): {err_msg}") from exc
+            if staged_path is not None and tx["state"] == "ROLLED_BACK_VERIFIED":
+                staged_path.unlink(missing_ok=True)
+            raise TransferFailedError(
+                f"Transfer failed and rolled back ({tx['state']}): {err_msg}",
+                transaction_id=transaction_id, outcome=tx["state"], cause_kind=cause, stage=failure["stage"],
+            ) from exc
         finally:
             self.release_lock(lock_path, lock_token)
+
+    def _set_journal_state(self, journal_id: str | None, rec_meta: dict[str, Any] | None, state: str) -> None:
+        if not journal_id or rec_meta is None:
+            return
+        rec_meta["state"] = state
+        rec_meta["updated_at_utc"] = _utc_now()
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE recovery_journals SET state = ?, updated_at_utc = ?, payload_json = ? WHERE journal_id = ?",
+                (state, rec_meta["updated_at_utc"], json.dumps(rec_meta), journal_id),
+            )
+
+    @staticmethod
+    def _build_failed_report(tx: dict[str, Any], manifest: dict[str, Any], failure: dict[str, Any]) -> dict[str, Any]:
+        """Persisted receipt of a failed attempt: no committed rows, true recovery outcome, root-cause locations."""
+        pre = tx.get("preflight_summary") or {}
+        plan = tx.get("plan") or {}
+        return {
+            "report_version": 2,
+            "transaction_id": tx["transaction_id"],
+            "outcome": failure.get("outcome"),
+            "failed": True,
+            "completed_at_utc": _utc_now(),
+            "source": {"file": Path(tx["source_path"]).name, "sheet": tx.get("source_sheet")},
+            "target": {"file": Path(tx["target_path"]).name, "sheet": tx.get("target_sheet"), "mode": tx.get("studio_mode")},
+            "set": tx.get("set_ref"),
+            "filters": plan.get("filters") or [],
+            "rows": {
+                "read": pre.get("rows_read"), "excluded_by_filters": pre.get("rows_excluded_by_filters"),
+                "eligible": pre.get("rows_eligible"), "planned": manifest.get("source_row_count"),
+                "attempted": manifest.get("source_row_count"), "written": 0, "verified": 0,
+            },
+            "failure": {k: failure.get(k) for k in ("stage", "kind", "outcome", "controls", "mismatch_count", "mismatches",
+                                                    "target_restored", "new_output_removed", "target_existed_before")},
+            "approved_warnings": [
+                {"control_id": a["control_id"], "justification": a["justification"]} for a in tx.get("approved_warnings") or []
+            ],
+            "financial_reconciliation": "configured" if (plan.get("control_roles") or {}).get("amount_cols") else "not_configured",
+        }
+
+    def affected_cells(self, transaction_id: str, source_col: int, excel_rows: list[int], limit: int = 200) -> list[dict[str, Any]]:
+        """Local-only preview of source cells for in-app correction (from the preflight snapshot; read-only).
+
+        Returns Excel row, the current value as text, its type label and the ``original`` token a working-data
+        correction must quote. Nothing here is persisted or exported.
+        """
+        from .working_data import value_token
+
+        snap = self._snapshot if (self._snapshot or {}).get("transaction_id") == transaction_id else None
+        if snap is None:
+            return []
+        header_row = int(snap.get("source_header_row") or 1)
+        rows = snap["source_rows"]
+        out: list[dict[str, Any]] = []
+        for xr in excel_rows[:limit]:
+            r0 = int(xr) - header_row - 1
+            if 0 <= r0 < len(rows):
+                v = rows[r0][source_col - 1] if source_col - 1 < len(rows[r0]) else None
+                out.append({"source_row": int(xr), "source_col": source_col, "value": "" if v is None else str(v),
+                            "type": type(v).__name__ if v is not None else "blank", "original": value_token(v)})
+        return out
 
     def rollback_transaction(self, transaction_id: str) -> dict[str, Any]:
         """Explicit user rollback checking K29 target fingerprint before restoring backup."""
@@ -1468,7 +1722,7 @@ class ReconciliaTxEngine:
         try:
             tx = self.get_transaction(transaction_id)
             if not tx or tx["state"] != "COMMITTED_VERIFIED":
-                raise TransactionError("Transaction is no longer eligible for undo.")
+                raise ApprovalStaleError("Transaction is no longer eligible for undo.")
             expected_hash = tx.get("post_commit_hash")
             previous = tx.get("target_pre_hash")
             if not expected_hash or not previous or not tgt_p.is_file() or sha256_file(tgt_p) != expected_hash:
@@ -1479,7 +1733,7 @@ class ReconciliaTxEngine:
                     transaction_id=transaction_id,
                     control_statuses={"K29": "BLOCK"},
                 )
-                raise TransactionError("K29 blocked rollback: target file modified after commit or evidence missing.")
+                raise TargetChangedError("K29 blocked rollback: target file modified after commit or evidence missing.")
             backup_path_s = tx.get("backup_path")
             backup = Path(backup_path_s) if backup_path_s else None
             with self._connect() as conn:
@@ -1507,7 +1761,7 @@ class ReconciliaTxEngine:
                     transaction_id=transaction_id,
                     control_statuses={"K29": "BLOCK"},
                 )
-                raise TransactionError("K29 blocked rollback: verified backup is missing or changed.")
+                raise RecoveryEvidenceError("K29 blocked rollback: verified backup is missing or changed.")
 
             tx["state"] = "ROLLBACK_IN_PROGRESS"
             tx["updated_at_utc"] = _utc_now()

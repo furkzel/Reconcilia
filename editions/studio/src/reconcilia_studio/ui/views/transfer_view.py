@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...i18n import t
+from ..status import is_failed_transfer, operator_state_key, operator_state_label
 
 
 class TransferView(QWidget):
@@ -55,6 +56,8 @@ class TransferView(QWidget):
         self.lbl_block.setVisible(bool(text))
 
     def apply_transfer_result(self, res: dict[str, Any]) -> None:
-        state = res.get("transaction", {}).get("state", "")
-        self.lbl_tx_state.setToolTip(state)
-        self.lbl_tx_state.setText(t("recovery_needed", self.lang) if state == "UNCERTAIN_REQUIRES_RECOVERY" else "")
+        tx = res.get("transaction") or {}
+        self.lbl_tx_state.setToolTip(str(tx.get("state", "")))
+        self.lbl_tx_state.setText(
+            operator_state_label(operator_state_key(tx), self.lang) if is_failed_transfer(tx) else ""
+        )

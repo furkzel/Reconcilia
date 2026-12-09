@@ -156,7 +156,7 @@ def test_ambiguous_mixed_column_blocks_until_explicit_override_and_persists_in_s
     runs_before = win.preflight_run_count
     win._handle_diagnostic_action("use_numeric_id", win.view_preflight.diagnostic_banner.current_finding(), origin="preflight")
     _wait_all_workers(win, app)
-    assert win.state["column_overrides"].get("KARMA_ALAN") == "numeric_id"
+    assert win.state["column_overrides"].get("col:2") == "numeric_id"  # physical key (KARMA_ALAN is column B)
     # S01: a diagnostic correction never starts a heavy preflight; the old result is kept but stale.
     assert win.preflight_run_count == runs_before
     assert win.view_preflight.is_stale

@@ -45,9 +45,9 @@ CONTROL_STATUS_KEYS = {
 _STATUS_ORDER = {"BLOCK": 0, "ERROR": 1, "WARN": 2, "NOT_RUN": 3, "PASS": 4, "NOT_APPLICABLE": 5}
 
 PREFLIGHT_STATE_KEYS = {
-    "PREFLIGHT_PASSED": "preflight_passed",
-    "PREFLIGHT_WARN": "preflight_warn",
-    "PREFLIGHT_BLOCKED": "preflight_blocked",
+    "PREFLIGHT_PASSED": "op_state_ready_to_transfer",
+    "PREFLIGHT_WARN": "op_state_review_needed",
+    "PREFLIGHT_BLOCKED": "op_state_needs_correction",
 }
 
 
@@ -201,7 +201,7 @@ class PreflightView(QWidget):
         summary = ev["summary"]
         counts = summary["counts_by_status"]
         state = pre_result["transaction"]["state"]
-        state_key = PREFLIGHT_STATE_KEYS.get(state, "status_blocked")
+        state_key = PREFLIGHT_STATE_KEYS.get(state, "op_state_cannot_safely_transfer")
         # Status counts are shown once, in the step badges; the summary states outcome, rows and coverage.
         self.lbl_summary.setText(t(
             "preflight_summary", self.lang, state=t(state_key, self.lang), rows=pre_result["filtered_row_count"],

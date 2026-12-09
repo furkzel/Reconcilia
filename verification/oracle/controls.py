@@ -53,6 +53,28 @@ _LONG_DIGITS_RE = re.compile(r"^[0-9]{16,}$")
 _LEADING_ZERO_RE = re.compile(r"^0[0-9]+$")
 
 
+def _oracle_group_key(value: Any) -> str:
+    """Independent breakdown key: numeric values compare by exact decimal value, text by Turkish folding."""
+    if value is None or value == "":
+        return ""
+    if value is True or value is False:
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, (int, float, Decimal)):
+        d = Decimal(repr(value)) if isinstance(value, float) else Decimal(value)
+        if not d.is_finite():
+            return bh(str(value))
+        d = d.normalize()
+        if d == 0:
+            return "0"
+        txt = format(d, "f")
+        return txt
+    if isinstance(value, dt.datetime):
+        return value.date().isoformat() if (value.hour, value.minute, value.second, value.microsecond) == (0, 0, 0, 0) else value.isoformat(timespec="milliseconds")
+    if isinstance(value, dt.date):
+        return value.isoformat()
+    return bh(value)
+
+
 def _finding(code: str, message: str, row_ref: int | None = None, col_ref: str | None = None, sample_value: str | None = None) -> dict[str, Any]:
     return {
         "code": code,
@@ -186,7 +208,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
     for m in mappings:
         t_col = m["target_col_index"]
         exp_t = declared_types.get(t_col)
-        if not exp_t:
+        if not exp_t or str(m.get("expected_data_type") or "").lower() in ("text", "numeric_id"):
             continue
         s_idx = m["source_col_index"] - 1
         for r_i, row in enumerate(source_rows, 1):
@@ -203,6 +225,8 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
                 if not ok:
                     k05_f.append(_finding("K05_TYPE_DATE", f"Invalid date value in DATE column {t_col}.", row_ref=r_i, col_ref=str(t_col), sample_value=str(v)))
                     break
+    for item in list(ctx.get("representation_issues") or []) + list(ctx.get("correction_problems") or []):
+        k05_f.append(_finding("K05_NOT_WRITABLE", "A value cannot be written without changing it.", row_ref=item.get("source_row")))
     results.append(_make_result("K05", "BLOCK" if k05_f else "PASS", k05_f))
 
     # --- K06: Text Identifier & Display Overflow Guard ---
@@ -240,8 +264,15 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
                 total += dec
         source_sums[col] = total
 
+    for prob in ctx.get("role_problems") or []:
+        k07_f.append(_finding("K07_ROLE_UNMAPPED", f"Role {prob} is not written to the target.", col_ref=prob))
     if not amount_cols:
-        results.append(_make_result("K07", "NOT_APPLICABLE", [], {}, "No numeric amount columns configured in control_roles.amount_cols."))
+        # Counts are always reconciled (contract 2.0.1); only the financial portion is optional.
+        n_written = ctx.get("written_row_count")
+        cnt_f = list(k07_f)
+        if phase in ("post_commit", "pre_commit") and n_written is not None and n_written != len(source_rows):
+            cnt_f.append(_finding("K07_COUNT_MISMATCH", f"Written rows ({n_written}) != source rows ({len(source_rows)})."))
+        results.append(_make_result("K07", "BLOCK" if cnt_f else "PASS", cnt_f, {"financial": "not_configured", "source_row_count": len(source_rows)}))
     elif phase in ("post_commit", "pre_commit") and ctx.get("target_post_sums") is not None:
         target_pre = ctx.get("target_pre_sums", {})
         target_post = ctx.get("target_post_sums", {})
@@ -381,7 +412,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
         src_groups: dict[str, dict[int, Decimal]] = defaultdict(lambda: defaultdict(Decimal))
         src_counts: Counter[str] = Counter()
         for row in source_rows:
-            g = bh(row[b_idx]) if b_idx < len(row) else ""
+            g = _oracle_group_key(row[b_idx]) if b_idx < len(row) else ""
             src_counts[g] += 1
             for col in amount_cols:
                 ok, dec = parse_decimal_strict(row[col - 1] if col - 1 < len(row) else None)
@@ -435,7 +466,12 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
     # --- K17: Workbook Object & Feature Preservation ---
     unsupported = ctx.get("unsupported_ooxml_features", [])
     studio_mode = ctx.get("studio_mode", "inspect")
-    if studio_mode == "preserve_update" and unsupported:
+    cap = ctx.get("update_capability")
+    if studio_mode == "preserve_update" and cap is not None:
+        blocking = [i for i in cap.get("items") or [] if i.get("severity") == "block"]
+        results.append(_make_result("K17", "BLOCK" if blocking else "PASS",
+                                    [_finding(i["code"], str(i.get("feature"))) for i in blocking]))
+    elif studio_mode == "preserve_update" and unsupported:
         results.append(_make_result("K17", "BLOCK", [_finding("K17_UNSUPPORTED_OBJECTS", f"Unsupported OOXML features for Preserve & Update: {unsupported}")]))
     elif ctx.get("edition") == "excel":
         results.append(_make_result("K17", "NOT_APPLICABLE", [], {}, "Native Excel COM preserves workbook objects."))
@@ -538,7 +574,16 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
         results.append(_make_result("K23", "WARN" if k23_f else "PASS", k23_f))
 
     # --- K24: Record-Level Content Reconciliation ---
-    if phase in ("post_commit", "rollback"):
+    if phase in ("post_commit", "rollback") and ctx.get("k24_verification") is not None:
+        v = ctx["k24_verification"]
+        if not v.get("executed"):
+            results.append(_make_result("K24", "ERROR", [_finding("K24_NO_READBACK", "Persisted cells were not read back.")]))
+        else:
+            clean = (v.get("mismatch_count") == 0 and v.get("extra_rows") == 0 and v.get("untouched_ok") is True
+                     and v.get("rows_found") == v.get("rows_expected") and v.get("cells_matched") == v.get("cells_expected"))
+            results.append(_make_result("K24", "PASS" if clean else "BLOCK",
+                                        [] if clean else [_finding("K24_RECORD_MISMATCH", "Persisted output differs from the expected output.")]))
+    elif phase in ("post_commit", "rollback"):
         readback_rows = ctx.get("target_written_rows")
         if readback_rows is None:
             results.append(_make_result("K24", "ERROR", [_finding("K24_NO_READBACK", "Target written rows missing for read-back verification.")]))
