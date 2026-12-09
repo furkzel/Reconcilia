@@ -31,4 +31,4 @@
    - A cell correction applies only to the transaction's working data. If the source cell changes after the correction was recorded, the correction is rejected and must be removed and reviewed again.
 10. **Managed-Workstation User Acceptance Pending:**
     - Reconcilia v2.0.1 has not been accepted on a managed workstation. The test must be run by an authorized user with a synthetic or non-production copy: select files, resolve issues in Studio, approve, transfer, check the receipt and reports, undo, and confirm that the source file is unchanged (procedure in [TEAM_OPERATIONS.md](../operations/TEAM_OPERATIONS.md)).
-11. **Performance Figures:** Measured timings for the 2.0.1 build are `TBD-MEASURED`. Earlier benchmark figures describe earlier builds.
+11. **Performance Figures:** Measured 2.0.1 timings and their method are in `docs/verification/PERFORMANCE_BENCHMARKS.md` §4. Preflight costs about 20% more than 2.0.0 (every output cell is planned exactly); Create-mode peak memory at 100k rows is higher (946 MB vs 668 MB). Sizes above 100k rows were not measured for 2.0.1.

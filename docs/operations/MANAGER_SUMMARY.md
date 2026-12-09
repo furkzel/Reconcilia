@@ -17,7 +17,7 @@ Reconcilia supports recurring monthly Excel-to-Excel actuarial transfers. Excel 
 - A verified receipt is the operator's confirmation of a completed transfer. Review the number of written rows, the verified-cell count and available amounts and differences by currency. Investigate blocked or uncertain outcomes before attempting another write.
 - Undo reverses an eligible verified transfer. If the target changed or supporting evidence is missing, preserve the current and backup files for authorized recovery.
 - Excel `Denetim` and Studio history show operational totals and outcomes. Use sanitized summaries for management review and keep the transaction evidence within its authorized location.
-- Performance figures for the 2.0.1 build are `TBD-MEASURED`; do not quote numbers from earlier releases for 2.0.1.
+- Performance (same laptop, see `docs/verification/PERFORMANCE_BENCHMARKS.md` §4): appending 10k rows to an existing workbook takes about 5 s instead of 16 s; creating a new workbook is unchanged; preflight is about 20% slower because every output cell is now planned and later verified exactly.
 
 ## What the independent review should establish
 

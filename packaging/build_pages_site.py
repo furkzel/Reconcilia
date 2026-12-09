@@ -74,14 +74,14 @@ SCREENSHOT_CATALOG: list[dict[str, Any]] = [
         "id": "studio-overview",
         "edition": "studio",
         "title": {
-            "tr": "Reconcilia Studio — Genel Bakış",
-            "en": "Reconcilia Studio — Overview Workbench",
-            "fr": "Reconcilia Studio — Vue d’ensemble",
+            "tr": "Reconcilia Studio — Doğrulanmış Aktarım Makbuzu",
+            "en": "Reconcilia Studio — Verified Transfer Receipt",
+            "fr": "Reconcilia Studio — Reçu de transfert vérifié",
         },
         "caption": {
-            "tr": "PySide6 masaüstü arayüzünde 5+1 çalışma alanı (sentetik veri).",
-            "en": "PySide6 5+1 workspace layout loaded with synthetic workbooks.",
-            "fr": "Espace de travail PySide6 5+1 chargé avec des classeurs synthétiques.",
+            "tr": "Okunan, yazılan ve hücre hücre doğrulanan satırlar; tutar mutabakatı; geri alma ve rapor (sentetik veri).",
+            "en": "Rows read, written and verified cell by cell, amount reconciliation, undo and report export (synthetic data).",
+            "fr": "Lignes lues, écrites et vérifiées cellule par cellule, rapprochement des montants, annulation et rapport (données synthétiques).",
         },
     },
     {
@@ -89,14 +89,14 @@ SCREENSHOT_CATALOG: list[dict[str, Any]] = [
         "id": "studio-preflight",
         "edition": "studio",
         "title": {
-            "tr": "Reconcilia Studio — Ön Kontrol (Preflight)",
-            "en": "Reconcilia Studio — Transfer Preflight",
-            "fr": "Reconcilia Studio — Pré-contrôle de transfert",
+            "tr": "Reconcilia Studio — Ön Kontrol ve Çözüm Merkezi",
+            "en": "Reconcilia Studio — Preflight and Resolution Center",
+            "fr": "Reconcilia Studio — Contrôle préalable et centre de résolution",
         },
         "caption": {
-            "tr": "K01–K30 güvenlik kapıları ve onay öncesi etki özeti.",
-            "en": "K01–K30 safety gates and pre-commit impact summary.",
-            "fr": "Portes de sécurité K01–K30 et résumé d’impact avant validation.",
+            "tr": "Sorunlar konumlarıyla (sayfa, sütun harfi, Excel satırı) listelenir ve uygulama içinde düzeltilir (sentetik veri).",
+            "en": "Issues listed with exact locations (sheet, column letter, Excel row) and resolved inside the app (synthetic data).",
+            "fr": "Problèmes listés avec leur emplacement exact (feuille, lettre de colonne, ligne Excel) et résolus dans l’application (données synthétiques).",
         },
     },
     {
