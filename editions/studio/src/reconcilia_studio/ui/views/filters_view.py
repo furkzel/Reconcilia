@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 from typing import Any
 
 from PySide6.QtWidgets import (
@@ -14,7 +15,22 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...core.canonical import bh, normalize
 from ...i18n import t
+
+_AMOUNT_TOKENS = frozenset({
+    "TUTAR", "TUTARI", "TUTARLAR", "AMOUNT", "AMOUNTS", "PRIM", "PRIMI", "PRIMLER", "PREMIUM", "PREMIUMS",
+    "MONTANT", "MONTANTS",
+})
+
+
+def suggest_amount_column(entries: list[tuple[int, str, str]]) -> int | None:
+    """Source index of the only mapped header that token-matches an amount keyword, else None."""
+    hits = [
+        idx for idx, _label, header in entries
+        if any(tok in _AMOUNT_TOKENS for tok in re.split(r"[^A-Z0-9]+", bh(header)))
+    ]
+    return hits[0] if len(hits) == 1 else None
 
 
 class FiltersView(QWidget):
@@ -38,7 +54,17 @@ class FiltersView(QWidget):
         for code in ("incremental", "full_snapshot", "delta_adjustment"):
             self.cmb_sem.addItem(code, code)
         self.ed_tol = QLineEdit("0.01")
-        self.ed_amount = QLineEdit()
+        self.cmb_amount = QComboBox()
+        self.cmb_amount.setMinimumWidth(220)
+        self.lbl_amount_note = QLabel()
+        self.lbl_amount_note.setWordWrap(True)
+        self._amount_entries: list[tuple[int, str, str]] = []  # (source index, "B · header", header)
+        self._saved_amount: Any = None          # saved role value (header name or index) awaiting binding
+        self._saved_amount_multi: list[Any] = []  # set defines several amount columns (kept as-is)
+        self.amount_rebind: str | None = None
+        self.amount_suggested = False
+        self._suggest_blocked = False
+        self._building_amount = False
         self.cmb_currency = QComboBox()
         self.cmb_currency.addItems(["TRY", "EUR", "USD", "GBP"])
         self.lbl_extra_filters = QLabel()
@@ -63,12 +89,15 @@ class FiltersView(QWidget):
         form.addRow(self.lbl_kind, self.cmb_kind)
         form.addRow(self.lbl_sem, self.cmb_sem)
         form.addRow(self.lbl_tol, self.ed_tol)
-        form.addRow(self.lbl_amount, self.ed_amount)
+        form.addRow(self.lbl_amount, self.cmb_amount)
+        form.addRow(self.lbl_amount_note)
         form.addRow(self.lbl_currency, self.cmb_currency)
         form.addRow(self.lbl_extra_filters)
 
         root.addWidget(self.grp_filters)
         root.addStretch(1)
+        self.cmb_amount.currentIndexChanged.connect(self._on_amount_selected)
+        self.set_mapped_columns([])
         self.retranslate_ui("tr")
 
     def retranslate_ui(self, lang: str) -> None:
@@ -85,6 +114,8 @@ class FiltersView(QWidget):
         self.lbl_amount.setText(t("financial_column", lang))
         self.lbl_currency.setText(t("default_currency", lang))
         self._display_additional_filters()
+        self.cmb_amount.setItemText(0, t("amount_none", lang))
+        self._update_amount_note()
         for box in (self.cmb_kind, self.cmb_sem):
             for index in range(box.count()):
                 box.setItemText(index, t(box.itemData(index), lang))
@@ -107,7 +138,11 @@ class FiltersView(QWidget):
                 "load_semantics": self.cmb_sem.currentData(),
             },
             "tolerance": self.ed_tol.text().strip() or "0.01",
-            "amount_column": self.ed_amount.text().strip(),
+            # Selected SOURCE column index (None = no amount role). Saved-name problems are reported, never guessed.
+            "amount_col_index": self.selected_amount_index(),
+            "amount_rebind": self.amount_rebind,
+            "amount_suggested": self.amount_suggested,
+            "amount_multi": list(self._saved_amount_multi),
             "default_currency": self.cmb_currency.currentText(),
         }
 
@@ -140,9 +175,12 @@ class FiltersView(QWidget):
             index = box.findData(period.get(key))
             if index >= 0:
                 box.setCurrentIndex(index)
-        amounts = (profile.get("control_roles") or {}).get("amount_cols") or []
-        amount = amounts[0] if len(amounts) == 1 and isinstance(amounts[0], str) else ""
-        self.ed_amount.setText(amount)
+        amounts = list((profile.get("control_roles") or {}).get("amount_cols") or [])
+        self._saved_amount = amounts[0] if len(amounts) == 1 else None
+        self._saved_amount_multi = amounts if len(amounts) > 1 else []
+        self.amount_rebind = None
+        self._suggest_blocked = False
+        self.set_mapped_columns(self._amount_entries)
         currency = (profile.get("currency_policy") or {}).get("default_currency") or "TRY"
         if self.cmb_currency.findText(currency) < 0:
             self.cmb_currency.addItem(currency)
@@ -152,3 +190,82 @@ class FiltersView(QWidget):
         count = len(self._additional_filters)
         self.lbl_extra_filters.setText(t("set_more_filters", self.lang, count=count))
         self.lbl_extra_filters.setVisible(bool(count))
+
+    # -- amount role ------------------------------------------------------------------------------
+    def selected_amount_index(self) -> int | None:
+        data = self.cmb_amount.currentData()
+        return int(data) if data else None
+
+    def set_mapped_columns(self, entries: list[tuple[int, str, str]]) -> None:
+        """Offer the currently mapped SOURCE columns and (re)bind the saved/suggested amount role."""
+        current = self.selected_amount_index()
+        self._amount_entries = list(entries)
+        self._building_amount = True
+        self.cmb_amount.blockSignals(True)
+        try:
+            self.cmb_amount.clear()
+            self.cmb_amount.addItem(t("amount_none", getattr(self, "lang", "tr")), None)
+            for idx, label, _header in entries:
+                self.cmb_amount.addItem(label, idx)
+            chosen: int | None = None
+            flag = False
+            if self._saved_amount is not None:
+                chosen = self._resolve_saved_amount(self._saved_amount)
+                if chosen is not None:
+                    self._saved_amount, self.amount_rebind = None, None
+            elif current is not None and any(e[0] == current for e in entries):
+                chosen, flag = current, self.amount_suggested
+            if (
+                chosen is None and self._saved_amount is None and not self._saved_amount_multi
+                and not self._suggest_blocked
+            ):
+                chosen = suggest_amount_column(entries)
+                flag = chosen is not None
+            self.amount_suggested = flag
+            self.cmb_amount.setCurrentIndex(max(0, self.cmb_amount.findData(chosen)) if chosen else 0)
+        finally:
+            self.cmb_amount.blockSignals(False)
+            self._building_amount = False
+        self._update_amount_note()
+
+    def _resolve_saved_amount(self, saved: Any) -> int | None:
+        """Resolve a saved role value; ambiguous or missing -> inline rebind message, never a guess."""
+        if isinstance(saved, int) and not isinstance(saved, bool):
+            matches = [e[0] for e in self._amount_entries if e[0] == saved]
+        else:
+            wanted = normalize(str(saved))
+            matches = [e[0] for e in self._amount_entries if wanted and normalize(e[2]) == wanted]
+        if len(matches) == 1:
+            return matches[0]
+        self.amount_rebind = str(saved)
+        return None
+
+    def _on_amount_selected(self, _index: int) -> None:
+        if self._building_amount:
+            return
+        # Any explicit operator choice replaces suggestions, saved-name placeholders and multi-column set roles.
+        self.amount_suggested = False
+        self.amount_rebind = None
+        self._saved_amount = None
+        self._saved_amount_multi = []
+        self._suggest_blocked = self.selected_amount_index() is None
+        self._update_amount_note()
+
+    def _update_amount_note(self) -> None:
+        lang = getattr(self, "lang", "tr")
+        if self.amount_rebind is not None:
+            text, warn = t("amount_rebind_needed", lang, name=self.amount_rebind), True
+        elif self._saved_amount_multi:
+            text, warn = t("amount_multi_from_set", lang, count=len(self._saved_amount_multi),
+                           names=", ".join(str(v) for v in self._saved_amount_multi)), False
+        elif self.selected_amount_index() is None:
+            text, warn = t("amount_role_absent", lang), False
+        elif self.amount_suggested:
+            text, warn = t("amount_suggested", lang), False
+        else:
+            text, warn = "", False
+        self.lbl_amount_note.setText(text)
+        self.lbl_amount_note.setObjectName("WarnLabel" if warn else "")
+        self.lbl_amount_note.style().unpolish(self.lbl_amount_note)
+        self.lbl_amount_note.style().polish(self.lbl_amount_note)
+        self.lbl_amount_note.setVisible(bool(text))

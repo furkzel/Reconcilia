@@ -13,13 +13,31 @@ from typing import Any, Iterator
 from .canonical import bh, normalize, sha256_cjson
 
 
+_ID_TOKENS = frozenset({"NO", "NUMARA", "NUMARASI", "ID", "KOD", "KODU", "TC", "TCKN", "VKN", "POLICE", "POLICY", "POLNO", "REF"})
+
+
+def header_is_identifier(header: Any) -> bool:
+    """Identifier columns by whole header tokens ("PARTNER_NO", "Police No"), never by substring ("PAID")."""
+    import re as _re
+
+    text = _re.sub(r"([a-z])([A-Z])", r"\1 \2", str(header or ""))
+    tokens = [t for t in _re.split(r"[^A-Z0-9]+", bh(text)) if t]
+    return any(t in _ID_TOKENS for t in tokens)
+
+
 def suggest_column_mappings(
     source_headers: list[str],
     target_headers: list[str],
     min_score: float = 0.65,
 ) -> list[dict[str, Any]]:
     """Deterministic exact + fuzzy column mapping generator matching M05 semantics."""
-    tgt_norm = {normalize(h): (i + 1, h) for i, h in enumerate(target_headers) if normalize(h)}
+    # Repeated headers (e.g. two "partner" columns) are matched by occurrence: the n-th source occurrence
+    # maps to the n-th target occurrence, never crosswise and never to the last duplicate only.
+    tgt_occ: dict[str, list[tuple[int, str]]] = {}
+    for i, h in enumerate(target_headers):
+        if normalize(h):
+            tgt_occ.setdefault(normalize(h), []).append((i + 1, h))
+    src_seen: dict[str, int] = {}
     used_targets: set[int] = set()
     mappings: list[dict[str, Any]] = []
 
@@ -27,8 +45,10 @@ def suggest_column_mappings(
         sn = normalize(s_hdr)
         if not sn:
             continue
-        if sn in tgt_norm:
-            t_idx, t_hdr = tgt_norm[sn]
+        occ = src_seen.get(sn, 0)
+        src_seen[sn] = occ + 1
+        if sn in tgt_occ and occ < len(tgt_occ[sn]):
+            t_idx, t_hdr = tgt_occ[sn][occ]
             if t_idx not in used_targets:
                 used_targets.add(t_idx)
                 mappings.append({
@@ -37,7 +57,7 @@ def suggest_column_mappings(
                     "target_col_index": t_idx,
                     "target_header_normalized": normalize(t_hdr),
                     "transfer_mode": "value",
-                    "preserve_text_code": any(k in sn for k in ("POL", "TC", "VKN", "NO", "KOD", "ID")),
+                    "preserve_text_code": header_is_identifier(s_hdr),
                     "approval_state": "approved_exact",
                     "confidence_score": 1.0,
                 })
@@ -68,7 +88,7 @@ def suggest_column_mappings(
                 "target_col_index": t_idx,
                 "target_header_normalized": normalize(t_hdr),
                 "transfer_mode": "value",
-                "preserve_text_code": any(k in sn for k in ("POL", "TC", "VKN", "NO", "KOD", "ID")),
+                "preserve_text_code": header_is_identifier(s_hdr),
                 "approval_state": "suggested",
                 "confidence_score": score,
             })
@@ -87,6 +107,7 @@ def build_mapping_plan(
     period_semantics: dict[str, Any] | None = None,
     currency_policy: dict[str, Any] | None = None,
     row_alignment_policy: str = "strict_lockstep",
+    cell_corrections: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Assemble a contract-valid MappingPlan with deterministic plan_hash."""
     consts = constant_assignments or []
@@ -136,6 +157,9 @@ def build_mapping_plan(
         "currency_policy": curr,
         "control_roles": roles,
     }
+    if cell_corrections:
+        # Working-data corrections are part of the approved plan (and its hash), never silent edits.
+        plan_body["cell_corrections"] = list(cell_corrections)
     hashable = {k: v for k, v in plan_body.items() if k != "plan_id"}
     plan_body["plan_hash"] = sha256_cjson(hashable)
     return plan_body

@@ -139,7 +139,11 @@ def test_oracle_vs_studio_filters_controls_analytics_and_transfer(tmp_path: Path
     tr = engine.execute_transfer(pre["transaction"]["transaction_id"])
     assert tr["transaction"]["written_rows"] == 4
     expected_hash = or_can.hash_records_r2(rows)
-    assert tr["audit_event"]["metrics"]["written_sha256"] == expected_hash
+    # Provenance: the R2-CELL-v1 hash of the mapped source records (Oracle == Studio).
+    assert tr["audit_event"]["metrics"]["source_content_sha256"] == expected_hash
+    # Persisted output: every written cell independently verified against the expected output (v2.0.1 K24).
+    ver = tr["audit_event"]["metrics"]["verification"]
+    assert ver["mismatch_count"] == 0 and ver["cells_matched"] == ver["cells_expected"] > 0
 
     # High-precision 29-digit distinctness parity (Oracle == Studio)
     hi_a = "12345678901234567890123456789"

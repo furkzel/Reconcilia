@@ -80,7 +80,7 @@ def test_real_qtest_journey_set_persistence_and_stale_approval(tmp_path: Path, m
     _wait_workers(win)
     assert not errors
     assert len(win.state["mappings"]) == 5
-    win.view_filters.ed_amount.setText("TUTAR")
+    win.view_filters.cmb_amount.setCurrentIndex(win.view_filters.cmb_amount.findData(4))
     win.view_filters.cmb_currency.setCurrentText("EUR")
 
     # Navigate stepper via QTest clicks

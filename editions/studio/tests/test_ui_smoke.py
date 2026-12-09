@@ -115,7 +115,9 @@ def test_ui_navigation_themes_languages_and_end_to_end_flow(tmp_path: Path) -> N
     assert tgt.is_file()
     assert win.view_transfer_ws.receipt_transaction["state"] == "COMMITTED_VERIFIED"
     assert win.view_transfer_ws.lbl_rcpt_rec.text() == "Doğrulanmış aktarım"
-    assert win.view_transfer_ws._receipt_report()["reconciliation_control"]["status"] == "NOT_APPLICABLE"
+    # v2.0.1: record counts are always reconciled; without an amount role K07 passes on counts only.
+    rec = win.view_transfer_ws._receipt_report()["reconciliation_control"]
+    assert rec["status"] == "PASS"
 
     win.verify_audit()
     assert win.view_audit.model.rowCount() >= 4

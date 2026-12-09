@@ -531,6 +531,8 @@ def _inspect_ooxml_sheet_details(
         "large_numeric_cells": {},  # col1 -> list[(row1, cell_ref, raw_v)]
         "leading_zero_text_cells": set(),  # col1 set
         "row1_headers": {},  # col1 -> raw header string
+        "origin_row": None,  # first row / column holding a value (start of the reader's used range)
+        "origin_col": None,
     }
     if path.suffix.lower() not in (".xlsx", ".xlsm") or not zipfile.is_zipfile(path):
         return details
@@ -614,6 +616,11 @@ def _inspect_ooxml_sheet_details(
                     elif ctag[-3:] == "}is" or ctag == "is":
                         is_inline = "".join(child.itertext())
 
+                if v_text is not None or is_inline or f_present:
+                    if details["origin_row"] is None or row1 < details["origin_row"]:
+                        details["origin_row"] = row1
+                    if details["origin_col"] is None or col1 < details["origin_col"]:
+                        details["origin_col"] = col1
                 if row1 == 1:
                     if cell_type == "s" and v_text is not None and v_text.isdigit():
                         si_idx = int(v_text)
@@ -762,14 +769,16 @@ def _normalize_overrides(column_overrides: dict[str, str] | None) -> dict[str, s
         if not key_raw:
             continue
         out[key_raw] = mode
-        out[normalize(key_raw)] = mode
+        if not key_raw.startswith("col:"):
+            out[normalize(key_raw)] = mode
     return out
 
 
 def _lookup_override(overrides: dict[str, str], col_name: str, col_idx1: int) -> str:
     if not overrides:
         return "auto"
-    for candidate in (col_name, normalize(col_name), str(col_idx1)):
+    # A physical-column key ("col:<n>") wins over header names so repeated headers never share a choice.
+    for candidate in (f"col:{col_idx1}", col_name, normalize(col_name), str(col_idx1)):
         if candidate in overrides:
             return overrides[candidate]
     return "auto"
@@ -828,7 +837,7 @@ def read_dataset_df(path: str | Path, sheet_name: str | None = None) -> tuple[pl
     if not available:
         return pl.DataFrame(), sheet_name or "Sheet1"
     if sheet_name is not None and sheet_name != "" and sheet_name not in available:
-        chosen = available[0]
+        raise ValueError(f"Worksheet '{sheet_name}' not found.")
     else:
         chosen = sheet_name if (sheet_name and sheet_name in available) else available[0]
     sheet = reader.load_sheet_by_name(chosen)
@@ -847,7 +856,9 @@ def read_dataset_headers(path: str | Path, sheet_name: str | None = None) -> lis
     names = reader.sheet_names
     if not names:
         return []
-    chosen = sheet_name if (sheet_name and sheet_name in names) else names[0]
+    if sheet_name and sheet_name not in names:
+        raise ValueError(f"Worksheet '{sheet_name}' not found.")
+    chosen = sheet_name or names[0]
     sheet = reader.load_sheet(chosen, n_rows=0)
     return [column.name for column in sheet.available_columns()]
 
@@ -940,24 +951,22 @@ def read_dataset_bundle(
         raise IngestionError("Workbook contains no readable worksheets.", finding)
 
     if sheet_name and sheet_name not in available:
-        if strict_sheet:
-            finding = DiagnosticFinding(
-                stage="worksheet_discovery",
-                severity="blocking",
-                category="missing_worksheet",
-                role=role,
-                workbook_name=p.name,
-                worksheet_name=sheet_name,
-                title_key="diag_title_missing_sheet",
-                summary_key="diag_sum_missing_sheet",
-                summary_params={"workbook": p.name, "sheet": sheet_name, "column": "-"},
-                recommended_actions=["reload_workbook"],
-                technical_detail=f"Worksheet '{sheet_name}' not found in {available}",
-            )
-            raise IngestionError(f"Worksheet '{sheet_name}' not found.", finding)
-        chosen = available[0]
-    else:
-        chosen = sheet_name if sheet_name in available else available[0]
+        _ = strict_sheet  # an explicit selection is always strict (never a silent first-sheet fallback)
+        finding = DiagnosticFinding(
+            stage="worksheet_discovery",
+            severity="blocking",
+            category="missing_worksheet",
+            role=role,
+            workbook_name=p.name,
+            worksheet_name=sheet_name,
+            title_key="diag_title_missing_sheet",
+            summary_key="diag_sum_missing_sheet",
+            summary_params={"workbook": p.name, "sheet": sheet_name, "column": "-"},
+            recommended_actions=["reload_workbook"],
+            technical_detail=f"Worksheet '{sheet_name}' not found in {available}",
+        )
+        raise IngestionError(f"Worksheet '{sheet_name}' not found.", finding)
+    chosen = sheet_name or available[0]
 
     try:
         df = reader.load_sheet_by_name(chosen).to_polars()
@@ -1492,6 +1501,10 @@ def read_dataset_bundle(
             "date1904": date1904,
             "cached_formula_count": ooxml["cached_formula_count"],
             "available_sheets": available,
+            # Provenance: Excel row of data row i = header_row + 1 + i; physical column of reader column j
+            # = origin_col + j - 1. Unknown (None) for non-OOXML inputs; never guessed.
+            "header_row": ooxml.get("origin_row") or 1,
+            "origin_col": ooxml.get("origin_col") or 1,
         },
     )
 

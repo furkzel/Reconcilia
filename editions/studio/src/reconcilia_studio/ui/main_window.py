@@ -44,7 +44,9 @@ from ..core.readers import (
 from ..core.sets import SetConflictError, SetValidationError, TransferSetManager, check_set_compatibility, make_transfer_set
 from ..i18n import normalize_lang, t
 from ..tx.engine import ReconciliaTxEngine, WarningAcknowledgementError
+from .column_refs import SOURCE, TARGET, column_label, find_mapping_issues, header_at, issue_text, letter_of, role_headers
 from .guided_tour import GuideStepSpec, GuidedWorkflowOverlay
+from .status import operator_error_key
 from .theme import get_stylesheet
 from .views import (
     AffectedCellsDialog,
@@ -236,6 +238,10 @@ class MainWindow(QMainWindow):
         )
         self.view_mapping.override_changed.connect(self._set_column_override)
         self.view_mapping.approve_requested.connect(self.approve_mappings)
+        self.view_mapping.column_edit_requested.connect(self._edit_mapping_column)
+        self.view_mapping.type_edit_requested.connect(self._edit_mapping_type)
+        self.view_mapping.add_mapping_requested.connect(self._add_mapping)
+        self.view_mapping.mappings_refreshed.connect(self._sync_amount_choices)
         self.view_preflight.acknowledgements_changed.connect(self._update_approval_button)
         self.view_settings.run_health_check_requested.connect(self.start_health_check)
         self.view_settings.copy_report_requested.connect(self.copy_diagnostic_report)
@@ -248,7 +254,7 @@ class MainWindow(QMainWindow):
         self.view_filters.ed_horizon.textChanged.connect(self._on_inputs_mutated)
         self.view_filters.cmb_kind.currentIndexChanged.connect(self._on_inputs_mutated)
         self.view_filters.cmb_sem.currentIndexChanged.connect(self._on_inputs_mutated)
-        self.view_filters.ed_amount.textChanged.connect(self._on_inputs_mutated)
+        self.view_filters.cmb_amount.currentIndexChanged.connect(self._on_inputs_mutated)
         self.view_filters.cmb_currency.currentIndexChanged.connect(self._on_inputs_mutated)
 
         self.nav_rail.currentRowChanged.connect(self._change_workspace)
@@ -570,7 +576,7 @@ class MainWindow(QMainWindow):
                 recorded = self.engine.diagnostics.record_exception(stage, error)
                 self._present_inline_finding(recorded.to_dict(), stage=stage)
                 # A modal dialog only where data safety needs an explicit read (writes and undo).
-                self._show_operation_error(str(error), modal=stage in ("transfer", "rollback"))
+                self._show_operation_error(error, modal=stage in ("transfer", "rollback"))
             if stage in ("transfer", "rollback"):
                 self._mark_history_dirty()
                 self.refresh_transactions()
@@ -599,32 +605,147 @@ class MainWindow(QMainWindow):
         title = t(str(finding_dict.get("title_key") or "diag_title_unexpected"), self.lang)
         self.statusBar().showMessage(title)
 
-    def _set_column_override(self, column_name: str, mode: str) -> None:
+    @staticmethod
+    def _physical_override_index(key: str) -> int | None:
+        """Source column index of a physical override key ('col:<n>'); None for legacy name keys."""
+        if key.startswith("col:") and key[4:].isdigit():
+            return int(key[4:])
+        return None
+
+    def _set_column_override(self, column_key: str, mode: str) -> None:
+        """Store a type choice. Physical keys ('col:<n>', 'target::col:<n>') affect that column only;
+        legacy name keys remain supported for old overrides and findings without a column index."""
         overrides = dict(self.state.get("column_overrides") or {})
-        if column_name == "*":
+        if column_key == "*":
             overrides.clear()
         elif mode == "auto":
-            overrides.pop(column_name, None)
+            overrides.pop(column_key, None)
         else:
-            overrides[column_name] = mode
+            overrides[column_key] = mode
         self.state["column_overrides"] = overrides
-        if column_name.startswith("target::"):
-            self.view_mapping.refresh_mappings(self.state.get("mappings", []), self.profiles.list_profiles())
-            self._refresh_preflight_validity()
-            self.statusBar().showMessage(t("override_saved_rerun", self.lang))
-            return
-        for m in self.state.get("mappings") or []:
-            sh = str(m.get("source_header_normalized") or "")
-            if column_name == "*" or normalize(sh) == normalize(column_name):
-                if mode in ("numeric_id", "text"):
-                    m["preserve_text_code"] = True
-                m["expected_data_type"] = None if mode == "auto" else mode
+        if not column_key.startswith("target::"):
+            src_idx = self._physical_override_index(column_key)
+            for m in self.state.get("mappings") or []:
+                if column_key == "*":
+                    hit = True
+                elif src_idx is not None:
+                    hit = m.get("source_col_index") == src_idx
+                else:
+                    hit = normalize(str(m.get("source_header_normalized") or "")) == normalize(column_key)
+                if hit:
+                    self._apply_mapping_type(m, mode)
         self.view_mapping.refresh_mappings(self.state.get("mappings", []), self.profiles.list_profiles())
         self._refresh_preflight_validity()
         self.statusBar().showMessage(t("override_saved_rerun", self.lang))
 
+    @staticmethod
+    def _apply_mapping_type(mapping: dict[str, Any], mode: str) -> None:
+        if mode in ("numeric_id", "text"):
+            mapping["preserve_text_code"] = True
+        mapping["expected_data_type"] = None if mode == "auto" else mode
+
+    def _edit_mapping_type(self, row: int, side: str, mode: str) -> None:
+        """Per-row type selector: the choice belongs to this mapping's own physical column."""
+        mappings = self.state.get("mappings") or []
+        if not 0 <= row < len(mappings):
+            return
+        m = mappings[row]
+        overrides = dict(self.state.get("column_overrides") or {})
+        if side == TARGET:
+            key = f"target::col:{m.get('target_col_index')}"
+        else:
+            key = f"col:{m.get('source_col_index')}"
+            self._apply_mapping_type(m, mode)
+        if mode == "auto":
+            overrides.pop(key, None)
+        else:
+            overrides[key] = mode
+        self.state["column_overrides"] = overrides
+        self.view_mapping.refresh_mappings(mappings, self.profiles.list_profiles())
+        self._refresh_preflight_validity()
+        self.statusBar().showMessage(t("override_saved_rerun", self.lang))
+
+    def _edit_mapping_column(self, row: int, side: str, col_index: int) -> None:
+        """Re-point one mapping row at another physical column (0 on the target side removes the row).
+
+        Only this row changes; other rows keep their content and order. Preflight is marked stale, never run.
+        """
+        mappings = self.state.get("mappings") or []
+        if not 0 <= row < len(mappings):
+            return
+        m = mappings[row]
+        if side == TARGET and col_index == 0:
+            del mappings[row]
+        else:
+            headers = role_headers(self.state, side, mappings)
+            hdr = header_at(headers, col_index)
+            norm = normalize(hdr) if hdr is not None else ""
+            overrides = dict(self.state.get("column_overrides") or {})
+            if side == SOURCE:
+                m["source_col_index"] = col_index
+                m["source_header_normalized"] = norm
+                # The type belongs to the physical column now chosen, not to the one that was left behind.
+                self._apply_mapping_type(m, overrides.get(f"col:{col_index}", "auto"))
+            else:
+                m["target_col_index"] = col_index
+                m["target_header_normalized"] = norm
+            m["approval_state"] = "approved_manual"
+            m["confidence_score"] = 1.0
+        self.view_mapping.refresh_mappings(mappings, self.profiles.list_profiles())
+        self._refresh_preflight_validity()
+        self._refresh_overview()
+
+    def _add_mapping(self, source_index: int) -> None:
+        """Map a so-far unmapped source column; the target defaults to the same position when free."""
+        mappings = self.state.get("mappings")
+        if mappings is None:
+            mappings = self.state["mappings"] = []
+        if any(m.get("source_col_index") == source_index for m in mappings):
+            return
+        src_headers = role_headers(self.state, SOURCE, mappings)
+        tgt_headers = role_headers(self.state, TARGET, mappings)
+        used = {m.get("target_col_index") for m in mappings}
+        free = [i for i in range(1, len(tgt_headers) + 1) if i not in used]
+        target = source_index if source_index in free else (free[0] if free else max(used | {0}) + 1)
+        s_hdr = header_at(src_headers, source_index) or ""
+        t_hdr = header_at(tgt_headers, target) or ""
+        overrides = dict(self.state.get("column_overrides") or {})
+        new = {
+            "source_col_index": source_index,
+            "source_header_normalized": normalize(s_hdr),
+            "target_col_index": target,
+            "target_header_normalized": normalize(t_hdr),
+            "transfer_mode": "value",
+            "preserve_text_code": False,
+            "approval_state": "approved_manual",
+            "confidence_score": 1.0,
+        }
+        self._apply_mapping_type(new, overrides.get(f"col:{source_index}", "auto"))
+        mappings.append(new)
+        self.view_mapping.refresh_mappings(mappings, self.profiles.list_profiles())
+        self._refresh_preflight_validity()
+        self._refresh_overview()
+
+    def _sync_amount_choices(self) -> None:
+        """Offer exactly the currently mapped source columns as financial-role candidates."""
+        mappings = self.state.get("mappings") or []
+        headers = role_headers(self.state, SOURCE, mappings)
+        entries: dict[int, tuple[int, str, str]] = {}
+        for m in mappings:
+            idx = m.get("source_col_index")
+            if isinstance(idx, int) and not isinstance(idx, bool) and idx >= 1 and idx not in entries:
+                entries[idx] = (
+                    idx, column_label(self.state, SOURCE, idx, headers, self.lang),
+                    header_at(headers, idx) or str(m.get("source_header_normalized") or ""),
+                )
+        before = self.view_filters.selected_amount_index()
+        self.view_filters.set_mapped_columns([entries[i] for i in sorted(entries)])
+        if self.view_filters.selected_amount_index() != before:
+            self._refresh_preflight_validity()
+
     def _handle_diagnostic_action(self, action_id: str, finding: dict[str, Any], *, origin: str = "preflight") -> None:
         col_name = str(finding.get("column_name") or "").strip()
+        col_index = finding.get("column_index")
         if action_id == "review_cells":
             dlg = AffectedCellsDialog(finding, self.lang, parent=self)
             dlg.exec()
@@ -644,10 +765,17 @@ class MainWindow(QMainWindow):
             "preserve_as_text": "text",
             "interpret_as_date": "date",
         }
-        if action_id in mode_map and col_name:
-            # Scope the type choice to the affected workbook role and column; the result becomes stale and
-            # the operator runs preflight once after making all corrections.
-            key = f"target::{col_name}" if str(finding.get("role") or "") == "target" else col_name
+        if action_id in mode_map:
+            # Scope the type choice to the affected workbook role and *physical* column; the result becomes
+            # stale and the operator runs preflight once after making all corrections. The header name is only
+            # a fallback for findings that carry no column index (never shared between duplicate headers).
+            is_target = str(finding.get("role") or "") == "target"
+            if isinstance(col_index, int) and not isinstance(col_index, bool) and col_index >= 1:
+                key = f"target::col:{col_index}" if is_target else f"col:{col_index}"
+            elif col_name:
+                key = f"target::{col_name}" if is_target else col_name
+            else:
+                return
             self._set_column_override(key, mode_map[action_id])
 
     def start_health_check(self) -> None:
@@ -803,7 +931,10 @@ class MainWindow(QMainWindow):
             th = str(m.get("target_header_normalized") or m.get("target_header") or "")
             if not sh or not th:
                 continue
-            ov = overrides.get(sh) or overrides.get(normalize(sh)) or m.get("expected_data_type")
+            ov = (
+                m.get("expected_data_type") or overrides.get(f"col:{m.get('source_col_index')}")
+                or overrides.get(sh) or overrides.get(normalize(sh))
+            )
             col_maps.append({
                 "source_header": sh,
                 "target_header": th,
@@ -813,8 +944,16 @@ class MainWindow(QMainWindow):
                 "filter_expression": m.get("filter_expression"),
             })
         roles = dict((self._set_panel or {}).get("control_roles", {}))
-        if cfg["amount_column"]:
-            roles["amount_cols"] = [cfg["amount_column"]]
+        amount_idx = cfg.get("amount_col_index")
+        if amount_idx:
+            # A set stores the mapped header when it is unambiguous (survives column reordering) and the
+            # source position only when duplicate headers make a name unusable.
+            same = [m for m in mappings_in if m.get("source_col_index") == amount_idx]
+            name = normalize(str(same[0].get("source_header_normalized") or "")) if same else ""
+            clash = sum(1 for m in mappings_in if normalize(str(m.get("source_header_normalized") or "")) == name)
+            roles["amount_cols"] = [name if name and clash == 1 else amount_idx]
+        elif cfg.get("amount_rebind") is None and not cfg.get("amount_multi"):
+            roles["amount_cols"] = []
         currency_policy = {
             **(self._set_panel or {}).get("currency_policy", {}),
             "default_currency": cfg["default_currency"],
@@ -925,11 +1064,10 @@ class MainWindow(QMainWindow):
         self._set_panel = panel
         self.state["mappings"] = self._bind_set_mappings(panel)
         overrides: dict[str, str] = {}
-        for cm in panel.get("column_mappings") or []:
-            edt = cm.get("expected_data_type")
-            sh = normalize(str(cm.get("source_header") or ""))
-            if edt and sh:
-                overrides[sh] = str(edt)
+        for bound in self.state["mappings"]:
+            edt = bound.get("expected_data_type")
+            if edt:  # physical key: duplicate headers never share a type choice
+                overrides[f"col:{bound['source_col_index']}"] = str(edt)
         self.state["column_overrides"] = overrides
         self.view_sources.ed_tgt_sheet.setText(panel.get("target_sheet") or "Ana")
         mode = "preserve_update" if payload["source_edition"] == "excel" or panel["write_mode"] == "patch_existing_range" else "generate"
@@ -1129,21 +1267,36 @@ class MainWindow(QMainWindow):
     def _apply_automap(self, tgt_hdrs: list[str]) -> None:
         src_hdrs = self.state.get("source_headers", [])
         previous = {
-            (m.get("source_header_normalized"), m.get("target_header_normalized")): m.get("approval_state")
-            for m in self.state.get("mappings") or []
+            self._mapping_identity(m): m.get("approval_state") for m in self.state.get("mappings") or []
         }
         self.state["target_headers"] = list(tgt_hdrs)
         mappings = suggest_column_mappings(src_hdrs, tgt_hdrs)
         for m in mappings:
             # Keep an operator's earlier explicit approval of the same pair; never auto-approve fuzzy matches.
             if m["approval_state"] == "suggested" and previous.get(
-                (m["source_header_normalized"], m["target_header_normalized"])
+                self._mapping_identity(m)
             ) in ("approved_manual", "approved_set"):
                 m["approval_state"] = "approved_manual"
+        self._seed_mapping_types(mappings)
         self.state["mappings"] = mappings
+        self.view_mapping.set_profile_notice("")
         self.view_mapping.refresh_mappings(mappings, self.profiles.list_profiles())
         self._refresh_preflight_validity()
         self._refresh_overview()
+
+    @staticmethod
+    def _mapping_identity(m: dict[str, Any]) -> tuple[Any, ...]:
+        """Physical identity of a pair (positions + headers): duplicate headers stay distinguishable."""
+        return (m.get("source_col_index"), m.get("source_header_normalized"),
+                m.get("target_col_index"), m.get("target_header_normalized"))
+
+    def _seed_mapping_types(self, mappings: list[dict[str, Any]]) -> None:
+        """Carry the operator's per-physical-column type choices over to freshly built mapping rows."""
+        overrides = dict(self.state.get("column_overrides") or {})
+        for m in mappings:
+            mode = overrides.get(f"col:{m.get('source_col_index')}")
+            if mode and not m.get("expected_data_type"):
+                self._apply_mapping_type(m, mode)
 
     def approve_mappings(self, rows: list[int] | None = None) -> int:
         """Explicit operator approval of selected (or all) fuzzy mapping suggestions."""
@@ -1180,18 +1333,34 @@ class MainWindow(QMainWindow):
         self._clear_active_set()
         src_hdrs = self.state.get("source_headers", [])
         tgt_hdrs = self.state.get("target_headers", []) or list(src_hdrs)
-        src_lookup = {h.upper(): i + 1 for i, h in enumerate(src_hdrs)}
-        tgt_lookup = {h.upper(): i + 1 for i, h in enumerate(tgt_hdrs)}
+        src_lookup = self._header_positions(src_hdrs)
+        tgt_lookup = self._header_positions(tgt_hdrs)
+        src_seen: dict[str, int] = {}
+        tgt_seen: dict[str, int] = {}
         restored: list[dict[str, Any]] = []
-        for idx, pair in enumerate(prof.get("mappings") or [], 1):
-            sh = str(pair.get("source_header", "")).strip()
-            th = str(pair.get("target_header", "")).strip()
+        unresolved: list[str] = []
+        pairs = [
+            (str(p.get("source_header", "")).strip(), str(p.get("target_header", "")).strip())
+            for p in prof.get("mappings") or []
+        ]
+        src_need: dict[str, int] = {}
+        tgt_need: dict[str, int] = {}
+        for sh, th in pairs:
+            src_need[normalize(sh)] = src_need.get(normalize(sh), 0) + 1
+            tgt_need[normalize(th)] = tgt_need.get(normalize(th), 0) + 1
+        for sh, th in pairs:
             if not sh or not th:
                 continue
+            s_idx = self._resolve_profile_header(sh, src_lookup, src_seen, src_need)
+            t_idx = self._resolve_profile_header(th, tgt_lookup, tgt_seen, tgt_need)
+            if s_idx is None or t_idx is None:
+                # Never fall back to a position: an unmatched header needs an explicit rebind by the operator.
+                unresolved.extend(h for h, i in ((sh, s_idx), (th, t_idx)) if i is None and h not in unresolved)
+                continue
             restored.append({
-                "source_col_index": src_lookup.get(sh.upper(), idx),
+                "source_col_index": s_idx,
                 "source_header_normalized": sh,
-                "target_col_index": tgt_lookup.get(th.upper(), idx),
+                "target_col_index": t_idx,
                 "target_header_normalized": th,
                 "transfer_mode": "value",
                 "preserve_text_code": any(k in sh.upper() for k in ("POL", "TC", "VKN", "NO", "KOD", "ID")),
@@ -1199,12 +1368,39 @@ class MainWindow(QMainWindow):
                 "confidence_score": 1.0,
             })
         if restored:
+            self._seed_mapping_types(restored)
             self.state["mappings"] = restored
+        self.view_mapping.set_profile_notice(
+            t("profile_rebind_needed", self.lang, headers=", ".join(unresolved)) if unresolved else ""
+        )
         self.view_filters.apply_profile(prof)
         self.view_mapping.refresh_mappings(self.state.get("mappings", []), self.profiles.list_profiles())
         self._refresh_overview()
         self.refresh_sets()
         self.statusBar().showMessage(t("profile_loaded", self.lang, name=prof["profile_name"]))
+
+    @staticmethod
+    def _header_positions(headers: list[str]) -> dict[str, list[int]]:
+        out: dict[str, list[int]] = {}
+        for i, h in enumerate(headers, 1):
+            out.setdefault(normalize(h), []).append(i)
+        return out
+
+    @staticmethod
+    def _resolve_profile_header(
+        header: str, lookup: dict[str, list[int]], seen: dict[str, int], needed: dict[str, int],
+    ) -> int | None:
+        """Physical column for a saved header: unique match, or the n-th occurrence when the profile and the
+        file repeat the header equally often. Anything else is unresolved (None)."""
+        key = normalize(header)
+        found = lookup.get(key) or []
+        occurrence = seen.get(key, 0)
+        seen[key] = occurrence + 1
+        if len(found) == 1:
+            return found[0]
+        if len(found) > 1 and len(found) == needed.get(key, 0):
+            return found[occurrence]
+        return None
 
     def _preflight_policy(self) -> dict[str, Any]:
         cfg = self.view_filters.collect_settings()
@@ -1307,10 +1503,24 @@ class MainWindow(QMainWindow):
             else:
                 # Fuzzy suggestions stay "suggested": K01 blocks them until the operator approves.
                 mappings = suggest_column_mappings(src_headers, tgt_headers)
+            known_src, known_tgt = src_headers, tgt_headers
+        else:
+            known_src, known_tgt = state.get("source_headers") or [], state.get("target_headers") or []
+
+        # Structural plan problems (duplicate/missing columns) are explained here; K01 blocks them as well.
+        issues = find_mapping_issues(mappings, len(known_src), len(known_tgt))
+        if issues:
+            detail = "; ".join(f"#{i.row + 1}: {issue_text(i, state, self.lang)}" for i in issues)
+            raise SetValidationError(t("map_plan_invalid", self.lang, detail=detail))
 
         set_roles = dict((panel or {}).get("control_roles", {}))
-        if cfg["amount_column"]:
-            set_roles["amount_cols"] = [cfg["amount_column"]]
+        amount_idx = cfg.get("amount_col_index")
+        if amount_idx:
+            set_roles["amount_cols"] = [amount_idx]  # SOURCE column index; the engine maps it through the plan
+        elif cfg.get("amount_rebind") is not None:
+            raise SetValidationError(t("amount_rebind_needed", self.lang, name=cfg["amount_rebind"]))
+        elif not cfg.get("amount_multi"):
+            set_roles["amount_cols"] = []
         if set_roles:
             roles = self._bind_set_roles(set_roles, mappings)
         plan = build_mapping_plan(
@@ -1347,17 +1557,26 @@ class MainWindow(QMainWindow):
         return {name: index for index, name in enumerate(names, 1)}
 
     def _bind_set_roles(self, roles: dict[str, Any], mappings: list[dict[str, Any]]) -> dict[str, Any]:
-        by_header = {mapping["source_header_normalized"]: mapping for mapping in mappings}
-        by_position = {mapping["source_col_index"]: mapping for mapping in mappings}
+        """Resolve role columns to SOURCE column indices of mapped columns.
+
+        The target position may differ from the source position (the engine resolves each role through the
+        mapping). Names are resolved by header among the mapped source columns; a missing or duplicated
+        header is a rebind problem, never a guess. A role on an unmapped source column is rejected.
+        """
+        by_position = {m["source_col_index"]: m for m in mappings}
+        by_header: dict[str, set[int]] = {}
+        for m in mappings:
+            by_header.setdefault(normalize(str(m.get("source_header_normalized") or "")), set()).add(m["source_col_index"])
 
         def resolve(value: str | int) -> int:
             if isinstance(value, int) and not isinstance(value, bool):
-                mapping = by_position.get(value)
-            else:
-                mapping = by_header.get(normalize(str(value)))
-            if not mapping or mapping["source_col_index"] != mapping["target_col_index"]:
-                raise SetValidationError(t("set_role_layout", self.lang, column=value))
-            return mapping["source_col_index"]
+                if value not in by_position:
+                    raise SetValidationError(t("set_role_unmapped", self.lang, column=letter_of(self.state, SOURCE, value)))
+                return value
+            matches = by_header.get(normalize(str(value)), set()) if normalize(str(value)) else set()
+            if len(matches) != 1:
+                raise SetValidationError(t("set_role_rebind", self.lang, column=value))
+            return next(iter(matches))
 
         resolved = {}
         for role, columns in roles.items():
@@ -1461,24 +1680,24 @@ class MainWindow(QMainWindow):
         box.exec()
         return box.clickedButton() is confirm
 
-    def _show_operation_error(self, error: str, key: str = "operation_failed", modal: bool = True) -> None:
-        detail = error.casefold()
-        if key == "operation_failed":
-            if "k29" in detail and ("changed" in detail or "modified" in detail):
-                key = "changed_target"
-            elif ("backup" in detail or "journal" in detail) and ("missing" in detail or "hash" in detail):
-                key = "missing_recovery"
-            elif "k14" in detail:
-                key = "stale_target"
-            elif "lock" in detail or "sharing violation" in detail:
-                key = "busy_target"
-        message = error if key == "localized" else t(key, self.lang)
+    def _show_operation_error(
+        self, error: str | BaseException, key: str = "operation_failed", modal: bool = True
+    ) -> None:
+        """Present an error. Exceptions are classified structurally (``error_kind``), never by message text."""
+        if isinstance(error, BaseException):
+            key = operator_error_key(error)
+            detail = f"{type(error).__name__}: {error}"
+        else:
+            detail = error
+            if key == "operation_failed":
+                key = "err_technical"
+        message = detail if key == "localized" else t(key, self.lang)
         self.statusBar().showMessage(message)
         if modal and self.isVisible():
             box = QMessageBox(QMessageBox.Icon.Warning, t("app_name", self.lang), message, parent=self)
             box.setTextFormat(Qt.TextFormat.PlainText)
             if key != "localized":
-                box.setDetailedText(error)
+                box.setDetailedText(detail)  # raw exception text lives only in the expandable details
             box.addButton(t("close", self.lang), QMessageBox.ButtonRole.RejectRole)
             box.exec()
 

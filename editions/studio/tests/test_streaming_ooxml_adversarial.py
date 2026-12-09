@@ -184,7 +184,11 @@ class StreamingOOXMLAdversarialTests(unittest.TestCase):
             wb = openpyxl.load_workbook(tgt, data_only=False)
             ws = wb["Ana"]
             self.assertEqual(ws["A4"].value, "000999")
-            self.assertEqual(ws["A5"].value, "'=CMD|calc")
+            # Formula-looking text is stored verbatim as a string cell with Excel's quote prefix (never a formula,
+            # never altered with a literal apostrophe).
+            self.assertEqual(ws["A5"].value, "=CMD|calc")
+            self.assertEqual(ws["A5"].data_type, "s")
+            self.assertTrue(ws["A5"].quotePrefix)
             self.assertEqual(ws["D4"].value, "=C4*2")
             self.assertEqual(float(ws["C4"].value), 400.75)
             wb.close()
@@ -222,6 +226,10 @@ class StreamingOOXMLAdversarialTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
+            # v2.0.1 capability model: ordinary features are preserved (byte-for-byte or proven extension),
+            # not blanket-blocked. Tables/filters ending on the last row are extended; merged cells and
+            # drawings elsewhere are untouched. Each case is written and independently verified.
+            from reconcilia_studio.tx.capabilities import assess_update_capability
             for label, kw in [
                 ("excel_tables", {"with_table": True}),
                 ("auto_filter", {"with_autofilter": True}),
@@ -231,10 +239,19 @@ class StreamingOOXMLAdversarialTests(unittest.TestCase):
                 p = root / f"{label}.xlsx"
                 _write_basic_xlsx(p, with_shared_strings=True, **kw)
                 safety = inspect_ooxml_safety(p)
-                self.assertFalse(safety.safe_for_preserve_update, (label, safety))
                 self.assertIn(label, safety.unsupported_features, (label, safety.unsupported_features))
-                with self.assertRaises(PreserveUpdateError):
-                    preserve_and_update_excel(p, "Ana", [1], [["001"]], streaming_threshold_bytes=0)
+                cap = assess_update_capability(p, "Ana", [1])
+                self.assertTrue(cap.allowed, (label, cap.summary()))
+                preserve_and_update_excel(p, "Ana", [1], [["001"]])
+                wb_chk = openpyxl.load_workbook(p)
+                self.assertEqual(wb_chk["Ana"]["A4"].value, "001", label)
+                if label == "excel_tables":
+                    self.assertEqual(wb_chk["Ana"].tables["Table1"].ref, "A1:D4")
+                if label == "auto_filter":
+                    self.assertEqual(wb_chk["Ana"].auto_filter.ref, "A1:D4")
+                if label == "merged_cells":
+                    self.assertIn("E2:F2", {str(r) for r in wb_chk["Ana"].merged_cells.ranges})
+                wb_chk.close()
 
             # Verify empty <workbookProtection /> from openpyxl passes while real lockStructure="1" blocks
             locked = root / "locked_wb.xlsx"
@@ -319,12 +336,8 @@ class StreamingOOXMLAdversarialTests(unittest.TestCase):
             # 2. Force streaming path & verify byte-exact SHA-256 restoration on rollback
             orig_sha = sha256_file(tgt)
             pre2 = engine.run_preflight(src, tgt, plan, target_sheet="Ana", studio_mode="preserve_update")
-            orig_pau = preserve_and_update_excel
-            with mock.patch(
-                "reconcilia_studio.tx.engine.preserve_and_update_excel",
-                lambda *a, **kw: orig_pau(*a, **{**kw, "streaming_threshold_bytes": 0}),
-            ):
-                tr = engine.execute_transfer(pre2["transaction"]["transaction_id"])
+            # The preserving streaming writer is the only update writer since v2.0.1.
+            tr = engine.execute_transfer(pre2["transaction"]["transaction_id"])
             self.assertEqual(tr["transaction"]["state"], "COMMITTED_VERIFIED")
             self.assertNotEqual(sha256_file(tgt), orig_sha)
 

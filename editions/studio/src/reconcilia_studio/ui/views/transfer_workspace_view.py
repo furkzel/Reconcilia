@@ -6,6 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFileDialog,
     QMenu,
@@ -26,6 +27,7 @@ from ...i18n import t
 from .filters_view import FiltersView
 from .mapping_view import MappingView
 from .preflight_view import PreflightView
+from ..status import failure_lines, is_failed_transfer, operator_state_key, operator_state_label, state_tone
 from .sources_view import SourcesView
 from .transfer_view import TransferView
 
@@ -133,9 +135,13 @@ class TransferWorkspaceView(QWidget):
         self.lbl_rcpt_difference = QLabel()
         self.lbl_rcpt_warn = QLabel()
         self.lbl_rcpt_warn.setObjectName("MutedLabel")
+        self.lbl_rcpt_failure = QLabel()  # failed-transfer detail (stage, restore status, mismatches, next action)
+        self.lbl_rcpt_failure.setTextFormat(Qt.TextFormat.PlainText)
+        self.lbl_rcpt_failure.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.lbl_rcpt_failure.hide()
         for label in (
             self.lbl_rcpt_rows, self.lbl_rcpt_src_sum, self.lbl_rcpt_tgt_sum, self.lbl_rcpt_rec, self.lbl_rcpt_difference,
-            self.lbl_rcpt_warn,
+            self.lbl_rcpt_warn, self.lbl_rcpt_failure,
         ):
             label.setWordWrap(True)
         self.btn_export_receipt = QPushButton()
@@ -159,7 +165,8 @@ class TransferWorkspaceView(QWidget):
         btn_bar.addWidget(self.btn_export_receipt)
         btn_bar.addWidget(self.btn_toggle_raw)
         btn_bar.addStretch(1)
-        r_grid.addLayout(btn_bar, 4, 0, 1, 2)
+        r_grid.addWidget(self.lbl_rcpt_failure, 4, 0, 1, 2)
+        r_grid.addLayout(btn_bar, 5, 0, 1, 2)
         s4_lay.addWidget(self.card_receipt)
 
         self.txt_raw_manifest = QPlainTextEdit()
@@ -241,7 +248,8 @@ class TransferWorkspaceView(QWidget):
             "contract_version": tx.get("contract_version"),
             "transaction_id": tx.get("transaction_id"),
             "outcome": tx.get("state"),
-            "written_rows": tx.get("written_rows"),
+            "failure": tx.get("failure") if is_failed_transfer(tx) else None,
+            "written_rows": 0 if is_failed_transfer(tx) else tx.get("written_rows"),
             "updated_at_utc": tx.get("updated_at_utc"),
             "reconciliation_control": {
                 "control_id": "K07", "status": result.get("status"), "evidence_hash": result.get("evidence_hash"),
@@ -261,25 +269,17 @@ class TransferWorkspaceView(QWidget):
         """The persisted commit-time report (never recomputed from current inputs)."""
         return self.receipt_transaction.get("report")
 
-    def _outcome_key(self, tx: dict[str, Any]) -> str:
-        state = tx.get("state")
-        if state == "FAILED_SAFE":
-            return "cancelled_no_change" if tx.get("error_code") == "TransactionCancelled" else "failed_safe"
-        return {
-            "COMMITTED_VERIFIED": "verified",
-            "ROLLED_BACK_VERIFIED": "rolled_back",
-            "UNCERTAIN_REQUIRES_RECOVERY": "recovery_needed",
-        }.get(state or "", "recovery_uncertain")
-
     def _render_receipt(self) -> None:
         report = self._receipt_report()
         state = report["outcome"]
         self.card_receipt.setVisible(bool(state))
+        failed = is_failed_transfer(self.receipt_transaction)
         self.btn_undo.setVisible(state == "COMMITTED_VERIFIED")
+        self.btn_undo.setEnabled(state == "COMMITTED_VERIFIED" and not failed)
         self.btn_export_receipt.setEnabled(bool(state))
         for fmt in ("txt", "csv", "xlsx"):
             self._export_actions[fmt].setEnabled(bool(self.operator_report()))
-        status = self._outcome_key(self.receipt_transaction)
+        status_key = operator_state_key(self.receipt_transaction)
         warns = (self.operator_report() or {}).get("approved_warnings") or []
         self.lbl_rcpt_warn.setText(
             t("rpt_approved_warnings", self.lang) + ": " + "; ".join(f'{w["control_id"]} — {w["justification"]}' for w in warns)
@@ -287,16 +287,34 @@ class TransferWorkspaceView(QWidget):
         )
         self.lbl_rcpt_warn.setVisible(bool(warns))
         rows = (self.operator_report() or {}).get("rows") or {}
-        if rows:
+        if failed:
+            # A failed transfer never presents written rows as a success: nothing was committed.
+            self.lbl_rcpt_rows.setText(t("fail_rows_committed", self.lang))
+        elif rows:
             self.lbl_rcpt_rows.setText(t(
                 "receipt_rows_detail", self.lang, read=rows.get("read", "—"), eligible=rows.get("eligible", "—"),
                 written=rows.get("written", "—"), verified="—" if rows.get("verified") is None else rows.get("verified"),
             ))
         else:
             self.lbl_rcpt_rows.setText(t("written_rows", self.lang, count=report["written_rows"] or 0))
-        self.lbl_rcpt_rec.setText(t(status, self.lang))
+        self.lbl_rcpt_rec.setText(operator_state_label(status_key, self.lang) if state else "")
         self.lbl_rcpt_rec.setToolTip(f"{state or ''} · {report['transaction_id'] or ''}")
+        tone = state_tone(status_key)
+        self.lbl_rcpt_rec.setObjectName({"success": "BadgePass", "warning": "BadgeWarn", "error": "BadgeBlock"}[tone])
+        self.lbl_rcpt_rec.style().unpolish(self.lbl_rcpt_rec)
+        self.lbl_rcpt_rec.style().polish(self.lbl_rcpt_rec)
+        self.lbl_rcpt_failure.setVisible(failed)
+        self.lbl_rcpt_failure.setText("\n".join(failure_lines(self.receipt_transaction, self.lang)) if failed else "")
+        failure_message = (self.receipt_transaction.get("failure") or {}).get("message") if failed else ""
+        self.lbl_rcpt_failure.setToolTip(str(failure_message or ""))
         currency = report["currency"] or ""
+        if failed:
+            for widget in (self.lbl_rcpt_src_sum, self.lbl_rcpt_tgt_sum, self.lbl_rcpt_difference):
+                widget.clear()
+                widget.setVisible(False)
+            self.txt_raw_manifest.setPlainText(json.dumps(report, ensure_ascii=False, indent=2, default=str))
+            return
+        self.lbl_rcpt_difference.setVisible(True)
         for widget, field, label in (
             (self.lbl_rcpt_src_sum, "source_totals", "source_totals"),
             (self.lbl_rcpt_tgt_sum, "target_deltas", "target_deltas"),

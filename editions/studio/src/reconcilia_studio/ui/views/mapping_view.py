@@ -1,4 +1,9 @@
-"""View 2: Column Mapping Table, Auto-Map & Saved Company Profiles."""
+"""View 2: Column Mapping Table, Auto-Map & Saved Company Profiles.
+
+Every mapping row is bound to two *physical* columns (letter + header) chosen from full column lists, so
+duplicate or blank headers stay distinguishable and the operator can freely change the correspondence.
+Edits are reported through signals; the main window owns the plan state and marks preflight stale.
+"""
 from __future__ import annotations
 
 from typing import Any
@@ -18,6 +23,15 @@ from PySide6.QtWidgets import (
 )
 
 from ...i18n import t
+from ..column_refs import (
+    SOURCE,
+    TARGET,
+    column_choices,
+    column_label,
+    find_mapping_issues,
+    issue_text,
+    role_headers,
+)
 from ..models import MatrixTableModel
 
 
@@ -25,11 +39,24 @@ APPROVAL_KEYS = {
     "approved_exact": "approval_exact", "suggested": "approval_suggested",
     "approved_manual": "approval_manual", "approved_set": "approval_set",
 }
+TYPE_MODES = ("auto", "text", "numeric_id", "decimal", "date")
+_TYPE_LABEL_KEYS = {
+    "auto": "override_auto", "text": "interp_text", "numeric_id": "override_numeric_id",
+    "decimal": "override_decimal", "date": "override_date",
+}
+_INVALID_STYLE = "QComboBox { border: 1px solid #c0392b; }"
+
+# Table columns
+COL_SOURCE, COL_TARGET, COL_MODE, COL_TEXTCODE, COL_STYPE, COL_TTYPE, COL_APPROVAL, COL_CONF, COL_CHECK = range(9)
 
 
 class MappingView(QWidget):
     override_changed = Signal(str, str)
     approve_requested = Signal(object)  # list[int] of mapping row indexes, or None for all suggestions
+    column_edit_requested = Signal(int, str, int)  # row, "source"|"target", physical column index (0 = unmap target)
+    type_edit_requested = Signal(int, str, str)  # row, "source"|"target", mode
+    add_mapping_requested = Signal(int)  # unmapped source column index
+    mappings_refreshed = Signal()
 
     def __init__(self, state: dict[str, Any], on_automap: Any, on_save_profile: Any, on_load_profile: Any, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -40,6 +67,10 @@ class MappingView(QWidget):
         self.model = MatrixTableModel()
         self._mappings: list[dict[str, Any]] = []
         self.lang = "tr"
+        self._building = False
+        self._combos: dict[tuple[int, int], QComboBox] = {}
+        self.row_issues: dict[int, str] = {}
+        self.profile_notice = ""
 
         root = QVBoxLayout(self)
         bar = QHBoxLayout()
@@ -64,22 +95,25 @@ class MappingView(QWidget):
         appr.addWidget(self.btn_approve_all)
         root.addLayout(appr)
 
-        ov_bar = QHBoxLayout()
-        self.lbl_override = QLabel()
-        self.cmb_override_col = QComboBox()
-        self.cmb_override_col.setMinimumWidth(140)
-        self.cmb_override_mode = QComboBox()
-        for mode_id in ("auto", "numeric_id", "text", "date", "decimal"):
-            self.cmb_override_mode.addItem("", mode_id)
-        self.btn_apply_override = QPushButton()
+        # Inline (non-modal) validation and profile rebind messages.
+        self.lbl_issues = QLabel()
+        self.lbl_issues.setObjectName("WarnLabel")
+        self.lbl_issues.setWordWrap(True)
+        self.lbl_issues.setVisible(False)
+        root.addWidget(self.lbl_issues)
+
+        add_bar = QHBoxLayout()
+        self.lbl_add = QLabel()
+        self.cmb_add_source = QComboBox()
+        self.cmb_add_source.setMinimumWidth(200)
+        self.btn_add_mapping = QPushButton()
         self.btn_reset_overrides = QPushButton()
-        ov_bar.addWidget(self.lbl_override)
-        ov_bar.addWidget(self.cmb_override_col)
-        ov_bar.addWidget(self.cmb_override_mode)
-        ov_bar.addWidget(self.btn_apply_override)
-        ov_bar.addWidget(self.btn_reset_overrides)
-        ov_bar.addStretch(1)
-        root.addLayout(ov_bar)
+        add_bar.addWidget(self.lbl_add)
+        add_bar.addWidget(self.cmb_add_source)
+        add_bar.addWidget(self.btn_add_mapping)
+        add_bar.addStretch(1)
+        add_bar.addWidget(self.btn_reset_overrides)
+        root.addLayout(add_bar)
 
         body = QHBoxLayout()
         self.tbl_mappings = QTableView()
@@ -97,8 +131,7 @@ class MappingView(QWidget):
         self.btn_automap.clicked.connect(self.on_automap)
         self.btn_save_prof.clicked.connect(self._ask_save_profile)
         self.btn_load_prof.clicked.connect(self._ask_load_profile)
-        self.cmb_override_col.currentIndexChanged.connect(self._sync_override_combo)
-        self.btn_apply_override.clicked.connect(self._emit_apply_override)
+        self.btn_add_mapping.clicked.connect(self._emit_add_mapping)
         self.btn_reset_overrides.clicked.connect(lambda: self.override_changed.emit("*", "auto"))
         self.btn_approve_selected.clicked.connect(self._emit_approve_selected)
         self.btn_approve_all.clicked.connect(lambda: self.approve_requested.emit(None))
@@ -109,81 +142,167 @@ class MappingView(QWidget):
         self.btn_automap.setText(t("btn_auto_map", lang))
         self.btn_save_prof.setText(t("btn_save_profile", lang))
         self.btn_load_prof.setText(t("btn_load_profile", lang))
-        self.lbl_override.setText(t("col_type_override", lang))
-        self.btn_apply_override.setText(t("confirm", lang))
+        self.lbl_add.setText(t("map_add_source", lang))
+        self.btn_add_mapping.setText(t("map_add", lang))
         self.btn_reset_overrides.setText(t("override_reset", lang))
         self.btn_approve_selected.setText(t("btn_approve_selected", lang))
         self.btn_approve_all.setText(t("btn_approve_all", lang))
-        for idx in range(self.cmb_override_mode.count()):
-            m_id = self.cmb_override_mode.itemData(idx)
-            self.cmb_override_mode.setItemText(idx, t(f"override_{m_id}", lang))
         self.refresh_mappings(self._mappings)
 
-    def _sync_override_combo(self) -> None:
-        col = self.cmb_override_col.currentText().strip()
-        overrides = dict(self.state.get("column_overrides") or {})
-        mode = overrides.get(col, "auto")
-        idx = self.cmb_override_mode.findData(mode)
-        if idx >= 0:
-            self.cmb_override_mode.setCurrentIndex(idx)
+    # -- accessors used by tests and the main window ---------------------------------------------
+    def source_combo(self, row: int) -> QComboBox:
+        return self._combos[(row, COL_SOURCE)]
 
-    def _emit_apply_override(self) -> None:
-        col = self.cmb_override_col.currentText().strip()
-        mode = str(self.cmb_override_mode.currentData() or "auto")
-        if col:
-            self.override_changed.emit(col, mode)
+    def target_combo(self, row: int) -> QComboBox:
+        return self._combos[(row, COL_TARGET)]
+
+    def type_combo(self, row: int, side: str = SOURCE) -> QComboBox:
+        return self._combos[(row, COL_STYPE if side == SOURCE else COL_TTYPE)]
+
+    def set_profile_notice(self, text: str) -> None:
+        """Inline message for a profile that could not be fully bound (rebind needed)."""
+        self.profile_notice = text
+        self._update_issue_label()
+
+    # -- rendering --------------------------------------------------------------------------------
+    def _type_combo(self, current: str, row: int, side: str) -> QComboBox:
+        box = QComboBox()
+        for mode in TYPE_MODES:
+            box.addItem(t(_TYPE_LABEL_KEYS[mode], self.lang), mode)
+        idx = box.findData(current)
+        box.setCurrentIndex(idx if idx >= 0 else 0)
+        box.currentIndexChanged.connect(lambda _i, r=row, s=side, b=box: self._on_type_changed(r, s, b))
+        return box
+
+    def _column_combo(self, role: str, current: int, headers: list[str], row: int, *, allow_unmap: bool) -> QComboBox:
+        box = QComboBox()
+        box.setMinimumWidth(150)
+        box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+        if allow_unmap:
+            box.addItem(t("map_not_mapped", self.lang), 0)
+        for index, label in column_choices(self.state, role, headers, self.lang):
+            box.addItem(label, index)
+        if box.findData(current) < 0:  # invalid index: keep it visible so the operator sees what is wrong
+            box.addItem(column_label(self.state, role, current, headers, self.lang), current)
+        box.setCurrentIndex(box.findData(current))
+        box.currentIndexChanged.connect(lambda _i, r=row, s=role, b=box: self._on_column_changed(r, s, b))
+        return box
 
     def refresh_mappings(self, mappings: list[dict[str, Any]], profile_names: list[str] | None = None) -> None:
         self._mappings = mappings
         overrides = dict(self.state.get("column_overrides") or {})
+        src_headers = role_headers(self.state, SOURCE, mappings)
+        tgt_headers = role_headers(self.state, TARGET, mappings)
+        issues = find_mapping_issues(mappings, len(src_headers), len(tgt_headers))
+        self.row_issues = {}
+        for issue in issues:
+            text = issue_text(issue, self.state, self.lang)
+            self.row_issues[issue.row] = f"{self.row_issues[issue.row]} {text}" if issue.row in self.row_issues else text
         headers = [
-            "#", t("source_col", self.lang), "#", t("target_col", self.lang),
-            *(t(key, self.lang) for key in ("mode", "text_code", "col_type_override", "approval", "confidence")),
+            t("source_col", self.lang), t("target_col", self.lang),
+            *(t(key, self.lang) for key in ("mode", "text_code", "col_type_override")),
+            t("map_target_type", self.lang),
+            *(t(key, self.lang) for key in ("approval", "confidence", "map_check")),
         ]
         rows = []
-        col_names: list[str] = []
-        for m in mappings:
-            sh = str(m.get("source_header_normalized") or "")
-            if sh and sh not in col_names:
-                col_names.append(sh)
-            ov = overrides.get(sh, "auto")
-            ov_label = t(f"override_{ov}", self.lang)
+        for r, m in enumerate(mappings):
+            s_idx, t_idx = m.get("source_col_index"), m.get("target_col_index")
+            ov = self._source_mode(m, overrides)
+            tov = overrides.get(f"target::col:{t_idx}", "auto")
             rows.append([
-                m["source_col_index"],
-                sh,
-                m["target_col_index"],
-                m["target_header_normalized"],
+                column_label(self.state, SOURCE, s_idx, src_headers, self.lang),
+                column_label(self.state, TARGET, t_idx, tgt_headers, self.lang),
                 m["transfer_mode"],
                 t("yes" if m["preserve_text_code"] else "no", self.lang),
-                ov_label,
+                t(_TYPE_LABEL_KEYS.get(ov, "override_auto"), self.lang),
+                t(_TYPE_LABEL_KEYS.get(tov, "override_auto"), self.lang),
                 t(APPROVAL_KEYS.get(m["approval_state"], "approval_suggested"), self.lang),
-                f'{float(m["confidence_score"]):.2f}',
+                f'{float(m.get("confidence_score", 1.0)):.2f}',
+                self.row_issues.get(r, ""),
             ])
-        for h in self.state.get("source_headers") or []:
-            if h and h not in col_names:
-                col_names.append(str(h))
-        cur_sel = self.cmb_override_col.currentText()
-        self.cmb_override_col.blockSignals(True)
-        self.cmb_override_col.clear()
-        self.cmb_override_col.addItems(col_names)
-        if cur_sel in col_names:
-            self.cmb_override_col.setCurrentText(cur_sel)
-        self.cmb_override_col.blockSignals(False)
-        self._sync_override_combo()
-        self.model.set_data(headers, rows)
+        scroll = self.tbl_mappings.verticalScrollBar().value()
+        self._building = True
+        try:
+            self.model.set_data(headers, rows)
+            self._combos.clear()
+            for r, m in enumerate(mappings):
+                s_idx, t_idx = m.get("source_col_index"), m.get("target_col_index")
+                widgets = {
+                    COL_SOURCE: self._column_combo(SOURCE, s_idx, src_headers, r, allow_unmap=False),
+                    COL_TARGET: self._column_combo(TARGET, t_idx, tgt_headers, r, allow_unmap=True),
+                    COL_STYPE: self._type_combo(self._source_mode(m, overrides), r, SOURCE),
+                    COL_TTYPE: self._type_combo(overrides.get(f"target::col:{t_idx}", "auto"), r, TARGET),
+                }
+                bad = {SOURCE: any(i.row == r and i.side == SOURCE for i in issues),
+                       TARGET: any(i.row == r and i.side == TARGET for i in issues)}
+                for col, box in widgets.items():
+                    if (col == COL_SOURCE and bad[SOURCE]) or (col == COL_TARGET and bad[TARGET]):
+                        box.setStyleSheet(_INVALID_STYLE)
+                        box.setToolTip(self.row_issues.get(r, ""))
+                    self._combos[(r, col)] = box
+                    self.tbl_mappings.setIndexWidget(self.model.index(r, col), box)
+        finally:
+            self._building = False
         self.tbl_mappings.resizeColumnsToContents()
-        self.tbl_mappings.setColumnWidth(7, max(200, self.tbl_mappings.columnWidth(7)))
+        for col in (COL_SOURCE, COL_TARGET, COL_STYPE, COL_TTYPE):
+            self.tbl_mappings.setColumnWidth(col, max(150 if col in (COL_SOURCE, COL_TARGET) else 130, self.tbl_mappings.columnWidth(col)))
+        self.tbl_mappings.verticalScrollBar().setValue(scroll)
+        self._refresh_add_combo(mappings, src_headers)
         self.lbl_info.setText(t("mapped_count", self.lang, count=len(mappings)))
         pending = sum(1 for m in mappings if m.get("approval_state") == "suggested")
         self.lbl_pending.setText(t("suggestions_pending", self.lang, count=pending) if pending else "")
         self.lbl_pending.setVisible(bool(pending))
         self.btn_approve_selected.setEnabled(bool(pending))
         self.btn_approve_all.setEnabled(bool(pending))
+        self._update_issue_label()
         if profile_names is not None:
             self.lst_profiles.clear()
             self.lst_profiles.addItems(profile_names)
             self.lst_profiles.setVisible(bool(profile_names))  # no empty side panel
             self.btn_load_prof.setEnabled(bool(profile_names))
+        self.mappings_refreshed.emit()
+
+    @staticmethod
+    def _source_mode(m: dict[str, Any], overrides: dict[str, str]) -> str:
+        s_idx = m.get("source_col_index")
+        return m.get("expected_data_type") or overrides.get(f"col:{s_idx}") or overrides.get(
+            str(m.get("source_header_normalized") or ""), "auto")
+
+    def _update_issue_label(self) -> None:
+        parts = []
+        if self.row_issues:
+            parts.append(t("map_issues_banner", self.lang, count=len(self.row_issues)))
+            parts.extend(f"#{row + 1}: {text}" for row, text in sorted(self.row_issues.items()))
+        if self.profile_notice:
+            parts.append(self.profile_notice)
+        self.lbl_issues.setText("\n".join(parts))
+        self.lbl_issues.setVisible(bool(parts))
+
+    def _refresh_add_combo(self, mappings: list[dict[str, Any]], src_headers: list[str]) -> None:
+        used = {m.get("source_col_index") for m in mappings}
+        self.cmb_add_source.blockSignals(True)
+        self.cmb_add_source.clear()
+        for index, label in column_choices(self.state, SOURCE, src_headers, self.lang):
+            if index not in used:
+                self.cmb_add_source.addItem(label, index)
+        if not self.cmb_add_source.count():
+            self.cmb_add_source.addItem(t("map_add_none", self.lang), 0)
+        self.cmb_add_source.blockSignals(False)
+        self.btn_add_mapping.setEnabled(bool(self.cmb_add_source.currentData()))
+
+    # -- user edits -------------------------------------------------------------------------------
+    def _on_column_changed(self, row: int, role: str, box: QComboBox) -> None:
+        if not self._building and box.currentData() is not None:
+            self.column_edit_requested.emit(row, role, int(box.currentData()))
+
+    def _on_type_changed(self, row: int, side: str, box: QComboBox) -> None:
+        if not self._building:
+            self.type_edit_requested.emit(row, side, str(box.currentData() or "auto"))
+
+    def _emit_add_mapping(self) -> None:
+        index = self.cmb_add_source.currentData()
+        if index:
+            self.add_mapping_requested.emit(int(index))
 
     def _emit_approve_selected(self) -> None:
         rows = sorted({idx.row() for idx in self.tbl_mappings.selectionModel().selectedRows()})
