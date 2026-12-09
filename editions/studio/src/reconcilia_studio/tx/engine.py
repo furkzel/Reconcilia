@@ -1078,6 +1078,8 @@ class ReconciliaTxEngine:
             "source_headers": src_headers,
             "source_rows": raw_src_rows,
             "source_header_row": src_header_row,
+            "prep": prep,
+            "plan_hash": plan.get("plan_hash"),
             "target_key": (str(tgt_p), target_sheet, cjson_r2(tgt_ov), target_pre_hash) if tgt_p.exists() else None,
             "target_headers": target_headers,
             "target_rows": tgt_rows,
@@ -1270,7 +1272,13 @@ class ReconciliaTxEngine:
                 src_headers, raw_rows = src_bundle.headers, src_bundle.rows
                 src_header_row = int(src_bundle.workbook_meta.get("header_row") or 1)
             self._snapshot = None  # single use: an approval consumes its snapshot
-            prep = self._prepare_output(plan, studio_mode, src_headers, raw_rows, src_header_row)
+            if source_snapshot_reused and snap.get("prep") is not None and snap.get("plan_hash") == plan.get("plan_hash"):
+                # Byte-identical source (SHA-256 under the lock) + identical plan: the planned output is the same
+                # immutable object computed at preflight; its fingerprint is still re-checked against the manifest.
+                prep = snap["prep"]
+                prep["expected"].compute_fingerprint()
+            else:
+                prep = self._prepare_output(plan, studio_mode, src_headers, raw_rows, src_header_row)
             filtered_rows = prep["filtered_rows"]
             expected: ExpectedOutput | None = prep["expected"]
             if expected is None or prep["plan_problem"]:
@@ -1284,9 +1292,12 @@ class ReconciliaTxEngine:
             amount_src = list((plan.get("control_roles") or {}).get("amount_cols") or [])
             amount_tgt = list(roles_out.get("amount_cols") or [])
             mappings = plan.get("column_mappings", [])
-            content_hash = hash_records_r2(
-                [[r[m["source_col_index"] - 1] if m["source_col_index"] - 1 < len(r) else None for m in mappings] for r in filtered_rows]
-            )
+            if source_snapshot_reused and prep is snap.get("prep"):
+                content_hash = manifest["source_content_hash"]  # computed by K02 over these exact rows at preflight
+            else:
+                content_hash = hash_records_r2(
+                    [[r[m["source_col_index"] - 1] if m["source_col_index"] - 1 < len(r) else None for m in mappings] for r in filtered_rows]
+                )
 
             capability = None
             if studio_mode == "preserve_update" and target_existed_before:

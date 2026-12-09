@@ -163,10 +163,14 @@ def test_amount_selector_stores_source_index_and_suggests_single_match(win: Main
     entries = [fv.cmb_amount.itemText(i) for i in range(fv.cmb_amount.count())]
     assert entries[0] == "No amount column (record verification only)"
     assert "C · TUTAR" in entries
-    # Exactly one mapped header token-matches TUTAR: preselected and labelled as a suggestion.
-    assert fv.selected_amount_index() == 3 and fv.amount_suggested
-    assert "Suggested" in fv.lbl_amount_note.text()
-    assert fv.collect_settings()["amount_col_index"] == 3
+    # Exactly one mapped header token-matches TUTAR: it is only offered ("Suggested ... Use"), never applied.
+    assert fv.selected_amount_index() is None and fv.amount_suggestion == 3
+    assert fv.collect_settings()["amount_col_index"] is None
+    assert not fv.suggestion_row.isHidden() and "Suggested: C · TUTAR" in fv.lbl_amount_suggestion.text()
+    assert fv.lbl_amount_note.text() == "No amount column selected — record verification still required"
+    fv.btn_use_amount.click()
+    assert fv.selected_amount_index() == 3 and fv.collect_settings()["amount_col_index"] == 3
+    assert fv.suggestion_row.isHidden()
     fv.cmb_amount.setCurrentIndex(fv.cmb_amount.findData(1))
     assert fv.collect_settings()["amount_col_index"] == 1 and not fv.amount_suggested
     # Explicit "no amount column" shows the standard hint and is not re-suggested.

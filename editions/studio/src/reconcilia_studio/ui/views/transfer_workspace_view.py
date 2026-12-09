@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...core.reporting import format_report_csv, format_report_text, write_report_xlsx
+from ...core.reporting import format_report_csv, format_report_text, report_from_transaction, write_report_xlsx
 from ...i18n import t
 from .filters_view import FiltersView
 from .mapping_view import MappingView
@@ -266,8 +266,12 @@ class TransferWorkspaceView(QWidget):
         }
 
     def operator_report(self) -> dict[str, Any] | None:
-        """The persisted commit-time report (never recomputed from current inputs)."""
-        return self.receipt_transaction.get("report")
+        """The persisted commit-time report (never recomputed from current inputs).
+
+        Receipt-time evidence (cell verification counts, applied corrections) is attached, and a failed transfer
+        without a stored report still yields a failure report, so every outcome can be exported.
+        """
+        return report_from_transaction(self.receipt_transaction)
 
     def _render_receipt(self) -> None:
         report = self._receipt_report()

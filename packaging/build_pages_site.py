@@ -173,7 +173,7 @@ def _default_version() -> str:
     pyproject = ROOT / "editions" / "studio" / "pyproject.toml"
     if pyproject.is_file():
         return str(tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"])
-    return "2.0.0"
+    return "2.0.1"
 
 
 def _load_package_metadata(manifest_path: Path | None, release_dir: Path | None = None) -> tuple[str, list[dict[str, Any]]]:

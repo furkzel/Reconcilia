@@ -5,7 +5,7 @@ param(
     [string]$XlsmPath = ".local/build/Reconcilia_Excel_v2.0.xlsm",
     [string]$MacroFreeXlsxPath = "",
     [string]$MacrosZipPath = "",
-    [string]$Version = "2.0.0",
+    [string]$Version = "2.0.1",
     [switch]$AllowDirty
 )
 

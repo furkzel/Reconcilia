@@ -133,7 +133,7 @@ class OverviewView(QWidget):
         for label, key in (
             (self.lbl_k_set_t, "active_set"), (self.lbl_k_per_t, "period_and_semantics"),
             (self.lbl_k_ready_t, "readiness"), (self.lbl_k_last_t, "last_operation"),
-            (self.lbl_k_rec_t, "reconciliation"), (self.lbl_k_cov_t, "coverage"),
+            (self.lbl_k_rec_t, "reconciliation"), (self.lbl_k_cov_t, "ov_open_issues"),
             (self.lbl_recent_title, "recent_transactions"),
         ):
             label.setText(t(key, lang))
@@ -198,8 +198,10 @@ class OverviewView(QWidget):
 
         if last_preflight and "evaluation" in last_preflight:
             summ = last_preflight["evaluation"]["summary"]
-            self.lbl_k_cov_v.setText(f"{summ.get('weighted_coverage_pct', 0)}%")
-            self.lbl_k_cov_s.setText("")
+            # Plain counts, never a coverage percentage presented as success.
+            counts = summ.get("counts_by_status") or {}
+            self.lbl_k_cov_v.setText(str(int(counts.get("BLOCK", 0)) + int(counts.get("ERROR", 0))))
+            self.lbl_k_cov_s.setText(t("ov_issue_counts", self.lang, warn=int(counts.get("WARN", 0))))
         else:
             self.lbl_k_cov_v.setText("—")
             self.lbl_k_cov_s.setText(t("not_run", self.lang))

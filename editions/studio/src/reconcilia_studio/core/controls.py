@@ -781,6 +781,17 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
     else:
         results.append(_make_result("K30", "NOT_APPLICABLE", [], {}, "K30 executes in post_commit phase only."))
 
+    # Provenance: report every row reference as the Excel source row (K05 already does) when known.
+    if row_numbers:
+        remapped = []
+        for r in results:
+            if r["control_id"] in ("K05", "K24") or not any(f.get("row_ref") for f in r["findings"]):
+                remapped.append(r)
+                continue
+            fs = [{**f, "row_ref": _xrow(f["row_ref"]) if isinstance(f.get("row_ref"), int) else f.get("row_ref")} for f in r["findings"]]
+            remapped.append(_make_result(r["control_id"], r["status"], fs, r["metrics"], r["na_justification"]))
+        results = remapped
+
     if scope is not None:
         results = [
             r if r["control_id"] in scope else _make_result(

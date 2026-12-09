@@ -9,8 +9,10 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFormLayout,
     QGroupBox,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
@@ -62,7 +64,8 @@ class FiltersView(QWidget):
         self._saved_amount: Any = None          # saved role value (header name or index) awaiting binding
         self._saved_amount_multi: list[Any] = []  # set defines several amount columns (kept as-is)
         self.amount_rebind: str | None = None
-        self.amount_suggested = False
+        self.amount_suggested = False   # a suggestion is never applied automatically (kept False for settings compat)
+        self.amount_suggestion: int | None = None   # source index offered to the operator, not selected
         self._suggest_blocked = False
         self._building_amount = False
         self.cmb_currency = QComboBox()
@@ -80,6 +83,16 @@ class FiltersView(QWidget):
         self.lbl_tol = QLabel()
         self.lbl_amount = QLabel()
         self.lbl_currency = QLabel()
+        self.lbl_amount_suggestion = QLabel()
+        self.btn_use_amount = QPushButton()
+        self.btn_use_amount.clicked.connect(self.use_suggestion)
+        self.suggestion_row = QWidget()
+        sg = QHBoxLayout(self.suggestion_row)
+        sg.setContentsMargins(0, 0, 0, 0)
+        sg.addWidget(self.lbl_amount_suggestion)
+        sg.addWidget(self.btn_use_amount)
+        sg.addStretch(1)
+        self.suggestion_row.setVisible(False)
 
         form.addRow(self.lbl_fcol, self.ed_filter_col)
         form.addRow(self.lbl_fexpr, self.ed_filter_expr)
@@ -91,6 +104,7 @@ class FiltersView(QWidget):
         form.addRow(self.lbl_tol, self.ed_tol)
         form.addRow(self.lbl_amount, self.cmb_amount)
         form.addRow(self.lbl_amount_note)
+        form.addRow(self.suggestion_row)
         form.addRow(self.lbl_currency, self.cmb_currency)
         form.addRow(self.lbl_extra_filters)
 
@@ -208,20 +222,21 @@ class FiltersView(QWidget):
             for idx, label, _header in entries:
                 self.cmb_amount.addItem(label, idx)
             chosen: int | None = None
-            flag = False
             if self._saved_amount is not None:
                 chosen = self._resolve_saved_amount(self._saved_amount)
                 if chosen is not None:
                     self._saved_amount, self.amount_rebind = None, None
             elif current is not None and any(e[0] == current for e in entries):
-                chosen, flag = current, self.amount_suggested
+                chosen = current
+            # A heuristic match is only offered ("Suggested: C · TUTAR — Use"); the plan has no amount role until
+            # the operator clicks Use or selects a column.
+            self.amount_suggestion = None
             if (
                 chosen is None and self._saved_amount is None and not self._saved_amount_multi
                 and not self._suggest_blocked
             ):
-                chosen = suggest_amount_column(entries)
-                flag = chosen is not None
-            self.amount_suggested = flag
+                self.amount_suggestion = suggest_amount_column(entries)
+            self.amount_suggested = False
             self.cmb_amount.setCurrentIndex(max(0, self.cmb_amount.findData(chosen)) if chosen else 0)
         finally:
             self.cmb_amount.blockSignals(False)
@@ -240,11 +255,20 @@ class FiltersView(QWidget):
         self.amount_rebind = str(saved)
         return None
 
+    def use_suggestion(self) -> None:
+        """Explicitly adopt the suggested amount column (the only way a suggestion becomes part of the plan)."""
+        if self.amount_suggestion is None:
+            return
+        index = self.cmb_amount.findData(self.amount_suggestion)
+        if index >= 0:
+            self.cmb_amount.setCurrentIndex(index)
+
     def _on_amount_selected(self, _index: int) -> None:
         if self._building_amount:
             return
         # Any explicit operator choice replaces suggestions, saved-name placeholders and multi-column set roles.
         self.amount_suggested = False
+        self.amount_suggestion = None
         self.amount_rebind = None
         self._saved_amount = None
         self._saved_amount_multi = []
@@ -260,8 +284,6 @@ class FiltersView(QWidget):
                            names=", ".join(str(v) for v in self._saved_amount_multi)), False
         elif self.selected_amount_index() is None:
             text, warn = t("amount_role_absent", lang), False
-        elif self.amount_suggested:
-            text, warn = t("amount_suggested", lang), False
         else:
             text, warn = "", False
         self.lbl_amount_note.setText(text)
@@ -269,3 +291,9 @@ class FiltersView(QWidget):
         self.lbl_amount_note.style().unpolish(self.lbl_amount_note)
         self.lbl_amount_note.style().polish(self.lbl_amount_note)
         self.lbl_amount_note.setVisible(bool(text))
+        suggestion = self.amount_suggestion if self.selected_amount_index() is None else None
+        label = next((entry[1] for entry in self._amount_entries if entry[0] == suggestion), None)
+        self.suggestion_row.setVisible(suggestion is not None and label is not None)
+        if label is not None and suggestion is not None:
+            self.lbl_amount_suggestion.setText(t("amount_suggestion", lang, column=label))
+            self.btn_use_amount.setText(t("amount_use", lang))

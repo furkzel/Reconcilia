@@ -2,7 +2,9 @@
 
 Reports are rendered only from evidence stored with the transaction at commit time; they are never
 recomputed from current inputs. Unavailable metrics are shown as "—", never as zero, and amounts are
-exact Decimal strings without cross-currency totals.
+exact Decimal strings without cross-currency totals. Reports never contain source or target cell values:
+failure locations list cell addresses and value kinds only. Preflight results are shown as plain counts
+by status; coverage is never presented as a success rate.
 """
 from __future__ import annotations
 
@@ -15,6 +17,27 @@ from ..i18n import t
 
 _DASH = "—"
 
+# Root-cause kind -> existing operator error message key (same taxonomy as the transfer receipt).
+_KIND_KEYS = {
+    "target_locked": "err_target_locked", "permission_denied": "err_permission_denied",
+    "approval_stale": "err_approval_stale", "source_changed": "err_source_changed",
+    "target_changed": "err_target_changed", "precommit_blocked": "err_precommit_blocked",
+    "recovery_evidence": "err_recovery_evidence", "cancelled": "err_cancelled",
+    "warning_review": "err_warning_review", "verification_failed": "err_verification_failed",
+    "technical": "err_technical",
+}
+_STAGE_KEYS = {
+    "pre_write": "fail_stage_pre_write", "write": "fail_stage_write", "verify": "fail_stage_verify",
+    "rollback": "fail_stage_rollback",
+}
+_BAD_CONTROL = ("BLOCK", "ERROR", "WARN", "NOT_RUN", "FAIL")
+_STATUS_ORDER = ("PASS", "WARN", "BLOCK", "ERROR", "NOT_APPLICABLE", "NOT_RUN")
+_STATUS_KEYS = {
+    "PASS": "status_pass", "WARN": "status_warn", "BLOCK": "status_blocked", "ERROR": "error",
+    "NOT_APPLICABLE": "not_applicable", "NOT_RUN": "rpt_not_run",
+}
+MAX_REPORT_LOCATIONS = 20
+
 
 def _v(value: Any) -> str:
     if value is None or value == "":
@@ -22,18 +45,132 @@ def _v(value: Any) -> str:
     return str(value)
 
 
+def outcome_state_key(report: dict[str, Any]) -> str:
+    """Operator state key (``op_state_<key>``) for a report; mirrors the receipt taxonomy without importing Qt/UI."""
+    outcome = str(report.get("outcome") or "")
+    failure = report.get("failure") if isinstance(report.get("failure"), dict) else {}
+    failed = bool(report.get("failed") or failure)
+    if outcome == "COMMITTED_VERIFIED" and not failed:
+        return "transfer_verified"
+    if outcome in ("UNCERTAIN_REQUIRES_RECOVERY", "ROLLBACK_IN_PROGRESS"):
+        return "recovery_required"
+    if failed:
+        if failure.get("kind") == "cancelled" or outcome == "CANCELLED":
+            return "cancelled"
+        if outcome == "ROLLED_BACK_VERIFIED":
+            return "failed_restored_verified"
+        return "stopped_before_writing"
+    if outcome == "ROLLED_BACK_VERIFIED":
+        return "undone_verified"
+    return {"PREFLIGHT_PASSED": "ready_to_transfer", "PREFLIGHT_WARN": "review_needed",
+            "PREFLIGHT_BLOCKED": "needs_correction", "FAILED_SAFE": "stopped_before_writing"}.get(outcome, "recovery_required")
+
+
+def report_from_transaction(tx: dict[str, Any] | None) -> dict[str, Any] | None:
+    """The persisted report of a transaction, completed with receipt-time evidence.
+
+    * failed transfers without a stored report get a minimal one built from ``tx['failure']`` (no cell values);
+    * ``tx['verification']`` (cell/row verification counts) is added when the report does not carry it;
+    * the number of working-data corrections applied is added (count only).
+    """
+    tx = tx or {}
+    report = dict(tx.get("report") or {})
+    failure = tx.get("failure") if isinstance(tx.get("failure"), dict) else None
+    if not report and failure:
+        pre = tx.get("preflight_summary") or {}
+        report = {
+            "report_version": 2, "transaction_id": tx.get("transaction_id"), "outcome": failure.get("outcome") or tx.get("state"),
+            "failed": True, "completed_at_utc": tx.get("updated_at_utc"),
+            "source": {"file": Path(str(tx.get("source_path") or "")).name or None, "sheet": tx.get("source_sheet")},
+            "target": {"file": Path(str(tx.get("target_path") or "")).name or None, "sheet": tx.get("target_sheet"),
+                       "mode": tx.get("studio_mode")},
+            "rows": {"read": pre.get("rows_read"), "excluded_by_filters": pre.get("rows_excluded_by_filters"),
+                     "eligible": pre.get("rows_eligible"), "planned": pre.get("rows_planned"),
+                     "attempted": pre.get("rows_planned"), "written": 0, "verified": 0},
+            "failure": {k: failure.get(k) for k in ("stage", "kind", "outcome", "controls", "mismatch_count", "mismatches",
+                                                    "target_restored", "new_output_removed")},
+        }
+    if not report:
+        return None
+    verification = tx.get("verification")
+    if "verification" not in report and isinstance(verification, dict):
+        report["verification"] = {k: verification.get(k) for k in (
+            "cells_expected", "cells_matched", "rows_expected", "rows_found", "mismatch_count")}
+    if "corrections_applied" not in report and tx.get("corrections_applied"):
+        report["corrections_applied"] = len(tx["corrections_applied"])
+    return report
+
+
+def _location(item: dict[str, Any], lang: str) -> str:
+    where = []
+    if item.get("cell"):
+        where.append(t("fail_loc_cell", lang, cell=item["cell"]))
+    elif item.get("row") is not None:
+        where.append(t("fail_loc_row", lang, row=item["row"]))
+    column = item.get("header") or item.get("column_letter")
+    if column:
+        where.append(t("fail_loc_column", lang, column=column))
+    head = ", ".join(where) or str(item.get("category") or "?")
+    if item.get("expected_kind") or item.get("actual_kind"):
+        head += ": " + t("fail_loc_kinds", lang, expected=item.get("expected_kind") or "?", actual=item.get("actual_kind") or "?")
+    return head
+
+
+def _failure_rows(report: dict[str, Any], lang: str) -> list[tuple[str, str, str]]:
+    sec = t("rpt_sec_failure", lang)
+    failure = report.get("failure") if isinstance(report.get("failure"), dict) else {}
+    out: list[tuple[str, str, str]] = []
+    add = lambda label, value: out.append((sec, label, value))  # noqa: E731
+    stage = failure.get("stage")
+    add(t("rpt_stage", lang), t(_STAGE_KEYS[stage], lang) if stage in _STAGE_KEYS else _v(stage))
+    kind = failure.get("kind")
+    add(t("rpt_cause", lang), t(_KIND_KEYS[kind], lang) if kind in _KIND_KEYS else _v(kind))
+    outcome = failure.get("outcome") or report.get("outcome")
+    if outcome == "UNCERTAIN_REQUIRES_RECOVERY":
+        state = t("fail_target_uncertain", lang)
+    elif failure.get("target_restored"):
+        state = t("fail_target_restored", lang)
+    elif failure.get("new_output_removed"):
+        state = t("fail_output_removed", lang)
+    else:
+        state = t("fail_target_unchanged", lang)
+    add(t("rpt_restore", lang), state)
+    controls = failure.get("controls") if isinstance(failure.get("controls"), dict) else {}
+    bad = [f"{cid} {status}" for cid, status in sorted(controls.items()) if str(status).upper() in _BAD_CONTROL]
+    add(t("rpt_failed_controls", lang), ", ".join(bad) or _DASH)
+    mismatches = [m for m in (failure.get("mismatches") or []) if isinstance(m, dict)]
+    count = failure.get("mismatch_count")
+    count = len(mismatches) if not isinstance(count, int) else count
+    add(t("rpt_mismatch_count", lang), str(count))
+    for i, m in enumerate(mismatches[:MAX_REPORT_LOCATIONS], 1):
+        add(f"{t('rpt_locations', lang)} #{i}", _location(m, lang))
+    if count > min(len(mismatches), MAX_REPORT_LOCATIONS):
+        add(t("rpt_locations", lang), t("fail_more", lang, count=count - min(len(mismatches), MAX_REPORT_LOCATIONS)))
+    if outcome == "UNCERTAIN_REQUIRES_RECOVERY":
+        nxt = t("fail_next_recovery", lang)
+    elif outcome == "CANCELLED" or kind == "cancelled":
+        nxt = t("fail_next_retry", lang)
+    else:
+        nxt = t("fail_next_correct", lang)
+    add(t("rpt_next_action", lang), nxt)
+    return out
+
+
 def report_rows(report: dict[str, Any], lang: str) -> list[tuple[str, str, str]]:
     """Flatten a report into (section, label, value) rows shared by every output format."""
     rows: list[tuple[str, str, str]] = []
     add = rows.append
+    failed = bool(report.get("failed") or isinstance(report.get("failure"), dict) and report.get("failure"))
     sec = t("rpt_sec_transfer", lang)
     add((sec, t("rpt_tx_id", lang), _v(report.get("transaction_id"))))
-    add((sec, t("rpt_outcome", lang), _v(report.get("outcome"))))
+    add((sec, t("rpt_outcome", lang), t(f"op_state_{outcome_state_key(report)}", lang)))
     add((sec, t("rpt_completed", lang), _v(report.get("completed_at_utc"))))
     src = report.get("source") or {}
     tgt = report.get("target") or {}
+    mode = tgt.get("mode")
+    mode_text = t(f"mode_{mode}", lang) if mode in ("generate", "preserve_update") else _v(mode)
     add((sec, t("rpt_source", lang), f'{_v(src.get("file"))} / {_v(src.get("sheet"))}'))
-    add((sec, t("rpt_target", lang), f'{_v(tgt.get("file"))} / {_v(tgt.get("sheet"))} ({_v(tgt.get("mode"))})'))
+    add((sec, t("rpt_target", lang), f'{_v(tgt.get("file"))} / {_v(tgt.get("sheet"))} ({mode_text})'))
     set_ref = report.get("set") or {}
     add((sec, t("rpt_set", lang), f'{set_ref.get("name")} v{set_ref.get("version")}' if set_ref.get("name") else _DASH))
     add((sec, t("rpt_period", lang), _v(report.get("accounting_period"))))
@@ -44,13 +181,31 @@ def report_rows(report: dict[str, Any], lang: str) -> list[tuple[str, str, str]]
 
     sec = t("rpt_sec_rows", lang)
     r = report.get("rows") or {}
-    for key in ("read", "excluded_by_filters", "eligible", "planned", "written", "verified"):
+    keys = ["read", "excluded_by_filters", "eligible", "planned"]
+    if failed:
+        keys.append("attempted")
+    keys += ["written", "verified"]
+    for key in keys:
         add((sec, t(f"rpt_rows_{key}", lang), _v(r.get(key))))
+    ver = report.get("verification") if isinstance(report.get("verification"), dict) else None
+    if ver and ver.get("cells_expected") is not None:
+        add((sec, t("rpt_verified_cells", lang), t(
+            "rpt_verified_cells_value", lang, matched=_v(ver.get("cells_matched")), expected=_v(ver.get("cells_expected")))))
+
+    if failed:
+        rows.extend(_failure_rows(report, lang))
 
     sec = t("rpt_sec_amounts", lang)
+    amounts = report.get("amounts") or []
+    financial = report.get("financial_reconciliation") or ("configured" if amounts else "not_configured")
     if len(report.get("currencies_observed") or []) > 1:
         add((sec, t("rpt_currency", lang), t("mixed_currency_unavailable", lang)))
-    for a in report.get("amounts") or []:
+    if failed and not amounts:
+        # Nothing was committed: only the missing-role statement is meaningful, never an "unavailable" amount line.
+        if financial == "not_configured":
+            add((sec, t("rpt_amounts", lang), t("amount_role_absent", lang)))
+        amounts = []
+    for a in amounts:
         cur = a.get("currency") or ""
         label = f'{a.get("column")} {cur}'.strip()
         add((sec, f'{label} · {t("rpt_amt_source", lang)}', _v(a.get("source_total"))))
@@ -58,29 +213,37 @@ def report_rows(report: dict[str, Any], lang: str) -> list[tuple[str, str, str]]
         add((sec, f'{label} · {t("rpt_amt_after", lang)}', _v(a.get("target_after"))))
         add((sec, f'{label} · {t("rpt_amt_delta", lang)}', _v(a.get("target_delta"))))
         add((sec, f'{label} · {t("rpt_amt_diff", lang)}', _v(a.get("difference"))))
-    if not report.get("amounts"):
-        add((sec, t("rpt_amounts", lang), t("receipt_unavailable", lang)))
-    add((sec, t("rpt_tolerance", lang), _v(report.get("tolerance"))))
+    if not amounts and not failed:
+        add((sec, t("rpt_amounts", lang),
+             t("amount_role_absent", lang) if financial == "not_configured" else t("receipt_unavailable", lang)))
+    if report.get("tolerance") is not None:
+        add((sec, t("rpt_tolerance", lang), _v(report.get("tolerance"))))
 
     sec = t("rpt_sec_controls", lang)
     pre = report.get("preflight") or {}
     counts = pre.get("counts_by_status") or {}
-    add((sec, t("rpt_preflight_counts", lang), ", ".join(f"{k} {v}" for k, v in counts.items() if v) or _DASH))
-    add((sec, t("rpt_coverage", lang), f'{_v(pre.get("weighted_coverage_pct"))} %'))
+    if counts or not failed:
+        add((sec, t("rpt_status_counts", lang), " · ".join(
+            f"{t(_STATUS_KEYS[k], lang)} {counts[k]}" for k in _STATUS_ORDER if counts.get(k)) or _DASH))
     post = report.get("post_write_checks") or {}
-    add((sec, t("rpt_post_checks", lang), ", ".join(f"{k} {v}" for k, v in post.items()) or _DASH))
+    if post or not failed:
+        add((sec, t("rpt_post_checks", lang), ", ".join(f"{k} {v}" for k, v in post.items()) or _DASH))
     warns = report.get("approved_warnings") or []
     add((sec, t("rpt_approved_warnings", lang), "; ".join(f'{w["control_id"]}: {w["justification"]}' for w in warns) or _DASH))
+    if report.get("corrections_applied"):
+        add((sec, t("rpt_corrections", lang), str(report["corrections_applied"])))
     add((sec, t("rpt_auto_corrections", lang), ", ".join(report.get("automatic_corrections") or []) or _DASH))
 
-    sec = t("rpt_sec_timing", lang)
     times = report.get("stage_times") or {}
-    for phase in ("preflight", "transfer"):
-        for stage, secs in (times.get(phase) or {}).items():
-            add((sec, f"{phase} · {stage}", f"{secs}"))
+    if times:
+        sec = t("rpt_sec_timing", lang)
+        for phase in ("preflight", "transfer"):
+            for stage, secs in (times.get(phase) or {}).items():
+                add((sec, f"{phase} · {stage}", f"{secs}"))
     persisted = report.get("persisted") or {}
-    add((t("rpt_sec_state", lang), t("rpt_target_sha", lang), _v(persisted.get("target_sha256"))))
-    add((t("rpt_sec_state", lang), t("rpt_backup", lang), t("yes", lang) if persisted.get("backup_available") else t("no", lang)))
+    if persisted:
+        add((t("rpt_sec_state", lang), t("rpt_target_sha", lang), _v(persisted.get("target_sha256"))))
+        add((t("rpt_sec_state", lang), t("rpt_backup", lang), t("yes", lang) if persisted.get("backup_available") else t("no", lang)))
     return rows
 
 
