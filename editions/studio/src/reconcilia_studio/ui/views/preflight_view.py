@@ -35,6 +35,7 @@ from ..resolution import (
     action_label,
     build_resolution,
     control_name,
+    localize_findings,
 )
 
 CONTROL_STATUS_KEYS = {
@@ -137,12 +138,14 @@ class PreflightView(QWidget):
         self.review_grid = QGridLayout()
         self.review_grid.setHorizontalSpacing(8)
         rv.addLayout(self.review_grid)
-        bulk = QHBoxLayout()
+        self.bulk_row = QWidget()
+        bulk = QHBoxLayout(self.bulk_row)
+        bulk.setContentsMargins(0, 0, 0, 0)
         self.ed_bulk_reason = QLineEdit()
         self.btn_ack_all = QPushButton()
         bulk.addWidget(self.ed_bulk_reason, 1)
         bulk.addWidget(self.btn_ack_all)
-        rv.addLayout(bulk)
+        rv.addWidget(self.bulk_row)
         self.lbl_review_state = QLabel()
         self.lbl_review_state.setWordWrap(True)
         rv.addWidget(self.lbl_review_state)
@@ -162,6 +165,7 @@ class PreflightView(QWidget):
         self._list_layout.setSpacing(6)
         self._list_layout.addStretch(1)
         self.scroll.setWidget(self._list_host)
+        self.scroll.setMinimumHeight(160)  # stays usable at 1366x768 even with the warning review open
         root.addWidget(self.scroll, 1)
 
         self.btn_details = QPushButton()
@@ -451,9 +455,10 @@ class PreflightView(QWidget):
         self._ack_rows = {}
         for row, res in enumerate(warns):
             cid = res["control_id"]
-            finding = res["findings"][0]["message"] if res["findings"] else ""
+            technical = res["findings"][0]["message"] if res["findings"] else ""
+            finding = localize_findings(res["findings"], self.lang) if res["findings"] else ""
             chk = QCheckBox(control_name(cid, self.lang))
-            chk.setToolTip(f"{cid} · {finding}")
+            chk.setToolTip(f"{cid} · {technical}")  # control id and the engine's text are technical detail only
             reason = QLineEdit()
             reason.setPlaceholderText(t("warn_reason_placeholder", self.lang))
             detail = QLabel(finding)
@@ -474,8 +479,9 @@ class PreflightView(QWidget):
             self.review_grid.addWidget(detail, row, 2)
             self._ack_rows[cid] = (chk, reason)
         self.review_grid.setColumnStretch(1, 2)
-        self.review_grid.setColumnStretch(2, 1)
+        self.review_grid.setColumnStretch(2, 2)
         self.card_review.setVisible(bool(warns))
+        self.bulk_row.setVisible(len(warns) > 1)  # one warning needs no "apply to all" shortcut
         self.ed_bulk_reason.clear()
         self._update_review_state()
 
@@ -507,6 +513,7 @@ class PreflightView(QWidget):
     def _update_review_state(self) -> None:
         if self._result is None:
             self.lbl_next.clear()
+            self.lbl_next.setVisible(False)
             return
         state = self._result["transaction"]["state"]
         pending = self.pending_warning_count()
@@ -514,13 +521,14 @@ class PreflightView(QWidget):
         self.lbl_review_state.setText(t("warn_all_ack", self.lang) if (self._ack_rows and not pending) else "")
         self.lbl_review_state.setVisible(bool(self._ack_rows and not pending))
         if self._stale:
-            self.lbl_next.setText(t("preflight_stale", self.lang))
+            self.lbl_next.clear()  # the banner above already says it; the sentence must not appear twice
         elif state == "PREFLIGHT_BLOCKED":
             self.lbl_next.setText(t("next_action_blocked", self.lang))
         elif pending:
             self.lbl_next.setText(t("warn_pending", self.lang, count=pending))
         else:
             self.lbl_next.setText(t("next_action_ready", self.lang))
+        self.lbl_next.setVisible(bool(self.lbl_next.text()))
         self.acknowledgements_changed.emit()
 
     def _summarize_amounts(self, values: dict[str, str], currency: str) -> str:

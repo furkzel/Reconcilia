@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -88,11 +89,19 @@ class TransferWorkspaceView(QWidget):
         self.lbl_filters_hint.setObjectName("MutedLabel")
         drawer_hdr.addWidget(self.btn_toggle_filters)
         drawer_hdr.addWidget(self.lbl_filters_hint, 1)
-        s2_lay.addWidget(mapping_view, 3)
+        # The drawer scrolls inside a bounded area: opening it must never raise the window's minimum height
+        # (it used to force a resize and squeeze the mapping table to a few rows).
+        self.filters_scroll = QScrollArea()
+        self.filters_scroll.setWidgetResizable(True)
+        self.filters_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self.filters_scroll.setWidget(filters_view)
+        self.filters_scroll.setMinimumHeight(96)
+        self.filters_scroll.setMaximumHeight(230)
+        s2_lay.addWidget(mapping_view, 1)
         s2_lay.addLayout(drawer_hdr)
-        s2_lay.addWidget(filters_view, 2)
-        self.btn_toggle_filters.toggled.connect(filters_view.setVisible)
-        filters_view.hide()
+        s2_lay.addWidget(self.filters_scroll, 0)
+        self.btn_toggle_filters.toggled.connect(self.filters_scroll.setVisible)
+        self.filters_scroll.hide()
         self.step_stack.addWidget(step2)
 
         # Step 3: Validation & Reconciliation (K01-K30 Scorecard + Status Badges)
@@ -291,9 +300,17 @@ class TransferWorkspaceView(QWidget):
         )
         self.lbl_rcpt_warn.setVisible(bool(warns))
         rows = (self.operator_report() or {}).get("rows") or {}
+        undone = status_key == "undone_verified"
         if failed:
             # A failed transfer never presents written rows as a success: nothing was committed.
             self.lbl_rcpt_rows.setText(t("fail_rows_committed", self.lang))
+        elif undone:
+            # After a verified undo the earlier write counts are history, never current committed rows.
+            written = rows.get("written")
+            written = self.receipt_transaction.get("written_rows") if written is None else written
+            self.lbl_rcpt_rows.setText(
+                t("receipt_undone", self.lang, written=written) if written is not None else t("receipt_undone_plain", self.lang)
+            )
         elif rows:
             self.lbl_rcpt_rows.setText(t(
                 "receipt_rows_detail", self.lang, read=rows.get("read", "—"), eligible=rows.get("eligible", "—"),
@@ -308,11 +325,14 @@ class TransferWorkspaceView(QWidget):
         self.lbl_rcpt_rec.style().unpolish(self.lbl_rcpt_rec)
         self.lbl_rcpt_rec.style().polish(self.lbl_rcpt_rec)
         self.lbl_rcpt_failure.setVisible(failed)
-        self.lbl_rcpt_failure.setText("\n".join(failure_lines(self.receipt_transaction, self.lang)) if failed else "")
+        # The "rows committed: 0" statement is already the receipt's first line; it is not repeated in the detail.
+        self.lbl_rcpt_failure.setText(
+            "\n".join(failure_lines(self.receipt_transaction, self.lang, include_rows=False)) if failed else ""
+        )
         failure_message = (self.receipt_transaction.get("failure") or {}).get("message") if failed else ""
         self.lbl_rcpt_failure.setToolTip(str(failure_message or ""))
         currency = report["currency"] or ""
-        if failed:
+        if failed or undone:
             for widget in (self.lbl_rcpt_src_sum, self.lbl_rcpt_tgt_sum, self.lbl_rcpt_difference):
                 widget.clear()
                 widget.setVisible(False)

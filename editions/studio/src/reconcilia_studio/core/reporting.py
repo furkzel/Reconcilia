@@ -101,6 +101,26 @@ def report_from_transaction(tx: dict[str, Any] | None) -> dict[str, Any] | None:
     return report
 
 
+_VALUE_CHANGED = frozenset({"numeric_value_changed", "date_value_changed", "value_changed"})
+_KINDS = ("blank", "text", "number", "date", "boolean", "formula", "error")
+
+
+def kind_name(kind: Any, lang: str) -> str:
+    """Localized name of a cell kind (blank/text/number/date/boolean/formula/error); unknown kinds pass through."""
+    return t(f"kind_{kind}", lang) if kind in _KINDS else str(kind or "?")
+
+
+def mismatch_difference(item: dict[str, Any], lang: str) -> str:
+    """What differs for one verification mismatch. Kinds are only named when they actually differ; an equal kind
+    (a changed number, date or text) reads "value changed" instead of the uninformative "expected number, found number"."""
+    expected, actual = item.get("expected_kind"), item.get("actual_kind")
+    if item.get("category") in _VALUE_CHANGED or (expected and expected == actual):
+        return t("fail_value_changed", lang)
+    if expected or actual:
+        return t("fail_loc_kinds", lang, expected=kind_name(expected, lang), actual=kind_name(actual, lang))
+    return ""
+
+
 def _location(item: dict[str, Any], lang: str) -> str:
     where = []
     if item.get("cell"):
@@ -111,9 +131,8 @@ def _location(item: dict[str, Any], lang: str) -> str:
     if column:
         where.append(t("fail_loc_column", lang, column=column))
     head = ", ".join(where) or str(item.get("category") or "?")
-    if item.get("expected_kind") or item.get("actual_kind"):
-        head += ": " + t("fail_loc_kinds", lang, expected=item.get("expected_kind") or "?", actual=item.get("actual_kind") or "?")
-    return head
+    difference = mismatch_difference(item, lang)
+    return f"{head}: {difference}" if difference else head
 
 
 def _failure_rows(report: dict[str, Any], lang: str) -> list[tuple[str, str, str]]:
@@ -185,8 +204,11 @@ def report_rows(report: dict[str, Any], lang: str) -> list[tuple[str, str, str]]
     if failed:
         keys.append("attempted")
     keys += ["written", "verified"]
+    undone = not failed and outcome_state_key(report) == "undone_verified"
     for key in keys:
-        add((sec, t(f"rpt_rows_{key}", lang), _v(r.get(key))))
+        # After a verified undo the write counts describe the earlier commit, not rows that are still present.
+        label_key = f"rpt_rows_{key}_undone" if undone and key in ("written", "verified") else f"rpt_rows_{key}"
+        add((sec, t(label_key, lang), _v(r.get(key))))
     ver = report.get("verification") if isinstance(report.get("verification"), dict) else None
     if ver and ver.get("cells_expected") is not None:
         add((sec, t("rpt_verified_cells", lang), t(

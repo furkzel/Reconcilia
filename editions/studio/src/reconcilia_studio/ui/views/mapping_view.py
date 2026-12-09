@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QEvent, QObject, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -46,6 +46,11 @@ _TYPE_LABEL_KEYS = {
 }
 _INVALID_STYLE = "QComboBox { border: 1px solid #c0392b; }"
 
+# Rows get their combo boxes only while they are (nearly) on screen: every combo box owns a popup container, so a
+# 50-row mapping with four combos per row used to create and re-style >2000 widgets on each refresh / theme switch.
+_ROW_BUFFER = 6
+_FIRST_SCREEN_ROWS = 20
+
 # Table columns
 COL_SOURCE, COL_TARGET, COL_MODE, COL_TEXTCODE, COL_STYPE, COL_TTYPE, COL_APPROVAL, COL_CONF, COL_CHECK = range(9)
 
@@ -69,6 +74,7 @@ class MappingView(QWidget):
         self.lang = "tr"
         self._building = False
         self._combos: dict[tuple[int, int], QComboBox] = {}
+        self._ctx: dict[str, Any] = {}
         self.row_issues: dict[int, str] = {}
         self.profile_notice = ""
 
@@ -128,6 +134,8 @@ class MappingView(QWidget):
         body.addWidget(self.lst_profiles, 1)
         root.addLayout(body, 1)
 
+        self.tbl_mappings.verticalScrollBar().valueChanged.connect(lambda _v: self._ensure_visible_rows())
+        self.tbl_mappings.viewport().installEventFilter(self)
         self.btn_automap.clicked.connect(self.on_automap)
         self.btn_save_prof.clicked.connect(self._ask_save_profile)
         self.btn_load_prof.clicked.connect(self._ask_load_profile)
@@ -151,12 +159,15 @@ class MappingView(QWidget):
 
     # -- accessors used by tests and the main window ---------------------------------------------
     def source_combo(self, row: int) -> QComboBox:
+        self._materialize(row, row)
         return self._combos[(row, COL_SOURCE)]
 
     def target_combo(self, row: int) -> QComboBox:
+        self._materialize(row, row)
         return self._combos[(row, COL_TARGET)]
 
     def type_combo(self, row: int, side: str = SOURCE) -> QComboBox:
+        self._materialize(row, row)
         return self._combos[(row, COL_STYPE if side == SOURCE else COL_TTYPE)]
 
     def set_profile_notice(self, text: str) -> None:
@@ -221,15 +232,73 @@ class MappingView(QWidget):
                 self.row_issues.get(r, ""),
             ])
         scroll = self.tbl_mappings.verticalScrollBar().value()
+        self._ctx = {"src": src_headers, "tgt": tgt_headers, "overrides": overrides, "issues": issues}
         self._building = True
         try:
             self.model.set_data(headers, rows)
             self._combos.clear()
-            for r, m in enumerate(mappings):
+        finally:
+            self._building = False
+        self.tbl_mappings.verticalScrollBar().setValue(scroll)
+        self._ensure_visible_rows()
+        self.tbl_mappings.resizeColumnsToContents()
+        for col in (COL_SOURCE, COL_TARGET, COL_STYPE, COL_TTYPE):
+            self.tbl_mappings.setColumnWidth(col, max(150 if col in (COL_SOURCE, COL_TARGET) else 130, self.tbl_mappings.columnWidth(col)))
+        self.tbl_mappings.verticalScrollBar().setValue(scroll)
+        self._refresh_add_combo(mappings, src_headers)
+        self.lbl_info.setText(t("mapped_count", self.lang, count=len(mappings)))
+        pending = sum(1 for m in mappings if m.get("approval_state") == "suggested")
+        self.lbl_pending.setText(t("suggestions_pending", self.lang, count=pending) if pending else "")
+        self.lbl_pending.setVisible(bool(pending))
+        # Nothing pending: the approve buttons would only be grey full-width bars, so they are not shown at all.
+        for button in (self.btn_approve_selected, self.btn_approve_all):
+            button.setEnabled(bool(pending))
+            button.setVisible(bool(pending))
+        self._update_issue_label()
+        if profile_names is not None:
+            self.lst_profiles.clear()
+            self.lst_profiles.addItems(profile_names)
+            self.lst_profiles.setVisible(bool(profile_names))  # no empty side panel
+            self.btn_load_prof.setEnabled(bool(profile_names))
+        self.mappings_refreshed.emit()
+
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:  # noqa: N802
+        if obj is self.tbl_mappings.viewport() and event.type() in (QEvent.Type.Resize, QEvent.Type.Show):
+            self._ensure_visible_rows()
+        return False
+
+    def _visible_span(self) -> tuple[int, int]:
+        count = self.model.rowCount()
+        if not count:
+            return 0, -1
+        view = self.tbl_mappings
+        if not view.isVisible() or view.viewport().height() < 60:
+            return 0, min(count - 1, _FIRST_SCREEN_ROWS)  # not laid out yet: the first screenful
+        first = max(view.rowAt(0), 0)
+        last = view.rowAt(view.viewport().height() - 1)
+        last = count - 1 if last < 0 else last
+        return max(0, first - _ROW_BUFFER), min(count - 1, last + _ROW_BUFFER)
+
+    def _ensure_visible_rows(self) -> None:
+        first, last = self._visible_span()
+        self._materialize(first, last)
+
+    def _materialize(self, first: int, last: int) -> None:
+        """Create the combo boxes of rows ``first..last`` that do not have them yet."""
+        if not self._ctx:
+            return
+        issues, overrides = self._ctx["issues"], self._ctx["overrides"]
+        was = self._building
+        self._building = True
+        try:
+            for r in range(max(first, 0), min(last, len(self._mappings) - 1) + 1):
+                if (r, COL_SOURCE) in self._combos:
+                    continue
+                m = self._mappings[r]
                 s_idx, t_idx = m.get("source_col_index"), m.get("target_col_index")
                 widgets = {
-                    COL_SOURCE: self._column_combo(SOURCE, s_idx, src_headers, r, allow_unmap=False),
-                    COL_TARGET: self._column_combo(TARGET, t_idx, tgt_headers, r, allow_unmap=True),
+                    COL_SOURCE: self._column_combo(SOURCE, s_idx, self._ctx["src"], r, allow_unmap=False),
+                    COL_TARGET: self._column_combo(TARGET, t_idx, self._ctx["tgt"], r, allow_unmap=True),
                     COL_STYPE: self._type_combo(self._source_mode(m, overrides), r, SOURCE),
                     COL_TTYPE: self._type_combo(overrides.get(f"target::col:{t_idx}", "auto"), r, TARGET),
                 }
@@ -242,25 +311,7 @@ class MappingView(QWidget):
                     self._combos[(r, col)] = box
                     self.tbl_mappings.setIndexWidget(self.model.index(r, col), box)
         finally:
-            self._building = False
-        self.tbl_mappings.resizeColumnsToContents()
-        for col in (COL_SOURCE, COL_TARGET, COL_STYPE, COL_TTYPE):
-            self.tbl_mappings.setColumnWidth(col, max(150 if col in (COL_SOURCE, COL_TARGET) else 130, self.tbl_mappings.columnWidth(col)))
-        self.tbl_mappings.verticalScrollBar().setValue(scroll)
-        self._refresh_add_combo(mappings, src_headers)
-        self.lbl_info.setText(t("mapped_count", self.lang, count=len(mappings)))
-        pending = sum(1 for m in mappings if m.get("approval_state") == "suggested")
-        self.lbl_pending.setText(t("suggestions_pending", self.lang, count=pending) if pending else "")
-        self.lbl_pending.setVisible(bool(pending))
-        self.btn_approve_selected.setEnabled(bool(pending))
-        self.btn_approve_all.setEnabled(bool(pending))
-        self._update_issue_label()
-        if profile_names is not None:
-            self.lst_profiles.clear()
-            self.lst_profiles.addItems(profile_names)
-            self.lst_profiles.setVisible(bool(profile_names))  # no empty side panel
-            self.btn_load_prof.setEnabled(bool(profile_names))
-        self.mappings_refreshed.emit()
+            self._building = was
 
     @staticmethod
     def _source_mode(m: dict[str, Any], overrides: dict[str, str]) -> str:

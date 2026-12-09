@@ -7,7 +7,7 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QSettings, Qt
+from PySide6.QtCore import QSettings, Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QStackedWidget,
     QStatusBar,
     QTabWidget,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -46,7 +47,7 @@ from ..i18n import normalize_lang, t
 from ..tx.engine import ReconciliaTxEngine, WarningAcknowledgementError
 from .column_refs import SOURCE, TARGET, column_label, find_mapping_issues, header_at, issue_text, letter_of, role_headers
 from .guided_tour import GuideStepSpec, GuidedWorkflowOverlay
-from .resolution import Issue, unique_output_path
+from .resolution import TEXT_AS_ACTION_MODES, Issue, unique_output_path
 from .status import operator_error_key
 from .theme import get_stylesheet
 from .views import (
@@ -511,10 +512,18 @@ class MainWindow(QMainWindow):
         self.state["theme"] = self.theme
         self._preferences.setValue("theme", self.theme)
         qss = get_stylesheet(self.theme)
-        self.setStyleSheet(qss)
+        # One application-level sheet only: a second, identical window-level sheet doubled the polish work of
+        # every widget (hundreds of mapping combo boxes). Repaints are deferred until the new sheet is in place.
         app = QApplication.instance()
-        if app is not None:
-            app.setStyleSheet(qss)
+        target = app if app is not None else self
+        if target.styleSheet() != qss:
+            self.setUpdatesEnabled(False)
+            try:
+                target.setStyleSheet(qss)
+            finally:
+                self.setUpdatesEnabled(True)
+        if app is not None and self.styleSheet():
+            self.setStyleSheet("")  # drop a stale window-level sheet from older sessions
         self.view_analytics.set_theme(self.theme)
         self.view_settings.set_theme_value(self.theme)
 
@@ -796,6 +805,11 @@ class MainWindow(QMainWindow):
             if not finding:
                 finding = {"role": issue.role or "source", "column_index": issue.column, "column_name": issue.column_label}
             self._handle_diagnostic_action(action_id, finding, origin="preflight")
+        elif action_id in TEXT_AS_ACTION_MODES:
+            # Text stored where a number/date is expected: "Decimal"/"Date" convert the valid values, "Text" keeps them.
+            column = issue.payload.get("source_col")
+            if column:
+                self.apply_column_interpretation(int(column), TEXT_AS_ACTION_MODES[action_id])
         elif action_id == "interpret":
             self.open_interpret_dialog(issue)
         elif action_id == "correct_cells":
@@ -820,6 +834,7 @@ class MainWindow(QMainWindow):
         self.navigate_to("transfer", step=1)
         self.view_transfer_ws.btn_toggle_filters.setChecked(True)
         self.view_filters.cmb_amount.setFocus()
+        self.view_transfer_ws.filters_scroll.ensureWidgetVisible(self.view_filters.cmb_amount)
 
     def _preflight_tx_id(self) -> str | None:
         return ((self._last_preflight or {}).get("transaction") or {}).get("transaction_id")
@@ -1882,14 +1897,33 @@ class MainWindow(QMainWindow):
             if key == "operation_failed":
                 key = "err_technical"
         message = detail if key == "localized" else t(key, self.lang)
-        self.statusBar().showMessage(message)
-        if modal and self.isVisible():
+        show_dialog = modal and self.isVisible()
+        # The full text lives in the dialog; the status bar only gets a short pointer (it clips long sentences).
+        self.statusBar().showMessage(t("err_status_short", self.lang) if show_dialog else message)
+        if show_dialog:
             box = QMessageBox(QMessageBox.Icon.Warning, t("app_name", self.lang), message, parent=self)
             box.setTextFormat(Qt.TextFormat.PlainText)
             if key != "localized":
                 box.setDetailedText(detail)  # raw exception text lives only in the expandable details
+                self._localize_details_button(box)
             box.addButton(t("close", self.lang), QMessageBox.ButtonRole.RejectRole)
             box.exec()
+
+    def _localize_details_button(self, box: QMessageBox) -> None:
+        """Qt's built-in "Show Details…/Hide Details…" text is English-only; relabel it and keep it relabelled."""
+        button = next((b for b in box.buttons() if box.buttonRole(b) == QMessageBox.ButtonRole.ActionRole), None)
+        if button is None:
+            return
+
+        def relabel() -> None:
+            shown = any(w.isVisibleTo(box) for w in box.findChildren(QPlainTextEdit)) or any(
+                w.isVisibleTo(box) for w in box.findChildren(QTextEdit)
+            )
+            button.setText(t("details_hide" if shown else "details_show", self.lang))
+
+        relabel()
+        # Qt rewrites the label itself when it toggles the details, so relabel after its handler has run.
+        button.clicked.connect(lambda _c=False: QTimer.singleShot(0, relabel))
 
     def start_rollback(self, tx_id: str) -> None:
         self._run_async(self.engine.rollback_transaction, self._apply_rollback_result, tx_id, cancellable=False, stage="rollback")

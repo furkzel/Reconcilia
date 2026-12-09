@@ -179,6 +179,7 @@ class CorrectCellsDialog(QDialog):
         self.lbl_status = QLabel()
         self.lbl_status.setWordWrap(True)
         self.lbl_status.setObjectName("WarnLabel")
+        self.lbl_status.hide()
         root.addWidget(self.lbl_status)
 
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -286,6 +287,7 @@ class CorrectCellsDialog(QDialog):
         else:
             message = ""
         self.lbl_status.setText(message)
+        self.lbl_status.setVisible(bool(message))  # no empty coloured strip when everything is valid
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(not message)
         self.btn_undo.setEnabled(bool(self._undo))
 

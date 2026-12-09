@@ -48,5 +48,9 @@ class MatrixTableModel(QAbstractTableModel):
                 row = self._rows[r]
                 if 0 <= c < len(row):
                     v = row[c]
-                    return "" if v is None else str(v)
+                    if v is None:
+                        return ""
+                    if isinstance(v, float) and v.is_integer() and abs(v) < 1e15:
+                        return str(int(v))  # display only: an integral number reads "1", not "1.0"
+                    return str(v)
         return None

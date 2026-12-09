@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, QRect, Qt, QTimer, Signal
+from PySide6.QtGui import QKeyEvent, QKeySequence, QRegion, QShortcut
 from PySide6.QtWidgets import (
     QFrame,
     QGraphicsOpacityEffect,
@@ -39,6 +40,7 @@ class GuidedWorkflowOverlay(QWidget):
         self.lang = "tr"
         self.current_step = 0
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, False)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setVisible(False)
 
         self.highlight = QFrame(self)
@@ -88,6 +90,10 @@ class GuidedWorkflowOverlay(QWidget):
         self.reduced_motion = False  # persisted preference; when on, steps switch without transitions
         self._fade_anim.setEasingCurve(QEasingCurve.Type.OutCubic)
 
+        # Esc always closes the guide (the shortcut only fires while the overlay is visible).
+        self._esc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
+        self._esc.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._esc.activated.connect(lambda: self.stop(completed=False))
         self.btn_close.clicked.connect(lambda: self.stop(completed=False))
         self.btn_skip.clicked.connect(lambda: self.stop(completed=False))
         self.btn_back.clicked.connect(self.prev_step)
@@ -99,6 +105,7 @@ class GuidedWorkflowOverlay(QWidget):
             self.setGeometry(self.parentWidget().rect())
         self.setVisible(True)
         self.raise_()
+        self.setFocus(Qt.FocusReason.PopupFocusReason)
         self._apply_step(animate=True)
 
     def stop(self, *, completed: bool = False) -> None:
@@ -164,6 +171,23 @@ class GuidedWorkflowOverlay(QWidget):
             )
         self.highlight.raise_()
         self.card.raise_()
+        self._update_mask()
+
+    def _update_mask(self) -> None:
+        """Only the card and the highlight ring take part in hit-testing: every other click (and the highlighted
+        control itself) reaches the application underneath, so the guide never blocks the window."""
+        region = QRegion(self.card.geometry())
+        if self.highlight.isVisible():
+            hl = self.highlight.geometry()
+            ring = QRegion(hl).subtracted(QRegion(hl.adjusted(3, 3, -3, -3)))
+            region = region.united(ring)
+        self.setMask(region)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802
+        if event.key() == Qt.Key.Key_Escape:
+            self.stop(completed=False)
+            return
+        super().keyPressEvent(event)
 
     def _render_step_text(self) -> None:
         spec = self.steps[self.current_step]

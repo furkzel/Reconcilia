@@ -387,6 +387,32 @@ def test_k07_role_unmapped_issue_navigates_to_the_amount_selector(app: QApplicat
     assert issue.kind == "role_unmapped" and issue.action == "choose_amount" and "open_mapping" in issue.actions
 
 
+def test_most_severe_issues_are_listed_first_regardless_of_category() -> None:
+    """A K17 'cannot safely transfer' item (category workbook) must not sit below review notes of an earlier category."""
+    result = {
+        "transaction": {"source_sheet": "S", "target_sheet": "Ana", "capability": {"items": [
+            {"code": "K17_SHEET_PROTECTED", "severity": "block", "feature": "sheet_protection", "detail": "Ana"}]},
+            "plan": {"column_mappings": [{"source_col_index": 2, "source_header_normalized": "X",
+                                          "target_col_index": 2, "target_header_normalized": "X"}]}},
+        "evaluation": {"results": [
+            {"control_id": "K17", "status": "BLOCK", "na_justification": None, "evidence_hash": "e" * 64, "findings": [],
+             "metrics": {}},
+            {"control_id": "K05", "status": "BLOCK", "na_justification": None, "evidence_hash": "f" * 64,
+             "findings": [{"code": "K05_TYPE_DECIMAL", "message": "m", "row_ref": 4, "col_ref": "2", "sample_value": "x"}],
+             "metrics": {"columns": {"2": {"source_col": 2, "expected": "DECIMAL", "count": 1, "rows": [4]}}}},
+        ]},
+        "diagnostics": [{
+            "stage": "preflight", "severity": "warning", "category": "duplicate_header", "role": "source",
+            "workbook_name": "w.xlsx", "worksheet_name": "S", "column_name": "partner", "column_index": 3,
+            "cell_refs": ["C1"], "affected_count": 1, "title_key": "diag_title_irregular_headers",
+            "summary_key": "diag_sum_dup_headers", "summary_params": {}, "recommended_actions": [],
+        }],
+    }
+    issues = build_resolution(result, {"source_sheet": "S"}, "en").issues
+    assert [i.severity for i in issues] == ["cannot", "correction", "review"], [(i.kind, i.severity) for i in issues]
+    assert issues[0].kind == "capability" and issues[0].action == "write_new_output"
+
+
 # ------------------------------------------------------------------ reports
 
 
