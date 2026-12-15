@@ -8,6 +8,7 @@ import sys
 import uuid
 from decimal import Decimal
 from pathlib import Path
+from .workspace import default_workspace
 from typing import Any
 
 from .core import analytics as an_mod
@@ -54,7 +55,7 @@ def _load_or_build_plan(args: argparse.Namespace, src_path: Path, tgt_path: Path
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="reconcilia-studio", description="Reconcilia Studio CLI")
     ap.add_argument("--lang", choices=SUPPORTED_LANGS)
-    ap.add_argument("--workspace", default=".reconcilia-v3", help="Transaction & ledger directory")
+    ap.add_argument("--workspace", default=str(default_workspace()), help="Transaction & ledger directory")
     ap.add_argument("--json", action="store_true", help="Machine-readable JSON output")
 
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -190,6 +191,12 @@ def main(argv: list[str] | None = None) -> int:
         headers, rows = bundle.headers, bundle.rows
         dicts = [dict(zip(headers, r)) for r in rows]
         tpl = args.template
+        required = {"A2": ["date", "amount"], "A3": ["row", "col", "amount"],
+                    "A4": ["date", "dev", "amount"], "A5": ["date", "dev"],
+                    "A6": ["key", "amount"], "A9": ["date", "amount"]}
+        for role in required.get(tpl, []):
+            if getattr(args, role + "_col") not in headers:
+                ap.error(f"{tpl} requires an explicit --{role}-col matching the source")
         if tpl == "A1":
             out = an_mod.a1_profile(headers, rows)
         elif tpl == "A2":
@@ -197,7 +204,9 @@ def main(argv: list[str] | None = None) -> int:
         elif tpl == "A3":
             out = an_mod.a3_breakdown_company(dicts, args.row_col or headers[0], args.col_col or headers[1], args.amount_col or headers[-1])
         elif tpl == "A4":
-            val_d = dt.date.fromisoformat(args.valuation_date) if args.valuation_date else dt.date.today()
+            if not args.valuation_date:
+                ap.error("A4 requires --valuation-date YYYY-MM-DD")
+            val_d = dt.date.fromisoformat(args.valuation_date)
             hor_d = dt.date.fromisoformat(args.horizon_date) if args.horizon_date else val_d
             out = an_mod.a4_chain_ladder(dicts, args.date_col or headers[1], args.dev_col or headers[2], args.amount_col or headers[-1], val_d, hor_d)
         elif tpl == "A5":
@@ -205,18 +214,10 @@ def main(argv: list[str] | None = None) -> int:
         elif tpl == "A6":
             out = an_mod.a6_large_losses(dicts, args.key_col or headers[0], args.amount_col or headers[-1])
         elif tpl == "A7":
-            txs = [
-                {
-                    "event_type": tx.get("state"),
-                    "undone": tx.get("state") == "ROLLED_BACK_VERIFIED",
-                    "rows": tx.get("written_rows", 0),
-                    "panel_no": 1,
-                    "batch_no": 1,
-                }
-                for tx in engine.list_transactions()
-                if tx.get("state") in ("COMMITTED_VERIFIED", "ROLLED_BACK_VERIFIED")
-            ]
-            out = an_mod.a7_transfer_impact(txs)
+            from .core.reporting import report_from_transaction
+            active = (tx for tx in engine.list_transactions() if tx.get("state") == "COMMITTED_VERIFIED")
+            out = {"scope": "verified_receipt", "report": report_from_transaction(
+                max(active, key=lambda tx: tx.get("updated_at_utc") or "", default={}))}
         elif tpl == "A8":
             hist = []
             for ev in engine.list_audit_events(500):

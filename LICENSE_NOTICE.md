@@ -1,3 +1,13 @@
+# Reconcilia 3 — All Rights Reserved
+
+Reconcilia's first-party source, documentation, artwork, brand and release materials are proprietary. The project owner authorizes official distribution through the Reconcilia GitHub repository, its release archives and site, the reconcilia-studio project on PyPI and the owner's official offline kits.
+
+Recipients may download, inspect, install and run official copies for private, internal evaluation, including preparing the Excel source in an authorized evaluation environment. Retain notices. Production, commercial or public use, signing, modification, redistribution, sublicensing and use of branding require separate explicit permission from the rights holder. Organizational controls and approvals still apply. No open-source license is granted for first-party material.
+
+Third-party components remain governed by their own licenses. Nothing here limits rights under those licenses or applicable law, including replacing or relinking LGPL libraries and reverse engineering for debugging modifications to them. See NOTICE.md, THIRD_PARTY_LICENSES.md and the accompanying license texts and source offer. No warranty or assurance of fitness, regulatory compliance or organizational approval is provided. Prior versions retain their original terms.
+
+## Historical terms through 2.0.1
+
 # License Notice
 
 **Reconcilia — Actuarial Data Operations**

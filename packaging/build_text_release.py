@@ -61,6 +61,8 @@ def members(edition: str, paths: list[str]) -> dict[str, tuple[str, str | None]]
                 selected[destination + ".txt"] = (path, destination)
     else:
         selected.update({
+            **{f"licenses/{name}.txt": (f"packaging/licenses/{name}.txt", None)
+               for name in ("LGPL-3.0", "GPL-3.0", "LGPL_SOURCE_OFFER")},
             "Reconcilia.txt": ("packaging/Reconcilia.py", None),
             "source/requirements-lock.txt.txt": ("packaging/requirements-lock.txt", "source/requirements-lock.txt"),
             "sbom.cdx.json.txt": ("packaging/sbom.cdx.json", None),

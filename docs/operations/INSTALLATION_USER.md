@@ -1,176 +1,40 @@
-# Reconcilia v2.0.1 — Kurulum Kılavuzu / Installation Guide / Guide d’installation
+# Install Reconcilia 3.0.0
 
-> Reconcilia Studio kaynak arşivi (`Reconcilia-Studio-2.0.1-TXT.zip`, yalnızca düz metin) ile üçüncü taraf çalışma zamanı deposu (`wheels.zip`, MIT / BSD-2-Clause / LGPL-3.0-only wheel paketleri ve lisans metinleri) ayrı dosyalardır. Excel `.xlsm` çalışma kitabı ayrı, yetkili bir dağıtım kapsamıdır ve yönetilen ortamlarda kurumsal kod imzası (`RT-25`) gerektirir.
-> Makro güvenliğini kapatmayın, `Unblock-File` ile toplu engel kaldırmayın, yönetici hakkı, global `pip` veya `PATH` değişikliği kullanmayın.
+For internal evaluation on Windows x64. Follow local policy for every source, wheel and macro. Never disable security controls. The TXT kits contain readable source. Only wheels.zip contains binary dependencies.
 
----
+## Studio online
 
-## Türkçe (TR)
-
-### 1. İndirme ve SHA-256 doğrulaması (açmadan önce)
-
-Yayın dosyaları: `Reconcilia-Studio-2.0.1-TXT.zip`, `wheels.zip`, `SHA256SUMS.txt` (Excel kaynakları için `Reconcilia-Excel-2.0.1-TXT.zip`, sürüm notları için `CHANGELOG.txt`). Adres kalıbı: `https://github.com/<owner>/Reconcilia/releases/download/v2.0.1/<dosya>`. Boyutlar ve özetler yayın sayfasındaki `SHA256SUMS.txt` içindedir.
+Use a dedicated environment with approved 64-bit CPython 3.12, 3.13 or 3.15. Skip 3.14. If [PyPI](https://pypi.org/project/reconcilia-studio/) has no listing yet, use the offline release.
 
 ```powershell
-$root = "$HOME\Work"
-Get-FileHash "$root\Reconcilia-Studio-2.0.1-TXT.zip", "$root\wheels.zip" -Algorithm SHA256
-Get-Content "$root\SHA256SUMS.txt"
+python -B -m venv .venv
+.\.venv\Scripts\python.exe -B -m pip install reconcilia-studio==3.0.0
+.\.venv\Scripts\reconcilia-studio-gui.exe
 ```
 
-İki özet `SHA256SUMS.txt` içindekiyle birebir aynı olmalıdır. Farklıysa dosyaları açmayın ve yeniden indirin.
+## Studio offline
 
-### 2. Onaylı Python seçimi
+Compare SHA-256 for Reconcilia-Studio-3.0.0-TXT.zip and wheels.zip with SHA256SUMS.txt from the same official release. Use Get-FileHash or your approved verification tool. Extract the Studio kit to a fresh local folder. Extract the approved wheel archive into a folder named wheels beside Reconcilia.txt. Keep all license files. From that directory run the following commands with the approved interpreter including venv and pip.
 
-Desteklenen yorumlayıcılar: **Windows x64 CPython 3.12, 3.13 veya 3.15**. Python 3.14 ve diğer sürümler reddedilir. Birden çok Python varsa sürümü açıkça seçin (örnek: `py -3.13 -B ...`) veya onaylı `python.exe` dosyasının tam yolunu kullanın. `python --version` ile kontrol edin.
-
-### 3. İlk kurulum (internetsiz, iki ZIP)
-
-Her sürümü **yeni ve boş** bir klasöre açın:
-
-```powershell
-$root = "$HOME\Work"
-Expand-Archive -LiteralPath "$root\Reconcilia-Studio-2.0.1-TXT.zip" -DestinationPath "$root\Reconcilia"
-Expand-Archive -LiteralPath "$root\wheels.zip" -DestinationPath "$root\wheels"
-python -B "$root\Reconcilia\Reconcilia.txt" --check --wheelhouse "$root\wheels" --lang tr
-python -B "$root\Reconcilia\Reconcilia.txt" --wheelhouse "$root\wheels" --lang tr
+```text
+python -B Reconcilia.txt --check
+python -B Reconcilia.txt
 ```
 
-`--check` hiçbir şeyi değiştirmez; yalnızca ortamı ve wheel deposunu doğrular. İkinci komut yerel `.venv` ortamını kurar ve uygulamayı açar.
+Repeat the second command to launch. Use --lang en, tr or fr. If wheels are elsewhere pass --wheelhouse with the extracted directory. Use --install-only for setup and --version for kit version. Setup checks hashes and installs offline. No compiler, Git or administrator access is required.
 
-### 4. Günlük başlatma
+## State and recovery
 
-```powershell
-python -B "$HOME\Work\Reconcilia\Reconcilia.txt" --lang tr
-```
+The offline runtime uses %LOCALAPPDATA%\Reconcilia\Studio-v3. Both default launches use %LOCALAPPDATA%\Reconcilia\Workspace-v3 for history, sets, settings and recovery. A custom offline --install-dir uses its own workspace subdirectory. Use an explicit --workspace for development. Never point either path at legacy Studio or a shared drive. Keep v2.0.1 installed separately. No automatic migration. Review compatible sets individually before import and rerun preflight. Never edit the same target concurrently.
 
-### 5. Yükseltme (2.0.0 / 2.0.0rc5 / 2.0.0rc6 → 2.0.1) ve onarım
+Close both applications before backing up the entire workspace, including SQLite sidecars, journals and backups. Back up workbooks separately. Resolve interrupted transactions in History before changes. Keep the prior kit. Use --repair with the approved wheelhouse for the same v3 kit after backup. Never delete runtime generations or replace a live database to clear an error. Restore only to an isolated location with authorized assistance and verify target hashes first.
 
-Yeni paketi (ve `wheels.zip` dosyasını) yeni, boş klasörlere açın ve yeni klasördeki `Reconcilia.txt` ile onarım çalıştırın. `workspace/` (setler, işlem geçmişi, denetim kaydı, kurtarma kayıtları) korunur; 2.0.0 ile yazılmış kayıtların okunabilir ve geri alınabilir kaldığı doğrulanmıştır:
+## Excel source edition
 
-```powershell
-python -B "$HOME\Work\Reconcilia\Reconcilia.txt" --repair --wheelhouse "$HOME\Work\wheels" --lang tr
-```
+Verify Reconcilia-Excel-3.0.0-TXT.zip. Only an authorized preparer should work on a fresh local evaluation workbook. Restore the original filenames inside vba by removing the final .txt suffix. In desktop Excel for Windows create an XLSM with a Panel sheet. In the VBA editor import Sozluk.cls and every standard .bas module. Put only the code bodies of Panel.cls and ThisWorkbook.cls in the corresponding sheet and workbook code panes, excluding export headers and Attribute lines. Compile VBAProject, run SifirdanKur and save. Reopen and test with synthetic files. Preserve source copies. Managed use requires RT-25 signing and organizational approval. There is no signed workbook in this release.
 
-Bundan sonra günlük başlatmada yeni klasördeki `Reconcilia.txt` dosyasını kullanın; eski paket, kurulu sürüm farklı olduğu için çalışmayı reddeder. Önceki doğrulanmış bir sürüme dönmek gerekirse, o sürümün kendi paketini ve `wheels.zip` dosyasını kullanarak aynı `--repair` komutunu çalıştırın.
+## First transfer
 
-### 6. Kaldırma
+Select source and target sheets, map identifiers as text and choose the amount and currency roles. Review filters, period, checks and corrections. Confirm only the intended write. Compare read, excluded, eligible, written and verified rows and the per-measure reconciliation. Export the receipt before sharing any review evidence.
 
-Kurulum yalnızca `%LOCALAPPDATA%\Reconcilia\Studio` altında çalışır ve kayıt defterine/PATH’e yazmaz. Kaldırmadan önce `workspace` klasörünü yedekleyin; ardından kurulum kökünü ve açtığınız klasörleri silin.
-
-### 7. Excel sürümü
-
-Onaylı Microsoft Excel (Windows) ve ayrı sağlanan imzalı çalışma kitabı gerekir (`docs/operations/CORPORATE_SIGNING_WORKFLOW.md`). İlk denemeyi sentetik veriyle yapın ve Geri Al adımını doğrulayın.
-
----
-
-## English (EN)
-
-### 1. Download and verify SHA-256 (before extracting)
-
-Release assets: `Reconcilia-Studio-2.0.1-TXT.zip`, `wheels.zip`, `SHA256SUMS.txt` (plus `Reconcilia-Excel-2.0.1-TXT.zip` for the Excel sources and `CHANGELOG.txt` for the release notes). URL pattern: `https://github.com/<owner>/Reconcilia/releases/download/v2.0.1/<file>`. Sizes and hashes are listed in `SHA256SUMS.txt` on the release page.
-
-```powershell
-$root = "$HOME\Work"
-Get-FileHash "$root\Reconcilia-Studio-2.0.1-TXT.zip", "$root\wheels.zip" -Algorithm SHA256
-Get-Content "$root\SHA256SUMS.txt"
-```
-
-Both hashes must match `SHA256SUMS.txt` exactly. If not, do not extract; download again.
-
-### 2. Choose the approved Python
-
-Supported: **Windows x64 CPython 3.12, 3.13 or 3.15**. Python 3.14 and other versions are rejected. With several interpreters installed, select one explicitly (for example `py -3.13 -B ...`) or use the full path of the approved `python.exe`; check with `python --version`.
-
-### 3. First installation (offline, two ZIPs)
-
-Always extract into **new, empty** folders:
-
-```powershell
-$root = "$HOME\Work"
-Expand-Archive -LiteralPath "$root\Reconcilia-Studio-2.0.1-TXT.zip" -DestinationPath "$root\Reconcilia"
-Expand-Archive -LiteralPath "$root\wheels.zip" -DestinationPath "$root\wheels"
-python -B "$root\Reconcilia\Reconcilia.txt" --check --wheelhouse "$root\wheels" --lang en
-python -B "$root\Reconcilia\Reconcilia.txt" --wheelhouse "$root\wheels" --lang en
-```
-
-`--check` changes nothing; it only verifies the environment and the wheelhouse. The second command creates the local `.venv` and opens the application.
-
-### 4. Daily start
-
-```powershell
-python -B "$HOME\Work\Reconcilia\Reconcilia.txt" --lang en
-```
-
-### 5. Upgrade (2.0.0 / 2.0.0rc5 / 2.0.0rc6 → 2.0.1) and repair
-
-Extract the new package (and `wheels.zip`) into new, empty folders and run repair from the new folder's `Reconcilia.txt`. `workspace/` (sets, transaction history, audit trail, recovery records) is preserved; it has been verified that ledgers written by 2.0.0 stay readable and undoable:
-
-```powershell
-python -B "$HOME\Work\Reconcilia\Reconcilia.txt" --repair --wheelhouse "$HOME\Work\wheels" --lang en
-```
-
-From then on, start the app with the new folder’s `Reconcilia.txt`; the old package refuses to run against the newer installation. To return to an earlier verified build, run the same `--repair` command from that build’s own package and `wheels.zip`.
-
-### 6. Uninstall
-
-The installation lives only under `%LOCALAPPDATA%\Reconcilia\Studio` and writes nothing to the registry or `PATH`. Back up the `workspace` folder first, then delete the installation root and the folders you extracted.
-
-### 7. Excel edition
-
-Requires approved Microsoft Excel for Windows and the separately supplied signed workbook (`docs/operations/CORPORATE_SIGNING_WORKFLOW.md`). Start with synthetic data and verify Undo.
-
----
-
-## Français (FR)
-
-### 1. Téléchargement et vérification SHA-256 (avant extraction)
-
-Fichiers de la version : `Reconcilia-Studio-2.0.1-TXT.zip`, `wheels.zip`, `SHA256SUMS.txt` (ainsi que `Reconcilia-Excel-2.0.1-TXT.zip` pour les sources Excel et `CHANGELOG.txt` pour les notes de version). Modèle d’URL : `https://github.com/<owner>/Reconcilia/releases/download/v2.0.1/<fichier>`. Tailles et empreintes : voir `SHA256SUMS.txt` sur la page de la version.
-
-```powershell
-$root = "$HOME\Work"
-Get-FileHash "$root\Reconcilia-Studio-2.0.1-TXT.zip", "$root\wheels.zip" -Algorithm SHA256
-Get-Content "$root\SHA256SUMS.txt"
-```
-
-Les deux empreintes doivent correspondre exactement à `SHA256SUMS.txt`. Sinon, n’extrayez pas les fichiers et téléchargez-les de nouveau.
-
-### 2. Choix du Python approuvé
-
-Pris en charge : **CPython 3.12, 3.13 ou 3.15 Windows x64**. Python 3.14 et les autres versions sont refusés. Avec plusieurs interpréteurs, choisissez-le explicitement (par exemple `py -3.13 -B ...`) ou utilisez le chemin complet du `python.exe` approuvé ; vérifiez avec `python --version`.
-
-### 3. Première installation (hors ligne, deux ZIP)
-
-Extrayez toujours dans des dossiers **neufs et vides** :
-
-```powershell
-$root = "$HOME\Work"
-Expand-Archive -LiteralPath "$root\Reconcilia-Studio-2.0.1-TXT.zip" -DestinationPath "$root\Reconcilia"
-Expand-Archive -LiteralPath "$root\wheels.zip" -DestinationPath "$root\wheels"
-python -B "$root\Reconcilia\Reconcilia.txt" --check --wheelhouse "$root\wheels" --lang fr
-python -B "$root\Reconcilia\Reconcilia.txt" --wheelhouse "$root\wheels" --lang fr
-```
-
-### 4. Démarrage quotidien
-
-```powershell
-python -B "$HOME\Work\Reconcilia\Reconcilia.txt" --lang fr
-```
-
-### 5. Mise à niveau (2.0.0 / 2.0.0rc5 / 2.0.0rc6 → 2.0.1) et réparation
-
-Extrayez le nouveau paquet (et `wheels.zip`) dans de nouveaux dossiers vides, puis lancez la réparation avec le `Reconcilia.txt` du nouveau dossier ; `workspace/` (jeux, historique, audit, récupération) est conservé, et il a été vérifié que les registres écrits par la 2.0.0 restent lisibles et annulables :
-
-```powershell
-python -B "$HOME\Work\Reconcilia\Reconcilia.txt" --repair --wheelhouse "$HOME\Work\wheels" --lang fr
-```
-
-Utilisez ensuite le `Reconcilia.txt` du nouveau dossier pour le démarrage quotidien.
-
-### 6. Désinstallation
-
-L’installation se trouve uniquement sous `%LOCALAPPDATA%\Reconcilia\Studio` et n’écrit ni dans le registre ni dans `PATH`. Sauvegardez d’abord le dossier `workspace`, puis supprimez la racine d’installation et les dossiers extraits.
-
-### 7. Édition Excel
-
-Excel pour Windows approuvé et le classeur signé fourni séparément sont requis (`docs/operations/CORPORATE_SIGNING_WORKFLOW.md`). Commencez avec des données synthétiques et vérifiez l’annulation.
+Studio A7 shows a verified receipt. A8 uses audit events. Other templates read the selected source, including rows outside a transfer. For a current target snapshot open the closed target separately as a source for analysis only. Rerun after changes. Historical row profiles are unavailable. For A3 use key and pivot column. For A4 use incremental data and enter the observation cutoff explicitly. Estimates are model outputs. For A9 select a claim identifier only for claims. Leave it blank for row counts. The GUI has no exposure denominator. Use CLI --exposure-col only with validated exposure at the supported grain, counted once per key per month. Keep currencies and measures separate. CSV has no cell types. Import codes as text or use the XLSX receipt for exact values.

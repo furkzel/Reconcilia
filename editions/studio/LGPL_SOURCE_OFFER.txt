@@ -1,0 +1,25 @@
+Reconcilia Studio — LGPL-3.0-only Compliance Notice & Corresponding Source Offer
+==============================================================================
+
+Applies to third-party Qt for Python components included unmodified in `wheels.zip`:
+- `PySide6-Essentials==6.12.1` (`pyside6_essentials-6.12.1-cp310-abi3-win_amd64.whl`)
+- `shiboken6==6.12.1` (`shiboken6-6.12.1-cp310-abi3-win_amd64.whl`)
+
+License: `LGPL-3.0-only` (GNU Lesser General Public License v3.0, incorporating GNU GPL v3.0)
+Full license texts included in this distribution:
+- `licenses/LGPL-3.0.txt`
+- `licenses/GPL-3.0.txt`
+
+1. Separate Work / Dynamic Linking
+   Reconcilia Studio (`reconcilia_studio`) is a separate work licensed by the project owner (see `LICENSE_NOTICE.txt`). During offline installation (`Reconcilia.txt --wheelhouse <dir>`), `PySide6-Essentials` and `shiboken6` are installed unmodified as standard standalone Python wheels inside the target virtual environment (`.venv\Lib\site-packages\`), and Reconcilia Studio dynamically imports their shared libraries at runtime without static linking or binary modification.
+
+2. End-User Right to Modify and Relink (LGPL-3.0 Section 4)
+   Users may modify, rebuild, replace, upgrade, or swap the `PySide6-Essentials`, `shiboken6`, or underlying Qt 6 shared libraries inside their local virtual environment while retaining the full right to run Reconcilia Studio against modified or replacement LGPL-compatible Qt / PySide6 libraries, and may reverse-engineer their own debugging modifications solely to the extent permitted by LGPL-3.0 Section 4.
+
+3. Corresponding Source Location & Written Offer
+   Unmodified upstream source code for Qt 6.12.1, Shiboken6 6.12.1, and PySide6 6.12.1 is publicly available from the official Qt Project archives:
+   - PySide6 / Shiboken6 6.12.1 official releases: https://download.qt.io/official_releases/QtForPython/pyside6/
+   - PySide6 / Shiboken6 source repository (tag `v6.12.1`): https://code.qt.io/cgit/pyside/pyside-setup.git
+   - Qt 6.12.1 Corresponding Source archive: https://download.qt.io/official_releases/qt/6.12/6.12.1/single/
+
+   If any organization requires an offline physical or repository archive copy of the exact Corresponding Source matching the 6.12.1 wheels in this distribution, the distributor commits under LGPL-3.0 Section 4(d) to make the Corresponding Source available via the project repository / maintainer contact upon request for at least three years from distribution.

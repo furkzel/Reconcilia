@@ -5,6 +5,7 @@ import threading
 import uuid
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from ..workspace import default_workspace
 from typing import Any
 
 from PySide6.QtCore import QSettings, Qt, QTimer
@@ -71,7 +72,7 @@ from .workers import FunctionWorker
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, workspace: str | Path = ".reconcilia-v3", lang: str | None = None, theme: str | None = None) -> None:
+    def __init__(self, workspace: str | Path = str(default_workspace()), lang: str | None = None, theme: str | None = None) -> None:
         super().__init__()
         self.workspace = Path(workspace)
         self.engine = ReconciliaTxEngine(self.workspace)
@@ -1030,7 +1031,7 @@ class MainWindow(QMainWindow):
         dialog.exec()
 
     def retranslate_ui(self) -> None:
-        self.setWindowTitle(t("app_title", self.lang))
+        self.setWindowTitle(t("app_title", self.lang) + " · 3.0.0")
         self.lbl_title.setText(t("app_name", self.lang))
         nav_keys = [
             "nav_overview",
@@ -1980,7 +1981,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(t("nav_analytics", self.lang) + " — " + t("operation_failed", self.lang))
 
     def _compute_analytics(
-        self, template_id: str, date_col: str, amount_col: str, dev_col: str = "", key_col: str = ""
+        self, template_id: str, date_col: str, amount_col: str, dev_col: str = "", key_col: str = "", valuation: str = ""
     ) -> dict[str, Any]:
         if template_id == "A7":
             active = (tx for tx in self.engine.list_transactions() if tx.get("state") == "COMMITTED_VERIFIED")
@@ -2003,8 +2004,13 @@ class MainWindow(QMainWindow):
         )
         headers, rows = bundle.headers, bundle.rows
         dicts = [dict(zip(headers, r)) for r in rows]
-        dev_use = dev_col or headers[min(2, len(headers) - 1)]
-        key_use = key_col or headers[0]
+        dev_use, key_use = dev_col, key_col
+        roles = {"A2": [date_col, amount_col], "A3": [key_col, dev_col, amount_col],
+                 "A4": [date_col, dev_col, amount_col], "A5": [date_col, dev_col],
+                 "A6": [key_col, amount_col], "A9": [date_col, amount_col]}
+        selected = roles.get(template_id, [])
+        if len(set(selected)) != len(selected) or any(c not in headers for c in selected):
+            raise ValueError(t("analysis_roles", self.lang))
         if template_id == "A1":
             col_schemas: dict[str, dict[str, Any]] = {}
             plan = self.state.get("mapping_plan") or {}
@@ -2027,21 +2033,29 @@ class MainWindow(QMainWindow):
         if template_id == "A2":
             return an_mod.a2_mom_zscore(dicts, date_col, amount_col)
         if template_id == "A3":
-            return an_mod.a3_breakdown_company(dicts, key_use, headers[min(1, len(headers) - 1)], amount_col)
+            return an_mod.a3_breakdown_company(dicts, key_use, dev_use, amount_col)
         if template_id == "A4":
             import datetime as dt
-            return an_mod.a4_chain_ladder(dicts, date_col, dev_use, amount_col, dt.date.today(), dt.date.today())
+            if not valuation:
+                raise ValueError(t("valuation_required", self.lang))
+            cutoff = dt.date.fromisoformat(valuation)
+            return an_mod.a4_chain_ladder(dicts, date_col, dev_use, amount_col, cutoff, cutoff)
         if template_id == "A5":
             return an_mod.a5_reporting_delay(dicts, date_col, dev_use, key_col=key_use)
         if template_id == "A6":
             return an_mod.a6_large_losses(dicts, key_use, amount_col)
         if template_id == "A9":
-            return an_mod.a9_frequency_severity(dicts, date_col, amount_col, key_col=key_use)
+            return an_mod.a9_frequency_severity(dicts, date_col, amount_col, key_col=key_use or None)
         return an_mod.a1_profile(headers, rows)
 
     def start_analytics(self, template_id: str, date_col: str, amount_col: str, dev_col: str = "", key_col: str = "") -> None:
         if not self.state.get("source_path") and template_id not in ("A7", "A8"):
             return
+        valuation = ""
+        if template_id == "A4":
+            valuation, ok = QInputDialog.getText(self, "A4", t("valuation_required", self.lang))
+            if not ok:
+                return
         self._run_async(
             self._compute_analytics,
             self.view_analytics.set_result,
@@ -2050,10 +2064,11 @@ class MainWindow(QMainWindow):
             amount_col,
             dev_col,
             key_col,
+            valuation,
             stage="analytics",
         )
 
-    def run_analytics(self, template_id: str, date_col: str, amount_col: str, dev_col: str = "", key_col: str = "") -> None:
-        out = self._compute_analytics(template_id, date_col, amount_col, dev_col, key_col)
+    def run_analytics(self, template_id: str, date_col: str, amount_col: str, dev_col: str = "", key_col: str = "", valuation: str = "") -> None:
+        out = self._compute_analytics(template_id, date_col, amount_col, dev_col, key_col, valuation)
         if out:
             self.view_analytics.set_result(out)

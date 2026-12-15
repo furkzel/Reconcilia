@@ -24,96 +24,12 @@ ALLOWED_STATIC_RELEASE_FILES = {
 }
 
 SCREENSHOT_CATALOG: list[dict[str, Any]] = [
-    {
-        "file": "excel-panel.png",
-        "id": "excel-panel",
-        "edition": "excel",
-        "title": {
-            "tr": "Reconcilia Excel — Ana Görev Paneli",
-            "en": "Reconcilia Excel — Main Task Pane",
-            "fr": "Reconcilia Excel — Volet principal",
-        },
-        "caption": {
-            "tr": "Sentetik test verileriyle Excel içi set seçimi ve aktarım paneli.",
-            "en": "In-Excel set selection and transfer workbench on synthetic fixtures.",
-            "fr": "Sélection de lots et transfert dans Excel sur données synthétiques.",
-        },
-    },
-    {
-        "file": "excel-kontroller.png",
-        "id": "excel-kontroller",
-        "edition": "excel",
-        "title": {
-            "tr": "Reconcilia Excel — K01–K30 Kontroller Sayfası",
-            "en": "Reconcilia Excel — K01–K30 Controls Sheet",
-            "fr": "Reconcilia Excel — Feuille de contrôles K01–K30",
-        },
-        "caption": {
-            "tr": "Ön kontrol ve mutabakat kuralı durumları (sentetik veri).",
-            "en": "Preflight and reconciliation rule statuses (synthetic fixture).",
-            "fr": "Statuts des pré-contrôles et règles de réconciliation (données synthétiques).",
-        },
-    },
-    {
-        "file": "excel-denetim.png",
-        "id": "excel-denetim",
-        "edition": "excel",
-        "title": {
-            "tr": "Reconcilia Excel — Denetim İzi",
-            "en": "Reconcilia Excel — Audit Trail",
-            "fr": "Reconcilia Excel — Piste d’audit",
-        },
-        "caption": {
-            "tr": "Zaman damgalı aktarım geçmişi ve geri alma kayıtları.",
-            "en": "Timestamped transfer history and rollback audit entries.",
-            "fr": "Historique horodaté des transferts et entrées d’annulation.",
-        },
-    },
-    {
-        "file": "studio-overview.png",
-        "id": "studio-overview",
-        "edition": "studio",
-        "title": {
-            "tr": "Reconcilia Studio — Doğrulanmış Aktarım Makbuzu",
-            "en": "Reconcilia Studio — Verified Transfer Receipt",
-            "fr": "Reconcilia Studio — Reçu de transfert vérifié",
-        },
-        "caption": {
-            "tr": "Okunan, yazılan ve hücre hücre doğrulanan satırlar; tutar mutabakatı; geri alma ve rapor (sentetik veri).",
-            "en": "Rows read, written and verified cell by cell, amount reconciliation, undo and report export (synthetic data).",
-            "fr": "Lignes lues, écrites et vérifiées cellule par cellule, rapprochement des montants, annulation et rapport (données synthétiques).",
-        },
-    },
-    {
-        "file": "studio-preflight.png",
-        "id": "studio-preflight",
-        "edition": "studio",
-        "title": {
-            "tr": "Reconcilia Studio — Ön Kontrol ve Çözüm Merkezi",
-            "en": "Reconcilia Studio — Preflight and Resolution Center",
-            "fr": "Reconcilia Studio — Contrôle préalable et centre de résolution",
-        },
-        "caption": {
-            "tr": "Sorunlar konumlarıyla (sayfa, sütun harfi, Excel satırı) listelenir ve uygulama içinde düzeltilir (sentetik veri).",
-            "en": "Issues listed with exact locations (sheet, column letter, Excel row) and resolved inside the app (synthetic data).",
-            "fr": "Problèmes listés avec leur emplacement exact (feuille, lettre de colonne, ligne Excel) et résolus dans l’application (données synthétiques).",
-        },
-    },
-    {
-        "file": "studio-analytics-a4.png",
-        "id": "studio-analytics-a4",
-        "edition": "studio",
-        "title": {
-            "tr": "Reconcilia Studio — A4 Sapma Isı Haritası",
-            "en": "Reconcilia Studio — A4 Variance Heatmap",
-            "fr": "Reconcilia Studio — Carte thermique des écarts A4",
-        },
-        "caption": {
-            "tr": "A1–A9 aktüeryal analitik görünümü (sentetik test matrisi).",
-            "en": "A1–A9 actuarial analytics matrix view on synthetic cohorts.",
-            "fr": "Matrice analytique actuarielle A1–A9 sur cohortes synthétiques.",
-        },
-    },
+    {"file": "studio-overview.png", "id": "studio-overview", "edition": "studio",
+     "title": {"en": "Overview", "tr": "Genel bakış", "fr": "Aperçu"},
+     "caption": {"en": "Synthetic transaction", "tr": "Sentetik işlem", "fr": "Transaction fictive"}},
+    {"file": "studio-preflight.png", "id": "studio-receipt", "edition": "studio",
+     "title": {"en": "Verified receipt", "tr": "Doğrulanmış makbuz", "fr": "Reçu vérifié"},
+     "caption": {"en": "100 verified rows", "tr": "100 doğrulanmış satır", "fr": "100 lignes vérifiées"}},
 ]
 
 PUBLIC_ALLOWED_EXTS = {".html", ".css", ".js", ".json", ".png", ".svg"}
@@ -173,7 +89,7 @@ def _default_version() -> str:
     pyproject = ROOT / "editions" / "studio" / "pyproject.toml"
     if pyproject.is_file():
         return str(tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]["version"])
-    return "2.0.1"
+    return "3.0.0"
 
 
 def _load_package_metadata(manifest_path: Path | None, release_dir: Path | None = None) -> tuple[str, list[dict[str, Any]]]:

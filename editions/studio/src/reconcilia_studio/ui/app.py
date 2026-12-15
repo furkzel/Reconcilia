@@ -6,6 +6,7 @@ import os
 import sqlite3
 import sys
 from pathlib import Path
+from ..workspace import default_workspace
 
 from ..i18n import SUPPORTED_LANGS, t
 
@@ -18,7 +19,7 @@ def _prepare_desktop_qt_env() -> None:
         os.environ.pop("QT_QPA_PLATFORM", None)
 
 
-def launch_gui(workspace: str | Path = ".reconcilia-v3", lang: str | None = None, theme: str = "light") -> int:
+def launch_gui(workspace: str | Path = str(default_workspace()), lang: str | None = None, theme: str = "light") -> int:
     _prepare_desktop_qt_env()
     try:
         from PySide6.QtWidgets import QApplication, QMessageBox
@@ -47,7 +48,7 @@ def launch_gui(workspace: str | Path = ".reconcilia-v3", lang: str | None = None
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="reconcilia-studio-gui", description="Launch Reconcilia Studio Desktop UI")
-    ap.add_argument("--workspace", default=".reconcilia-v3", help="Transaction and set library directory")
+    ap.add_argument("--workspace", default=str(default_workspace()), help="Transaction and set library directory")
     ap.add_argument("--lang", choices=SUPPORTED_LANGS)
     ap.add_argument("--theme", choices=["light", "dark"], default="light")
     args = ap.parse_args(argv)

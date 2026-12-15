@@ -430,7 +430,7 @@ Public Function SetDisaAktar(Optional ByVal dosyaYolu As String = "", Optional B
         """set_id"":""excel-" & JsonKac(BH(ad)) & "-v" & ver & """," & _
         """set_name"":""" & JsonKac(ad) & """," & _
         """version"":" & ver & "," & _
-        """description"":""Reconcilia Excel v2.0 RC3 portable set""," & _
+        """description"":""Reconcilia Excel v3.0.0 portable set""," & _
         """source_edition"":""excel""," & _
         """is_default"":false," & _
         """archived"":false," & _

@@ -1,4 +1,4 @@
-# Team operations — Reconcilia v2.0.1
+# Team operations — Reconcilia v3.0.0
 
 ## Install and maintain the local evaluation copies
 
@@ -33,9 +33,9 @@ Use the prebuilt synthetic exercise supplied in the review handoff, or have an e
 
 ## Managed-workstation user acceptance test (pending)
 
-Reconcilia v2.0.1 has not yet been accepted on a managed workstation. This test must be run by an authorized user (or administrator) under the organization's change process; it is not part of the engineering evidence. Use synthetic data or a non-production copy of a master workbook, never the live master.
+Reconcilia v3.0.0 has not yet been accepted on a managed workstation. This test must be run by an authorized user (or administrator) under the organization's change process; it is not part of the engineering evidence. Use synthetic data or a non-production copy of a master workbook, never the live master.
 
-1. Install or upgrade Studio from the verified 2.0.1 archives as described in [INSTALLATION_USER.md](INSTALLATION_USER.md) and confirm the launcher starts without administrator rights.
+1. Install or upgrade Studio from the verified 3.0.0 archives as described in [INSTALLATION_USER.md](INSTALLATION_USER.md) and confirm the launcher starts without administrator rights.
 2. Select a synthetic source and a non-production copy of the target workbook. Note the file hashes of both before starting (`Get-FileHash`).
 3. In Studio, work through *Files & sheets* and *Mapping*, then run preflight. Resolve every issue in the Resolution Center (interpret a column, correct a cell, choose a new output file) and run preflight once more.
 4. Approve and transfer. Open the receipt and the exported report (TXT, CSV or XLSX); confirm rows, totals, verified cells and that corrections list original and new values.

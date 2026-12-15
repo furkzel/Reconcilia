@@ -132,7 +132,7 @@ def test_real_qtest_journey_set_persistence_and_stale_approval(tmp_path: Path, m
     app.processEvents()
     assert win.view_analytics.cmb_col_date.width() >= 115
     assert win.view_analytics.cmb_col_amount.width() >= 115
-    win.run_analytics("A4", "HASAR", "TUTAR", "IHBAR", "POLNO")
+    win.run_analytics("A4", "HASAR", "TUTAR", "IHBAR", "POLNO", valuation="2026-03-31")
     assert win.view_analytics.chart_widget.mode == "heatmap"
 
     win.close()

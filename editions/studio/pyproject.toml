@@ -1,10 +1,19 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "reconcilia-studio"
-version = "2.0.1"
+version = "3.0.0"
+license = "LicenseRef-Proprietary"
+license-files = ["LICENSE.txt", "NOTICE.md", "THIRD_PARTY_LICENSES.md", "LGPL*.txt", "GPL-3.0.txt"]
+classifiers = [
+    "Operating System :: Microsoft :: Windows",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.15",
+    "Topic :: Office/Business :: Financial",
+]
 description = "Reconcilia Studio — Offline Actuarial Data Operations Desktop Edition"
 readme = "README.md"
 requires-python = ">=3.12,!=3.14.*,<3.16"  # verified: Windows x64 CPython 3.12, 3.13, 3.15
@@ -15,6 +24,9 @@ dependencies = [
     "openpyxl==3.1.5",
     "PySide6-Essentials==6.12.1",
 ]
+
+[project.urls]
+PyPI = "https://pypi.org/project/reconcilia-studio/"
 
 [project.optional-dependencies]
 dev = [

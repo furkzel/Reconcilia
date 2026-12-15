@@ -120,7 +120,17 @@ class AnalyticsView(QWidget):
         )
         self.btn_export_csv.clicked.connect(self._export_csv)
         self.btn_export_json.clicked.connect(self._export_json)
+        self.cmb_tpl.currentIndexChanged.connect(self._show_roles)
         self.retranslate_ui("tr")
+
+    def _show_roles(self) -> None:
+        tid = self.cmb_tpl.currentData()
+        for role, ids in (("date", ("A2","A4","A5","A9")), ("amount", ("A1","A2","A3","A4","A6","A9")),
+                          ("dev", ("A3","A4","A5")), ("key", ("A1","A3","A5","A6","A9"))):
+            getattr(self, "lbl_" + role).setVisible(tid in ids)
+            getattr(self, "cmb_col_" + role).setVisible(tid in ids)
+        self.lbl_dev.setText(t("pivot_column" if tid == "A3" else "analytics_dev", self.lang))
+
 
     def set_theme(self, theme: str) -> None:
         self.chart_widget.set_theme(theme)
@@ -147,7 +157,7 @@ class AnalyticsView(QWidget):
             if any(tok in up for tok in tokens):
                 cmb.setCurrentText(h)
                 return
-        cmb.setCurrentText(headers[0])
+        cmb.setCurrentIndex(-1)
 
     def retranslate_ui(self, lang: str) -> None:
         self.lang = lang
@@ -160,13 +170,13 @@ class AnalyticsView(QWidget):
         self.lbl_key.setText(t("analytics_key", lang))
         for index in range(self.cmb_tpl.count()):
             tid = self.cmb_tpl.itemData(index)
-            self.cmb_tpl.setItemText(index, f"{tid} · {t(tid, lang)}")
+            self.cmb_tpl.setItemText(index, f"{t({'A7': 'scope_receipt', 'A8': 'scope_audit'}.get(tid, 'scope_source'), lang)} · {tid} · {t(tid, lang)}")
+        self._show_roles()
         self.chart_widget.set_language(lang)
         if self._last_payload:
             self.set_result(self._last_payload)
 
     def set_result(self, payload: dict[str, Any]) -> None:
-        self._last_payload = dict(payload)
         tid = str(payload.get("template_id") or "")
         for i in range(self.cmb_tpl.count()):
             if self.cmb_tpl.itemData(i) == tid:
@@ -174,12 +184,15 @@ class AnalyticsView(QWidget):
                 self.cmb_tpl.setCurrentIndex(i)
                 self.cmb_tpl.blockSignals(False)
                 break
+        scope = {"A7": "receipt", "A8": "audit"}.get(tid, "source")
+        self._last_payload = dict(payload, scope=payload.get("scope", scope))
         cols = [c["name"] for c in payload.get("columns", [])]
         rows = payload.get("rows", [])
         self.model.set_data(cols, rows[:200])
         self.tbl_out.resizeColumnsToContents()
         for col in range(len(cols)):
             self.tbl_out.setColumnWidth(col, min(280, max(95, self.tbl_out.columnWidth(col))))
+        self._show_roles()
         metrics = payload.get("summary_metrics") or {}
         metric_parts = []
         for k, v in metrics.items():
@@ -190,7 +203,7 @@ class AnalyticsView(QWidget):
             metric_parts.append(f"{k}: {val_s}")
         metrics_text = " · ".join(metric_parts) if metric_parts else "—"
         self.lbl_meta.setText(
-            f"{tid} · {t('granularity', self.lang)}: {payload.get('granularity')} · "
+            f"{t('scope_' + scope, self.lang)} · {tid} · {t('granularity', self.lang)}: {payload.get('granularity')} · "
             f"{t('summary', self.lang)}: {metrics_text}"
         )
         self.chart_widget.apply_analytics_result(payload)
@@ -211,6 +224,6 @@ class AnalyticsView(QWidget):
         cols = [c["name"] for c in self._last_payload.get("columns", [])]
         with open(path, "w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
-            w.writerow([csv_cell(c) for c in cols])
+            w.writerow(["scope"] + [csv_cell(c) for c in cols])
             for r in self._last_payload.get("rows", []):
-                w.writerow([csv_cell(x) for x in r])
+                w.writerow([self._last_payload["scope"]] + [csv_cell(x) for x in r])

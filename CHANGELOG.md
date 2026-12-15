@@ -1,3 +1,7 @@
+# Reconcilia 3.0.0
+
+Studio separates its workspace from legacy installations and uses the verified transaction receipt for post-transfer impact. Source templates are labelled separately. A4 requires an explicit cutoff. The Excel Edition retains the native transfer and control engine. This release includes source kits, a separate hash-locked binary wheelhouse and instructions for Python installation. The Excel kit requires authorized preparation and separate signing for managed use.
+
 # Changelog
 
 All notable changes to **Reconcilia — Actuarial Data Operations** are documented in this file.

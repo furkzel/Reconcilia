@@ -1,4 +1,4 @@
-# Reconcilia v2.0.1 | Hızlı başlangıç · Quick start · Démarrage rapide
+# Reconcilia v3.0.0 | Hızlı başlangıç · Quick start · Démarrage rapide
 
 ## Türkçe
 
