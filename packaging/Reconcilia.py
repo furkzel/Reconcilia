@@ -340,7 +340,7 @@ def main() -> int:
                 "import runpy,sys; sys.path.insert(0,sys.argv.pop(1));"
                 "runpy.run_module('reconcilia_studio.ui.app',run_name='__main__')"
             )
-            workspace = checked_path(root / "workspace" if args.install_dir else root.with_name("Workspace-v3"), local=True)
+            workspace = checked_path(root / "workspace", local=True)
             gui_python = runtime / ".venv/Scripts" / ("pythonw.exe" if sys.executable.lower().endswith("pythonw.exe") else "python.exe")
             gui_args = ["--workspace", str(workspace)]
             if args.lang:

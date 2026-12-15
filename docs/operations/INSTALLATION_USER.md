@@ -25,7 +25,7 @@ Repeat the second command to launch. Use --lang en, tr or fr. If wheels are else
 
 ## State and recovery
 
-The offline runtime uses %LOCALAPPDATA%\Reconcilia\Studio-v3. Both default launches use %LOCALAPPDATA%\Reconcilia\Workspace-v3 for history, sets, settings and recovery. A custom offline --install-dir uses its own workspace subdirectory. Use an explicit --workspace for development. Never point either path at legacy Studio or a shared drive. Keep v2.0.1 installed separately. No automatic migration. Review compatible sets individually before import and rerun preflight. Never edit the same target concurrently.
+The offline runtime uses %LOCALAPPDATA%\Reconcilia\Studio-v3. Offline Studio keeps its history, sets, settings and recovery in Studio-v3\workspace. PyPI Studio uses %LOCALAPPDATA%\Reconcilia\Workspace-v3. Choose one channel per workflow. Histories are independent. A custom offline --install-dir uses its own workspace subdirectory. Use an explicit --workspace for development. Never point either path at legacy Studio or a shared drive. Keep v2.0.1 installed separately. No automatic migration. Review compatible sets individually before import and rerun preflight. Never edit the same target concurrently.
 
 Close both applications before backing up the entire workspace, including SQLite sidecars, journals and backups. Back up workbooks separately. Resolve interrupted transactions in History before changes. Keep the prior kit. Use --repair with the approved wheelhouse for the same v3 kit after backup. Never delete runtime generations or replace a live database to clear an error. Restore only to an isolated location with authorized assistance and verify target hashes first.
 
