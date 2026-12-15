@@ -14,7 +14,7 @@ python -B -m venv .venv
 
 ## Studio offline
 
-Compare SHA-256 for Reconcilia-Studio-3.0.0-TXT.zip and wheels.zip with SHA256SUMS.txt from the same official release. Use Get-FileHash or your approved verification tool. Extract the Studio kit to a fresh local folder. Extract the approved wheel archive into a folder named wheels beside Reconcilia.txt. Keep all license files. From that directory run the following commands with the approved interpreter including venv and pip.
+Compare SHA-256 for Reconcilia-Studio-3.0.0-TXT.zip and wheels.zip with SHA256SUMS.txt from the same official release. Use Get-FileHash or your approved verification tool. Extract the Studio kit to a fresh local folder. Extract the approved wheel archive into a folder named wheels beside the extracted Studio folder (kit/Reconcilia.txt and wheels/*.whl). Keep all license files. From the kit directory run the following commands with the approved interpreter including venv and pip.
 
 ```text
 python -B Reconcilia.txt --check

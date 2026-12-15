@@ -296,7 +296,7 @@ def main() -> int:
         root = checked_path(args.install_dir or legacy.with_name("Studio-v3"), local=True)
         if root.resolve().is_relative_to(legacy.resolve()):
             raise SetupError("Choose a separate Studio-v3 installation directory.")
-        nearby = Path(__file__).parent / "wheels"
+        nearby = Path(__file__).resolve().parent.parent / "wheels"
         if args.wheelhouse is None and nearby.is_dir():
             args.wheelhouse = nearby
         if not args.check:

@@ -20,7 +20,7 @@ python -B -m pip install reconcilia-studio==3.0.0
 reconcilia-studio-gui
 ```
 
-If the project is not listed yet, verify the Studio TXT archive and wheels.zip against the release checksums. Extract wheels into a folder named wheels beside Reconcilia.txt and run `python -B Reconcilia.txt`. Excel users follow the [source preparation instructions](docs/operations/INSTALLATION_USER.md#excel-source-edition). Managed Excel deployments require RT-25 signing and approval.
+If the project is not listed yet, verify the Studio TXT archive and wheels.zip against the release checksums. Extract wheels into a folder named wheels beside the extracted Studio folder and run `python -B Reconcilia.txt`. Excel users follow the [source preparation instructions](docs/operations/INSTALLATION_USER.md#excel-source-edition). Managed Excel deployments require RT-25 signing and approval.
 
 ## Follow the evidence
 
