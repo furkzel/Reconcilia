@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...core.reporting import csv_cell
 from ...i18n import t
 from ..models import MatrixTableModel
 from .charts import ReconciliaChartWidget
@@ -210,6 +211,6 @@ class AnalyticsView(QWidget):
         cols = [c["name"] for c in self._last_payload.get("columns", [])]
         with open(path, "w", newline="", encoding="utf-8") as fh:
             w = csv.writer(fh)
-            w.writerow(cols)
+            w.writerow([csv_cell(c) for c in cols])
             for r in self._last_payload.get("rows", []):
-                w.writerow(["" if x is None else x for x in r])
+                w.writerow([csv_cell(x) for x in r])

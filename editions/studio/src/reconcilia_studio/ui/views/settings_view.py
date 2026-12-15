@@ -69,7 +69,7 @@ class SettingsView(QWidget):
         form.addRow("", self.chk_reduced_motion)
         self.chk_reduced_motion.toggled.connect(self.reduced_motion_changed.emit)
 
-        self.ed_workspace = QLineEdit(str(state.get("workspace", ".reconcilia")))
+        self.ed_workspace = QLineEdit(str(state.get("workspace", ".reconcilia-v3")))
         self.ed_workspace.setReadOnly(True)
         self.lbl_ws = QLabel()
         form.addRow(self.lbl_ws, self.ed_workspace)

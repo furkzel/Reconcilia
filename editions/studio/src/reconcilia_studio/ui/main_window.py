@@ -71,7 +71,7 @@ from .workers import FunctionWorker
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, workspace: str | Path = ".reconcilia", lang: str | None = None, theme: str | None = None) -> None:
+    def __init__(self, workspace: str | Path = ".reconcilia-v3", lang: str | None = None, theme: str | None = None) -> None:
         super().__init__()
         self.workspace = Path(workspace)
         self.engine = ReconciliaTxEngine(self.workspace)
@@ -1784,6 +1784,10 @@ class MainWindow(QMainWindow):
         self._mark_history_dirty()
         self.refresh_transactions()
 
+        tx = res.get("transaction") or {}
+        if tx.get("state") == "COMMITTED_VERIFIED":
+            self._refresh_impact(tx)
+
     def confirm_transfer(self) -> None:
         preflight = self._last_preflight or {}
         if self._busy:
@@ -1840,6 +1844,7 @@ class MainWindow(QMainWindow):
 
     def _apply_rollback_result(self, res: dict[str, Any]) -> None:
         tx = res["transaction"]
+        self._refresh_impact({})
         self.view_recovery.set_result(tx["state"])
         if tx["transaction_id"] == self.view_transfer_ws.receipt_transaction.get("transaction_id"):
             self.view_transfer_ws.update_receipt(res)
@@ -1954,25 +1959,41 @@ class MainWindow(QMainWindow):
         self.view_recovery.set_transactions(txs)
         self._refresh_overview(txs)
 
+    def _receipt_analysis(self, tx: dict[str, Any]) -> dict[str, Any]:
+        from ..core.reporting import report_from_transaction, report_rows
+
+        report = report_from_transaction(tx) if tx.get("state") == "COMMITTED_VERIFIED" else None
+        return {
+            "template_id": "A7", "scope": "verified_receipt", "granularity": "transaction",
+            "transaction_id": tx.get("transaction_id"),
+            "columns": [{"name": t(k, self.lang), "data_type": "TEXT"}
+                        for k in ("rpt_section", "rpt_item", "rpt_value")],
+            "rows": report_rows(report, self.lang) if report else [],
+            "summary_metrics": (report or {}).get("rows") or {},
+        }
+
+    def _refresh_impact(self, tx: dict[str, Any]) -> None:
+        try:
+            self.view_analytics.set_result(self._receipt_analysis(tx))
+        except Exception:
+            # Receipt rendering is outside the verified transaction.
+            self.statusBar().showMessage(t("nav_analytics", self.lang) + " — " + t("operation_failed", self.lang))
+
     def _compute_analytics(
         self, template_id: str, date_col: str, amount_col: str, dev_col: str = "", key_col: str = ""
     ) -> dict[str, Any]:
+        if template_id == "A7":
+            active = (tx for tx in self.engine.list_transactions() if tx.get("state") == "COMMITTED_VERIFIED")
+            return self._receipt_analysis(max(active, key=lambda tx: tx.get("updated_at_utc") or "", default={}))
+        if template_id == "A8":
+            hist = [
+                {"month": str(ev.get("timestamp_utc", ""))[:7], "control_id": cid, "status": st}
+                for ev in self.engine.list_audit_events(500)
+                for cid, st in (ev.get("control_statuses") or {}).items()
+            ]
+            return an_mod.a8_control_trend(hist)
         src = self.state.get("source_path")
         if not src:
-            if template_id == "A7":
-                txs = [
-                    {"event_type": "COMMIT_VERIFIED", "undone": tx.get("state") == "ROLLED_BACK_VERIFIED", "rows": tx.get("written_rows", 0)}
-                    for tx in self.engine.list_transactions()
-                    if tx.get("state") in ("COMMITTED_VERIFIED", "ROLLED_BACK_VERIFIED")
-                ]
-                return an_mod.a7_transfer_impact(txs)
-            if template_id == "A8":
-                hist = [
-                    {"month": str(ev.get("timestamp_utc", ""))[:7], "control_id": cid, "status": st}
-                    for ev in self.engine.list_audit_events(500)
-                    for cid, st in (ev.get("control_statuses") or {}).items()
-                ]
-                return an_mod.a8_control_trend(hist)
             return {}
         bundle = read_dataset_bundle(
             src,
@@ -2014,20 +2035,6 @@ class MainWindow(QMainWindow):
             return an_mod.a5_reporting_delay(dicts, date_col, dev_use, key_col=key_use)
         if template_id == "A6":
             return an_mod.a6_large_losses(dicts, key_use, amount_col)
-        if template_id == "A7":
-            txs = [
-                {"event_type": "COMMIT_VERIFIED", "undone": tx.get("state") == "ROLLED_BACK_VERIFIED", "rows": tx.get("written_rows", 0)}
-                for tx in self.engine.list_transactions()
-                if tx.get("state") in ("COMMITTED_VERIFIED", "ROLLED_BACK_VERIFIED")
-            ]
-            return an_mod.a7_transfer_impact(txs)
-        if template_id == "A8":
-            hist = [
-                {"month": str(ev.get("timestamp_utc", ""))[:7], "control_id": cid, "status": st}
-                for ev in self.engine.list_audit_events(500)
-                for cid, st in (ev.get("control_statuses") or {}).items()
-            ]
-            return an_mod.a8_control_trend(hist)
         if template_id == "A9":
             return an_mod.a9_frequency_severity(dicts, date_col, amount_col, key_col=key_use)
         return an_mod.a1_profile(headers, rows)

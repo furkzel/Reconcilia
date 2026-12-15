@@ -156,6 +156,16 @@ class ReconciliaChartWidget(QWidget):
             items = [(str(r[1]), float(r[2])) for r in rows[:12] if len(r) > 2 and r[2] is not None]
             self.set_bar_data(title, [k for k, _ in items], [v for _, v in items])
             return
+        if res.get("scope") == "verified_receipt":
+            counts = res.get("summary_metrics") or {}
+            keys = [k for k in ("read", "excluded_by_filters", "eligible", "written", "verified")
+                    if counts.get(k) is not None]
+            if keys:
+                self.set_bar_data(t("A7", self.lang), [t("rpt_rows_" + k, self.lang) for k in keys],
+                                  [float(counts[k]) for k in keys])
+            else:
+                self.set_empty(title)
+            return
         if tid == "A7":
             items = [(f'{t("set_panel", self.lang)} {r[0]}', float(r[2])) for r in rows if len(r) > 2 and r[2] is not None]
             self.set_bar_data(title, [k for k, _ in items], [v for _, v in items])

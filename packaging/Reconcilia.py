@@ -292,7 +292,13 @@ def main() -> int:
             raise SetupError("Windows x64 is required.")
         if sys.version_info[:2] not in {(3, 12), (3, 13), (3, 15)}:
             raise SetupError("Approved Windows x64 CPython 3.12, 3.13, or 3.15 is required.")
-        root = checked_path(args.install_dir or Path(os.environ["LOCALAPPDATA"]) / "Reconcilia/Studio", local=True)
+        legacy = Path(os.environ["LOCALAPPDATA"]) / "Reconcilia/Studio"
+        root = checked_path(args.install_dir or legacy.with_name("Studio-v3"), local=True)
+        if root.resolve().is_relative_to(legacy.resolve()):
+            raise SetupError("Choose a separate Studio-v3 installation directory.")
+        nearby = Path(__file__).parent / "wheels"
+        if args.wheelhouse is None and nearby.is_dir():
+            args.wheelhouse = nearby
         if not args.check:
             root.mkdir(parents=True, exist_ok=True)
         if args.check and not root.exists():
@@ -303,6 +309,8 @@ def main() -> int:
             return 0
         with installation_lock(root):
             info = load_identity(root)
+            if info and info["version"].split(".")[0] != metadata["version"].split(".")[0]:
+                raise SetupError("This installation belongs to another major version.")
             current = info and (info["source_commit"], info["version"]) == (metadata["source_commit"], metadata["version"])
             if args.repair and not info:
                 raise SetupError("Run initial setup before repair.")

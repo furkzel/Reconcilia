@@ -54,7 +54,7 @@ def _load_or_build_plan(args: argparse.Namespace, src_path: Path, tgt_path: Path
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="reconcilia-studio", description="Reconcilia Studio CLI")
     ap.add_argument("--lang", choices=SUPPORTED_LANGS)
-    ap.add_argument("--workspace", default=".reconcilia", help="Transaction & ledger directory")
+    ap.add_argument("--workspace", default=".reconcilia-v3", help="Transaction & ledger directory")
     ap.add_argument("--json", action="store_true", help="Machine-readable JSON output")
 
     sub = ap.add_subparsers(dest="cmd", required=True)

@@ -280,13 +280,20 @@ def format_report_text(report: dict[str, Any], lang: str) -> str:
     return "\n".join(lines) + "\n"
 
 
+def csv_cell(value: Any) -> str:
+    text = "" if value is None else str(value)
+    if text.startswith(("\t", "\r", "\n")) or (text.lstrip().startswith(("=", "+", "-", "@")) and not _is_number(text)):
+        return "'" + text
+    return text
+
+
 def format_report_csv(report: dict[str, Any], lang: str) -> str:
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator="\n")
     writer.writerow([t("rpt_section", lang), t("rpt_item", lang), t("rpt_value", lang)])
     for row in report_rows(report, lang):
         # Neutralize spreadsheet formula triggers in exported text.
-        writer.writerow([("'" + c) if c[:1] in "=+-@" and not _is_number(c) else c for c in row])
+        writer.writerow([csv_cell(c) for c in row])
     return buf.getvalue()
 
 
@@ -315,6 +322,7 @@ def write_report_xlsx(report: dict[str, Any], path: str | Path, lang: str) -> Pa
         ws.set_column(0, 0, 22)
         ws.set_column(1, 1, 38)
         ws.set_column(2, 2, 70)
+        ws.autofilter(0, 0, i, 2)
         ws.freeze_panes(1, 0)
     finally:
         wb.close()
