@@ -1,10 +1,12 @@
-# MP-NETWORK-3.0.1 · HOLD
+# MP-NETWORK-3.0.1 · Kararlı sürüm yayımlandı
 
-**DO NOT UPLOAD.** Gerçek SMB/UNC kabulü **NOT_RUN — OWNER DEFERRED**. Ürün sahibi uygulamayı kabul etti ve kurumsal ortam doğrulamasını yayın sonrasına bıraktı. Bu karar yayın engelini gerçek ağ denemeleri için kaldırdı. RT-25 imzası ve yönetilen iş istasyonu onayı yok.
+[GitHub v3.0.1](../../../../releases/tag/v3.0.1) en güncel kararlı sürüm. Kaynak ve etiket `5ea18dc1c68be07b9db214fddb3e0da88a5bd0ce`. [Bakım dalı](../../../../actions/runs/50996486985), [v3-final](../../../../actions/runs/50997146999) ve [etiket](../../../../actions/runs/50997448904) CI kontrolleri geçti. [Pages dağıtımı](../../../../actions/runs/50997510333) tamamlandı. Canlı manifestteki beş bağlantı ve indirilen altı dosyanın SHA-256 değerleri doğrulandı. Önceki sürümler, etiketler ve dosyalar korundu. Özel mülkiyet lisansı değişmedi.
 
-**Yayın engeli** [GitHub CI 50993219500](../../../../actions/runs/50993219500) Studio aşamasında başarısız oldu. 193 test geçti, dört test kaldı. İki testte değişen kaynak durduruldu ancak beklenen K14 yerine K16 ApprovalStaleError döndü. Değiştirme hatası testinde os.replace işlevi varsayılan argümana önceden bağlandığı için taklit edilen PermissionError oluşmadı. Hedefin o koşulda korunması bu testle doğrulanamadı. Linux koşusunda Windows UNC örneği için beklenen OSError oluşmadı. Bu son deneme gerçek bir SMB bağlantısı kullanmadı. Ayrıntılar failed-ci.log dosyasında.
+**Gerçek SMB/UNC kabulü · NOT_RUN — OWNER DEFERRED.** Ürün sahibi kurumsal ağ doğrulamasını yayın sonrasına bıraktı. RT-25 imzası ve yönetilen iş istasyonu onayı yok.
 
-Kaynak dalı `fix/v3.0.1-network`, paket commit’i `3df5684dbe1e1077c73b18dd924d0a75db2d940d`. Uzak varsayılan dal v3-final, başlangıç 27652660bbf8e16297f7061d6a23ae3038c80405, sorguda koruma kapalıydı. [v3.0.0](../../../../releases/tag/v3.0.0) e9f6abdbddc424d362e752a2338426a1ed2e6b1c ve [v2.0.1](../../../../releases/tag/v2.0.1) dahil eski etiketler ve varlıklar değiştirilmedi. Paket commit’i uzak bakım dalına gönderildi. Varsayılan dal güncellemesi, v3.0.1 etiketi, GitHub yayını, [Pages](../../../../actions/workflows/pages-deploy.yml) dağıtımı ve PyPI yüklemesi yapılmadı. Ön durum kayıtları tags.txt, releases.json, branch.json, site.json ve pypi.json. Sitede ve PyPI’da görülen sürüm 3.0.0.
+[İlk CI koşusunda](../../../../actions/runs/50993219500) dört Studio testi başarısız oldu. Kaynak değişimi artık K14 SourceChangedError üretiyor. Dosya değiştirme işlevi çağrı anında seçiliyor. POSIX sistemlerinde UNC yolu mutlak yola dönüştürülmeden önce reddediliyor. Testler değiştirilmedi. Dört test Windows ve Linux CI üzerinde geçti. Kilit protokolü değişmedi.
+
+**PyPI · READY FOR OWNER UPLOAD.** [Yükleme kılavuzu](../release/PYPI_UPLOAD.md) güncel dosyaları ve doğrulama komutlarını içeriyor. Yükleme yapılmadı.
 
 ## Değişiklik ve sınırlar
 
@@ -16,7 +18,7 @@ Her hedef için tek yazıcı kullanın. Bulut eşitleme, WebDAV, bağlantı nokt
 
 ## Kabul kanıtı
 
-Yollar aksi belirtilmedikçe `.local/v3.0.1/` altındadır.
+Yollar aksi belirtilmedikçe `.local/v3.0.1/` altındadır. Yerel Excel ve ilk Studio kabul kayıtları düzeltme öncesine aittir. Son paket ve regresyon kayıtları repaired/ altındadır.
 
 | Deneme | Sonuç ve kanıt |
 |---|---|
@@ -26,22 +28,22 @@ Yollar aksi belirtilmedikçe `.local/v3.0.1/` altındadır.
 | UNC, farklı adlarla kilit, ağda Excel sahipliği ve erişim reddi | NOT_RUN — OWNER DEFERRED · ağda seçim, sürükleme, kayıt, kesinti ve yeniden bağlanma da sınanmadı. |
 | Yerel kilit ve parite | PASS · native2.log ve parity-final.log, üç test. Excel'in yazılabilir hedefi, Excel sahibine karşı Studio, iki yönde yan kilit ve üç motorun ortak vektörleri. SMB K26 yalnız Studio ve referans bağlamında sınandı. |
 | Hata ve kurtarma | PASS · studio.log, 62 test geçti, üç motor testi ayrıca koşuldu. K14 eski hedefi durdurdu. Yazım sonrası hata doğrulanmış geri alma ile, değiştirme sırasında bağımsız değişim belirsiz durumla sonuçlandı. İkinci durumda yabancı veri korundu. Yerel kilit, CLI, UI, eşitleme ve uzak çalışma alanı retleri dahil. |
-| Taşınabilir kontroller | PASS · portable-final.log, kaynak, 26 araç testi, 2 eski model testi, 3 sözleşme ve depo hijyeni. İlk hijyen koşusundaki pytest önbellekleri .local altına taşındı. |
-| Paket | PASS · Windows x64 CPython 3.13.17. install.log çevrimdışı kurulum ve kontrol, pip.log temiz wheel ve pip check, cli.log yardım, offgui.log ve wheelgui.log ekran dışı MainWindow. twine-final.log iki strict PASS. 3.12 ve 3.15 yeniden sınanmadı. 3.14 hariç. Mevcut kullanıcı çalışma alanında yükseltme yapılmadı. |
+| Son kontroller | PASS · repaired/regression.log ve repaired/portable.log. Dört regresyon, 26 araç testi, iki eski model testi, üç sözleşme ve depo hijyeni. |
+| Son paketler | PASS · Windows x64 CPython 3.13.17. Çevrimdışı kurulum ve kontrol, temiz wheel, pip check, CLI yardımı, iki ekran dışı GUI açılışı ve strict Twine. 3.12 ve 3.15 yeniden sınanmadı. 3.14 hariç. |
 
 ## Dosyalar
 
-İlk altı dosya `final/`, son ikisi `pypi/dist/` altında. `site-candidate/` yerel önizleme. Yaklaşık 1,50 GiB ölçüldü. Mevcut .venv-studio, .venv-excel, v3-final/publish ve önceki sekiz kilitli wheel kullanıldı. Önceki kurulumu korumak için temiz wheel ortamı verify ve kitin oluşturduğu offline çalışma zamanı ayrıldı. İlk çalışma kopyasının satır sonu farkı nedeniyle son paketler Git arşivinden üretildi. Yalnız aşağıdaki özetler geçerlidir. 50 modül iki kurulum ve üç dağıtımda bayt düzeyinde aynı.
+İlk altı dosya `final/`, son ikisi `pypi/dist/` altında. Paketler etiketlenen kaynaktan üretildi. İki kurulumdaki 50 modül wheel, sdist ve TXT kitiyle eşleşti. Mevcut sekiz kilitli bağımlılık ve yayın araçları kullanıldı. Test kurulumları ve önceki kanıtlarla yaklaşık 2,52 GiB. Yalnız aşağıdaki özetler geçerlidir.
 
 ```text
-4706192f6dcef031c3aa50fdac250f38f3e6128d57f35814371a42c2971e4ae6 Reconcilia-Excel-3.0.1-TXT.zip
-8b8cec5c7cf97bb4f94977ac9631b3ec905c56937e58295c508467d65878798d Reconcilia-Studio-3.0.1-TXT.zip
+9affcdb6b159dc4c1ed61f66a1f19bb4f9b7e7e5ad7022beebfdc6f261317262 Reconcilia-Excel-3.0.1-TXT.zip
+00a400eb3fe0c55709f618301c21458a6516fa8ea1f84c4129d341053723753e Reconcilia-Studio-3.0.1-TXT.zip
 30fdbcccc95eab7184f090c7eca8b7af1e008b9dc38e90d25e1db4cad78164dc CHANGELOG.txt
 2b408124dbe63db4fd00414125ff39bb163354787c5ae33ea516abed2593abe4 wheels.zip
-5d89c4da3ed63e022caf4521c897c90211efc07e88dff61f8dbe50dbfe585165 VERSION.json
-b617c862054939a046c3bdf51d69f2c23e5318c880e966f50f67dcb7d8899b97 SHA256SUMS.txt
-0d39761c15e72b8db88e777ae0bdefc309e11879511830224b8e62fe63080fb7 reconcilia_studio-3.0.1-py3-none-any.whl
-7355725e7066e31293aebe3735496d456d24c77ecda81bac97e8b05dde9ee9ca reconcilia_studio-3.0.1.tar.gz
+c50538d173ffe3f0f534dd88de91625ca88d7d04447cdc3985579f9bb2b20325 VERSION.json
+31e55426fa3d119a3d4f581d9d51ec3701ee0d5d7da52174f4986852c255af85 SHA256SUMS.txt
+6722778770ae90a373228d35bbc8ff6424b628c203cf3c484fcae1cc23b8b6e3 reconcilia_studio-3.0.1-py3-none-any.whl
+f6356bc76579687bd9b3a1cad9f62f23745732fd102ff7555531e3252f8e2a9e reconcilia_studio-3.0.1.tar.gz
 ```
 
 ## Ürün sahibinin yayın sonrası ağ doğrulaması
@@ -51,7 +53,7 @@ Yalnız yetkili, boş ve silinebilir test kökünü mevcut eşlenmiş sürücü 
 ```powershell
 $env:RECONCILIA_SMB_TEST_ROOT = Read-Host 'Onaylı eşlenmiş test kökü'
 $d = '.local/v3.0.1'
-& "$d/verify/Scripts/python.exe" -B "$d/accept.py" --smb
+& "$d/repaired/verify/Scripts/python.exe" -B "$d/accept.py" --smb
 if ($LASTEXITCODE) { throw 'SMB HOLD' }
 $env:PYTHONPATH = "$PWD/editions/studio/src;$PWD"
 & .local/.venv-studio/Scripts/python.exe -B "$d/alias.py"
@@ -62,7 +64,3 @@ Get-Content "$d/panel.txt"
 1. Her denemede yeni sentetik dosyalar kullanın. Panelin yerel kopyasında ve Studio’da fixture/source_2026_01.xlsx (Veri) ile fixture/target.xlsx (Ana) dosyalarının kopyalarını yerel, eşlenmiş ve aynı UNC yollarıyla seçin. Doğrudan giriş, göz atma ve mevcut sürükle bırak akışını deneyin. POLNO anahtar, TUTAR tutar, dönem 2026-01, TRY. Excel'de paneli Evet yapın. Ön kontrol, onay, ekleme ve kapatıp yeniden açma sonunda 3 satır, 215,75 TRY, sıfır fark ve değişmemiş kaynak SHA-256 beklenir.
 2. alias.py, test_native_target_lock.py yordamını iki yönde çalıştırır. Yerel panel kopyası kullanır. Excel ve Studio aynı sentetik hedefi eşlenmiş ve UNC adlarından açar. İki yönde ikinci kilit reddedilmeli. Excel tek başına yazabilmeli. Açık Excel hedefinde Studio yazamamalı. Hedef baytları aynı kalmalı. İki ağ betiği gerçek paylaşımda henüz çalıştırılmadı.
 3. Salt okunur sentetik kopyada, onaydan sonra değiştirilmiş hedefte ve kontrollü hata enjeksiyonunda başarı verilmediğini kontrol edin. Paylaşımı kesmeyin. Yalnız oluşturulan test dosyalarını doğruladıktan sonra kaldırın. Gerçek SMB sonuçlarını kaydedin. Başarısızlıkta durun.
-
-## Yayın ve PyPI
-
-Sekiz SHA-256 özeti teslim kaydıyla eşleşti. Dosyalar yeniden üretilmedi. Başarısız CI kontrolleri çözümlenmeden bu dosyaları yayımlamayın. Kaynak değişirse mevcut paketler ve özetler yeni commit için geçerli sayılmaz. [Manuel yükleme kılavuzu](../release/PYPI_UPLOAD.md) yalnız onaylı sürüm içindir.

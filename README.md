@@ -11,6 +11,8 @@
 | Studio | A native desktop workflow, saved sets, independent read-back, local audit and recovery | Windows x64 Python package or TXT kit and approved wheels |
 | Excel | A workbook-native workflow with VBA controls, history and analysis | Independent TXT source kit for authorized preparation in Windows Excel |
 
+Real SMB/UNC acceptance is **NOT_RUN — OWNER DEFERRED**. Validate the intended share with disposable files before operational use. Use the offline kit until the owner publishes 3.0.1 on PyPI.
+
 ## Start with a copy
 
 Use 64-bit Windows CPython 3.12, 3.13 or 3.15 in an isolated environment. Version 3.14 is excluded.

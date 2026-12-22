@@ -4,7 +4,7 @@ For internal evaluation on Windows x64. Follow local policy for every source, wh
 
 ## Studio online
 
-Use a dedicated environment with approved 64-bit CPython 3.12, 3.13 or 3.15. Skip 3.14. If [PyPI](https://pypi.org/project/reconcilia-studio/) has no listing yet, use the offline release.
+Use a dedicated environment with approved 64-bit CPython 3.12, 3.13 or 3.15. Skip 3.14. Until 3.0.1 appears on [PyPI](https://pypi.org/project/reconcilia-studio/), use the [offline release](../../../../releases/tag/v3.0.1).
 
 ```powershell
 python -B -m venv .venv
