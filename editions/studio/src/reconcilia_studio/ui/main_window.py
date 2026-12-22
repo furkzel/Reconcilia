@@ -1031,7 +1031,7 @@ class MainWindow(QMainWindow):
         dialog.exec()
 
     def retranslate_ui(self) -> None:
-        self.setWindowTitle(t("app_title", self.lang) + " · 3.0.0")
+        self.setWindowTitle(t("app_title", self.lang) + " · 3.0.1")
         self.lbl_title.setText(t("app_name", self.lang))
         nav_keys = [
             "nav_overview",

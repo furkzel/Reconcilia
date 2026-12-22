@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "reconcilia-studio"
-version = "3.0.0"
+version = "3.0.1"
 license = "LicenseRef-Proprietary"
 license-files = ["LICENSE.txt", "NOTICE.md", "THIRD_PARTY_LICENSES.md", "LGPL*.txt", "GPL-3.0.txt"]
 classifiers = [

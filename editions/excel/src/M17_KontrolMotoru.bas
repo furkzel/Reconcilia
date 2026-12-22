@@ -79,6 +79,11 @@ Public Function K26DepolamaUygunMu(ByVal wb As Workbook, ByRef sebep As String) 
         sebep = "Hedef dosya salt okunur acilmis; yazma engellendi (K26)."
         Exit Function
     End If
+    If KilitYolunuDogrula(wb) = "" Then
+        sebep = "K26: Yerel panel, hedef yolu, SMB protokolu veya kilit durumu dogrulanamadi."
+        Exit Function
+    End If
+    sebep = IIf(Left$(DosyaKimlikYolu(wb.FullName), 2) = "\\", "smb_unc", "local_ntfs")
     K26DepolamaUygunMu = True
 End Function
 

@@ -5,6 +5,10 @@ Private Declare PtrSafe Function CreateFileW Lib "kernel32" (ByVal fileName As L
     ByVal shareMode As Long, ByVal security As LongPtr, ByVal disposition As Long, ByVal flags As Long, _
     ByVal templateFile As LongPtr) As LongPtr
 Private Declare PtrSafe Function CloseHandle Lib "kernel32" (ByVal handle As LongPtr) As Long
+Private Declare PtrSafe Function WNetGetConnectionW Lib "mpr.dll" (ByVal localName As LongPtr, _
+    ByVal remoteName As LongPtr, ByRef length As Long) As Long
+Private Declare PtrSafe Function GetFileInformationByHandleEx Lib "kernel32" (ByVal h As LongPtr, _
+    ByVal infoClass As Long, ByRef buffer As Long, ByVal size As Long) As Long
 Private Declare PtrSafe Function GetDriveTypeW Lib "kernel32" (ByVal root As LongPtr) As Long
 Private Declare PtrSafe Function GetLongPathNameW Lib "kernel32" (ByVal shortPath As LongPtr, _
     ByVal longPath As LongPtr, ByVal bufferSize As Long) As Long
@@ -27,6 +31,7 @@ End Type
 Private Declare PtrSafe Function GetFileInformationByHandle Lib "kernel32" (ByVal handle As LongPtr, _
     ByRef fileInfo As WinFileInfo) As Long
 Private g_HedefKilitleri As Sozluk
+Private g_DiskIzleri As Sozluk
 
 
 ' ============================================================
@@ -365,39 +370,114 @@ End Sub
 '  ANA DOSYA KILIDI (M12)
 ' ------------------------------------------------------------
 
-Private Function KilitYolunuDogrula(ByVal wb As Workbook) As String
+Public Function DosyaKimlikYolu(ByVal yol As String) As String
+    Dim ag As String, n As Long, tip As Long
+    If Left$(yol, 4) = "\\?\" Or Left$(yol, 4) = "\\.\" Then Exit Function
+    If Left$(yol, 2) = "\\" Then
+        DosyaKimlikYolu = yol
+    ElseIf Mid$(yol, 2, 2) = ":\" Then
+        tip = GetDriveTypeW(StrPtr(Left$(yol, 3)))
+        If tip = 3 Then
+            DosyaKimlikYolu = yol
+        ElseIf tip = 4 Then
+            n = 32768
+            ag = String$(n, vbNullChar)
+            If WNetGetConnectionW(StrPtr(Left$(yol, 2)), StrPtr(ag), n) <> 0 Then Exit Function
+            If Left$(ag, 2) <> "\\" Then Exit Function
+            DosyaKimlikYolu = Left$(ag, InStr(ag, vbNullChar) - 1) & Mid$(yol, 3)
+        End If
+    End If
+End Function
+
+Private Function GuvenliKonum(ByVal yol As String) As Boolean
+    Dim tur As Variant, n As Long, kok As Long, oz As Long
+    If Len(yol) = 0 Then Exit Function
+    For Each tur In Array("onedrive", "sharepoint", "dropbox", "google drive", "icloud", "davwwwroot")
+        If InStr(1, yol, CStr(tur), vbTextCompare) > 0 Then Exit Function
+    Next tur
+    kok = 3
+    If Left$(yol, 2) = "\\" Then
+        kok = InStr(3, yol, "\")
+        If kok < 4 Then Exit Function
+        kok = InStr(kok + 1, yol, "\")
+        If kok = 0 Then Exit Function
+    End If
+    Do
+        oz = GetFileAttributesW(StrPtr(yol))
+        If oz = -1 Or (oz And &H400) <> 0 Then Exit Function
+        n = InStrRev(yol, "\")
+        If n <= kok Then Exit Do
+        yol = Left$(yol, n - 1)
+    Loop
+    GuvenliKonum = True
+End Function
+
+Public Function YerelPanelUygun() As Boolean
+    Dim yol As String
+    yol = DosyaKimlikYolu(ThisWorkbook.FullName)
+    If Left$(yol, 2) = "\\" Then Exit Function
+    YerelPanelUygun = GuvenliKonum(yol)
+End Function
+
+Public Function DiskKimligi(ByVal wb As Workbook) As String
+    Dim h As LongPtr, bilgi As WinFileInfo, yol As String, ok As Long
+    Dim protokol(0 To 63) As Long
+    yol = DosyaKimlikYolu(wb.FullName)
+    If Not GuvenliKonum(yol) Then Exit Function
+    h = CreateFileW(StrPtr(yol), 0, 7, 0, 3, &H80, 0)
+    If h = -1 Then Exit Function
+    ok = GetFileInformationByHandle(h, bilgi)
+    If Left$(yol, 2) = "\\" Then
+        If GetFileInformationByHandleEx(h, 13, protokol(0), 256) = 0 Then ok = 0
+        If protokol(1) <> &H20000 Then ok = 0
+    End If
+    CloseHandle h
+    If ok = 0 Or bilgi.Links <> 1 Then Exit Function
+    DiskKimligi = LCase$(yol) & "|" & bilgi.Volume & "|" & bilgi.IndexHigh & "|" & bilgi.IndexLow & "|" & _
+                  bilgi.SizeHigh & "|" & bilgi.SizeLow & "|" & bilgi.WriteHigh & "|" & bilgi.WriteLow
+End Function
+
+Public Sub KilitDurumunuDogrula(ByVal wb As Workbook, ByVal kayitOncesi As Boolean)
+    Dim h As LongPtr, bilgi As WinFileInfo
+    h = g_HedefKilitleri.Item(wb.FullName)
+    If GetFileInformationByHandle(h, bilgi) = 0 Then Err.Raise vbObjectError + 1132, , "K26: Kilit kayboldu."
+    If kayitOncesi Then
+        If DiskKimligi(wb) <> g_DiskIzleri.Item(wb.FullName) Then Err.Raise vbObjectError + 1133, , "K14: Diskteki hedef degisti."
+    End If
+End Sub
+
+Private Function KilitYok(ByVal yol As String) As Boolean
+    If GetFileAttributesW(StrPtr(yol)) = -1 Then KilitYok = (Err.LastDllError = 2)
+End Function
+
+Public Function KilitYolunuDogrula(ByVal wb As Workbook) As String
     Dim yol As String, kisaYol As String, tamYol As String, yolParcasi As String
     Dim ayirac As Long, uzunluk As Long, nitelik As Long, tur As Variant
     Dim targetHandle As LongPtr, info As WinFileInfo, readInfo As Long
     If wb Is Nothing Then Exit Function
     If wb.ReadOnly Or Len(wb.Path) = 0 Then Exit Function
-    kisaYol = wb.FullName
-    If Mid$(kisaYol, 2, 2) <> ":\" Then Exit Function
-    If GetDriveTypeW(StrPtr(Left$(kisaYol, 3))) <> 3 Then Exit Function
+    Dim protokol(0 To 63) As Long
+    If Not YerelPanelUygun() Then Exit Function
+    kisaYol = DosyaKimlikYolu(wb.FullName)
+    If Not GuvenliKonum(kisaYol) Then Exit Function
     tamYol = String$(32768, vbNullChar)
     uzunluk = GetLongPathNameW(StrPtr(kisaYol), StrPtr(tamYol), Len(tamYol))
     If uzunluk = 0 Or uzunluk >= Len(tamYol) Then Exit Function
     tamYol = Left$(tamYol, uzunluk)
-    For Each tur In Array("onedrive", "sharepoint", "dropbox", "google drive", "icloud")
-        If InStr(1, tamYol, CStr(tur), vbTextCompare) > 0 Then Exit Function
-    Next tur
-    yolParcasi = tamYol
-    Do
-        nitelik = GetFileAttributesW(StrPtr(yolParcasi))
-        If nitelik = -1 Or (nitelik And &H400) <> 0 Then Exit Function
-        ayirac = InStrRev(yolParcasi, "\")
-        If ayirac <= 3 Then Exit Do
-        yolParcasi = Left$(yolParcasi, ayirac - 1)
-    Loop
+    If Not GuvenliKonum(tamYol) Then Exit Function
     targetHandle = CreateFileW(StrPtr(tamYol), 0, 7, 0, 3, &H80, 0)
     If targetHandle = -1 Then Exit Function
     readInfo = GetFileInformationByHandle(targetHandle, info)
+    If Left$(tamYol, 2) = "\\" Then
+        If GetFileInformationByHandleEx(targetHandle, 13, protokol(0), 256) = 0 Then readInfo = 0
+        If protokol(1) <> &H20000 Then readInfo = 0
+    End If
     CloseHandle targetHandle
     If readInfo = 0 Or info.Links <> 1 Then Exit Function
     ayirac = InStrRev(tamYol, "\")
     yol = Left$(tamYol, ayirac) & "." & Mid$(tamYol, ayirac + 1)
-    If GetFileAttributesW(StrPtr(tamYol & KILIT_UZANTI)) <> -1 Then Exit Function
-    If GetFileAttributesW(StrPtr(yol & ".reconcilia.lock")) <> -1 Then Exit Function
+    If Not KilitYok(tamYol & KILIT_UZANTI) Then Exit Function
+    If Not KilitYok(yol & ".reconcilia.lock") Then Exit Function
     yol = yol & ".reconcilia-v1.lock"
     nitelik = GetFileAttributesW(StrPtr(yol))
     If nitelik <> -1 And (nitelik And &H400) <> 0 Then Exit Function
@@ -408,7 +488,15 @@ Private Function HedefKilidiAc(ByVal wb As Workbook) As LongPtr
     Dim yol As String
     HedefKilidiAc = -1
     yol = KilitYolunuDogrula(wb)
-    If yol <> "" Then HedefKilidiAc = CreateFileW(StrPtr(yol), &HC0000000, 0, 0, 4, &H80, 0)
+    Dim h As LongPtr, bilgi As WinFileInfo
+    If yol = "" Then Exit Function
+    h = CreateFileW(StrPtr(yol), &HC0000000, 0, 0, 4, &H200080, 0)
+    If h = -1 Then Exit Function
+    If GetFileInformationByHandle(h, bilgi) = 0 Or bilgi.Links <> 1 Or (bilgi.Attributes And &H400) <> 0 Then
+        CloseHandle h
+        Exit Function
+    End If
+    HedefKilidiAc = h
 End Function
 
 Public Function KilitBaskasinda(ByVal wb As Workbook, ByRef sahip As String, ByRef zaman As String) As Boolean
@@ -417,9 +505,16 @@ Public Function KilitBaskasinda(ByVal wb As Workbook, ByRef sahip As String, ByR
     sahip = "Baska oturum, erisim engeli veya dogrulanamayan konum"
     KilitBaskasinda = True
     On Error GoTo Son
-    handle = HedefKilidiAc(wb)
-    If handle = -1 Then Exit Function
-    CloseHandle handle
+    Dim aday As String
+    aday = KilitYolunuDogrula(wb)
+    If aday = "" Then Exit Function
+    If GetFileAttributesW(StrPtr(aday)) = -1 Then
+        If Err.LastDllError <> 2 Then Exit Function
+    Else
+        handle = CreateFileW(StrPtr(aday), &HC0000000, 0, 0, 3, &H80, 0)
+        If handle = -1 Then Exit Function
+        CloseHandle handle
+    End If
     KilitBaskasinda = False
     sahip = ""
 Son:
@@ -427,12 +522,17 @@ End Function
 
 Public Function KilitAl(ByVal wb As Workbook) As String
     Dim handle As LongPtr
-    KilitAl = "Hedef kilitli, salt okunur veya yerel konumu dogrulanamadi."
+    KilitAl = "Hedef kilitli, salt okunur veya yerel/SMB konumu dogrulanamadi."
     On Error GoTo Hata
     If g_HedefKilitleri Is Nothing Then Set g_HedefKilitleri = New Sozluk
     If g_HedefKilitleri.Exists(wb.FullName) Then Exit Function
     handle = HedefKilidiAc(wb)
     If handle = -1 Then Exit Function
+    Dim iz As String
+    iz = DiskKimligi(wb)
+    If iz = "" Then GoTo Hata
+    If g_DiskIzleri Is Nothing Then Set g_DiskIzleri = New Sozluk
+    g_DiskIzleri.Item(wb.FullName) = iz
     g_HedefKilitleri.Add wb.FullName, handle
     KilitAl = ""
     Exit Function
@@ -448,4 +548,5 @@ Public Sub KilitBirak(ByVal wb As Workbook)
     handle = g_HedefKilitleri.Item(yol)
     CloseHandle handle
     g_HedefKilitleri.Remove yol
+    g_DiskIzleri.Remove yol
 End Sub

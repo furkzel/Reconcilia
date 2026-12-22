@@ -221,7 +221,9 @@ End Sub
 
 Public Sub KitabiKaliciKaydet(ByVal wb As Workbook)
     If wb.ReadOnly Or wb.Path = "" Then Err.Raise vbObjectError + 1121, , "Workbook is read-only or unsaved."
+    If Not wb Is ThisWorkbook Then KilitDurumunuDogrula wb, True
     wb.Save
+    If Not wb Is ThisWorkbook Then KilitDurumunuDogrula wb, False
     If Not wb.Saved Then Err.Raise vbObjectError + 1122, , "Excel did not complete the workbook save."
 End Sub
 
@@ -266,6 +268,8 @@ Public Sub GunlukKaydet(ByVal txId As String, ByVal hedefYol As String, ByVal du
     Dim zaman As String
     Dim aktifYol As String, kilitliDurum As Boolean
 
+    hedefYol = DosyaKimlikYolu(hedefYol)
+    If hedefYol = "" Then Err.Raise vbObjectError + 1130, , "Hedef yolu dogrulanamadi."
     zaman = GunlukUtcMetni()
     aktifYol = GunlukAktifYolu(hedefYol)
     kilitliDurum = (durum = "COMMITTING" Or durum = "ROLLBACK_IN_PROGRESS" Or durum = "UNCERTAIN_REQUIRES_RECOVERY")
@@ -298,6 +302,8 @@ Public Function BekleyenKurtarmaNotu(ByVal hedefYol As String) As String
     Dim v As String
     If hedefYol = "" Or InStr(hedefYol, "://") > 0 Then Exit Function
     On Error GoTo Hata
+    hedefYol = DosyaKimlikYolu(hedefYol)
+    If hedefYol = "" Then GoTo Hata
     v = BellekOku("TX_ACTIVE|" & BH(hedefYol))
     If v <> "" Then
         BekleyenKurtarmaNotu = v
@@ -311,6 +317,9 @@ End Function
 
 
 Private Function GunlukKlasoru(ByVal hedefYol As String) As String
+    If DosyaKimlikYolu(hedefYol) = "" Then Err.Raise vbObjectError + 1130, , "Hedef yolu dogrulanamadi."
+    If Not YerelPanelUygun() Then Err.Raise vbObjectError + 1131, , "Yerel panel gerekli."
+    If Left$(DosyaKimlikYolu(hedefYol), 2) = "\\" Then hedefYol = ThisWorkbook.FullName
     GunlukKlasoru = Left$(hedefYol, InStrRev(hedefYol, "\")) & ".reconcilia-journal"
 End Function
 

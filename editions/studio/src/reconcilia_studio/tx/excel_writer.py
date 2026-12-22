@@ -10,6 +10,8 @@ from __future__ import annotations
 import datetime as dt
 import importlib
 import os
+import uuid
+from collections.abc import Callable
 import re
 import shutil
 import zipfile
@@ -147,56 +149,57 @@ def _sums(expected: ExpectedOutput, amount_target_cols: list[int]) -> dict[int, 
 
 def write_generated_workbook(
     output_path: str | Path, sheet_name: str, headers: list[str], expected: ExpectedOutput, *,
+    publish: Callable[[Path, Path], None] = os.replace,
     amount_target_cols: list[int] | None = None,
 ) -> ExportResult:
     """Mode 1 (Generate): a fresh workbook, written to a temporary name and atomically moved into place."""
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out.with_name(f".{out.stem}.{os.getpid()}.tmp{out.suffix}")
+    tmp = out.with_name(f".{out.stem}.{uuid.uuid4().hex}.tmp{out.suffix}")
     amt = set(amount_target_cols or [])
-    wb = xlsxwriter.Workbook(str(tmp), {"constant_memory": True, "strings_to_urls": False,
-                                        "strings_to_formulas": False, "strings_to_numbers": False})
     try:
-        ws = wb.add_worksheet(sheet_name[:31] or "Data", worksheet_class=_exact_worksheet_class())
-        hdr_fmt = wb.add_format({"bold": True, "bg_color": "#1E293B", "font_color": "#FFFFFF"})
-        fmts = {
-            "text": wb.add_format({"num_format": "@"}),
-            "text_qp": wb.add_format({"num_format": "@", "quote_prefix": True}),
-            "qp": wb.add_format({"quote_prefix": True}),
-            "amount": wb.add_format({"num_format": "#,##0.00"}),
-            "date": wb.add_format({"num_format": "yyyy-mm-dd"}),
-            "datetime": wb.add_format({"num_format": "yyyy-mm-dd hh:mm:ss"}),
-        }
-        hdr_qp = wb.add_format({"bold": True, "bg_color": "#1E293B", "font_color": "#FFFFFF", "quote_prefix": True})
-        for c_idx, h in enumerate(headers):
-            if str(h) != "":
-                ws.write_string(0, c_idx, str(h), hdr_qp if is_formula_injection(str(h)) else hdr_fmt)
-        cols = expected.plan.columns
-        for r_idx, row in enumerate(expected.rows, 1):
-            for col, cell in zip(cols, row):
-                c_idx = col.target_col - 1
-                k = cell.kind
-                if k == "E":
-                    continue
-                if k == "T":
-                    fmt = (fmts["text_qp"] if cell.quote_prefix else fmts["text"]) if col.text_format else (
-                        fmts["qp"] if cell.quote_prefix else None)
-                    ws.write_string(r_idx, c_idx, cell.value, fmt)
-                elif k == "N":
-                    ws.write_number(r_idx, c_idx, cell.value, fmts["amount"] if col.target_col in amt else None)
-                elif k == "B":
-                    ws.write_boolean(r_idx, c_idx, bool(cell.value))
-                elif k == "D":
-                    is_dt = isinstance(cell.value, dt.datetime) and (cell.value.time() != dt.time(0))
-                    ws.write_datetime(r_idx, c_idx, cell.value, fmts["datetime"] if is_dt else fmts["date"])
-                elif k == "F":
-                    ws.write_formula(r_idx, c_idx, "=" + cell.value)
-    finally:
-        wb.close()
-    try:
+        wb = xlsxwriter.Workbook(str(tmp), {"constant_memory": True, "strings_to_urls": False,
+                                            "strings_to_formulas": False, "strings_to_numbers": False})
+        try:
+            ws = wb.add_worksheet(sheet_name[:31] or "Data", worksheet_class=_exact_worksheet_class())
+            hdr_fmt = wb.add_format({"bold": True, "bg_color": "#1E293B", "font_color": "#FFFFFF"})
+            fmts = {
+                "text": wb.add_format({"num_format": "@"}),
+                "text_qp": wb.add_format({"num_format": "@", "quote_prefix": True}),
+                "qp": wb.add_format({"quote_prefix": True}),
+                "amount": wb.add_format({"num_format": "#,##0.00"}),
+                "date": wb.add_format({"num_format": "yyyy-mm-dd"}),
+                "datetime": wb.add_format({"num_format": "yyyy-mm-dd hh:mm:ss"}),
+            }
+            hdr_qp = wb.add_format({"bold": True, "bg_color": "#1E293B", "font_color": "#FFFFFF", "quote_prefix": True})
+            for c_idx, h in enumerate(headers):
+                if str(h) != "":
+                    ws.write_string(0, c_idx, str(h), hdr_qp if is_formula_injection(str(h)) else hdr_fmt)
+            cols = expected.plan.columns
+            for r_idx, row in enumerate(expected.rows, 1):
+                for col, cell in zip(cols, row):
+                    c_idx = col.target_col - 1
+                    k = cell.kind
+                    if k == "E":
+                        continue
+                    if k == "T":
+                        fmt = (fmts["text_qp"] if cell.quote_prefix else fmts["text"]) if col.text_format else (
+                            fmts["qp"] if cell.quote_prefix else None)
+                        ws.write_string(r_idx, c_idx, cell.value, fmt)
+                    elif k == "N":
+                        ws.write_number(r_idx, c_idx, cell.value, fmts["amount"] if col.target_col in amt else None)
+                    elif k == "B":
+                        ws.write_boolean(r_idx, c_idx, bool(cell.value))
+                    elif k == "D":
+                        is_dt = isinstance(cell.value, dt.datetime) and (cell.value.time() != dt.time(0))
+                        ws.write_datetime(r_idx, c_idx, cell.value, fmts["datetime"] if is_dt else fmts["date"])
+                    elif k == "F":
+                        ws.write_formula(r_idx, c_idx, "=" + cell.value)
+        finally:
+            wb.close()
         with open(tmp, "r+b") as fh:
             os.fsync(fh.fileno())
-        os.replace(tmp, out)
+        publish(tmp, out)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -394,6 +397,7 @@ def _scan_last_row(zf: zipfile.ZipFile, sheet_xml_path: str) -> tuple[int, str |
 
 def append_expected_output(
     target_path: str | Path, sheet_name: str, expected: ExpectedOutput, *,
+    publish: Callable[[Path, Path], None] = os.replace,
     amount_target_cols: list[int] | None = None, table_patches: dict[str, bytes] | None = None,
     sheet_replacements: list[tuple[bytes, bytes]] | None = None,
 ) -> ExportResult:
@@ -436,7 +440,7 @@ def append_expected_output(
             use_col = max(right_col, max(expected.plan.target_cols or [1]))
             new_dim = f'<dimension ref="{left_ref}:{col_letter(use_col)}{max(end_row, max_row)}"/>'.encode("ascii")
 
-        tmp = target.with_name(f".{target.stem}.{os.getpid()}.tmp{target.suffix}")
+        tmp = target.with_name(f".{target.stem}.{uuid.uuid4().hex}.tmp{target.suffix}")
         try:
             with zipfile.ZipFile(tmp, "w", compression=zipfile.ZIP_DEFLATED, allowZip64=True) as zf_out:
                 for info in zf_in.infolist():
@@ -469,7 +473,7 @@ def append_expected_output(
     try:
         with open(tmp, "r+b") as fh:
             os.fsync(fh.fileno())
-        os.replace(tmp, target)
+        publish(tmp, target)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise

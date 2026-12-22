@@ -1,3 +1,11 @@
+# Reconcilia 3.0.1
+
+## Network Drive Compatibility
+
+Keep Studio, its workspace and the Excel control workbook on a fixed local disk. Use only authorized, tested Windows SMB shares through a mapped drive or UNC path with one writer per target. Both editions use the current Windows session and the same exclusive sidecar. The share must expose Win32 file identity and SMB protocol information, enforce sharing modes and allow same-directory staging and replacement for Studio. Avoid cloud sync, WebDAV, redirected links and coauthoring. A sidecar cannot exclude unrelated writers or guarantee server atomicity. After a disconnect preserve journals and backups, check the persisted workbook and resolve any uncertain transaction before retrying. Never delete a lock to force access.
+
+Studio records the intended output digest before replacement. Excel checks the target identity before Save and keeps SMB recovery evidence beside the local control workbook. Validate each share with synthetic workbooks before use.
+
 # Reconcilia 3.0.0
 
 Studio separates its workspace from legacy installations and uses the verified transaction receipt for post-transfer impact. Source templates are labelled separately. A4 requires an explicit cutoff. The Excel Edition retains the native transfer and control engine. This release includes source kits, a separate hash-locked binary wheelhouse and instructions for Python installation. The Excel kit requires authorized preparation and separate signing for managed use.

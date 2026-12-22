@@ -78,10 +78,17 @@ def classify_storage_path(path: Path) -> str:
     low = s.lower()
     if low.startswith(("http://", "https://", "sharepoint://")):
         return "cloud_url"
-    if s.startswith("\\\\"):
-        return "smb_unc"
     if any(tok in low for tok in ("onedrive", "sharepoint", "dropbox", "google drive", "icloud")):
         return "cloud_synced_local"
+    if low.startswith(("\\\\?\\", "\\\\.\\", "http:", "https:")) or "davwwwroot" in low:
+        return "unsupported"
+    if s.startswith("\\\\"):
+        return "smb_unc"
+    import os
+    if os.name == "nt":
+        import ctypes
+        drive = ctypes.windll.kernel32.GetDriveTypeW(path.absolute().anchor)
+        return {3: "local_ntfs", 4: "smb_unc"}.get(drive, "unsupported")
     return "local_ntfs"
 
 

@@ -28,6 +28,10 @@ with xlauto.ExcelSession() as session:
     target = session.xl.Workbooks.Open(req["target"], UpdateLinks=0)
     try:
         assert not target.ReadOnly, "Excel opened the disposable target read-only"
+        if not req["studio_owned"]:
+            assert session.run(app, "K26DepolamaUygunMu", target, ""), "K26 rejected writable target"
+            proc = subprocess.run(req["owner_probe"], capture_output=True, text=True, timeout=25)
+            assert proc.returncode == 0, proc.stderr or proc.stdout
         reason = str(session.run(app, "KilitAl", target) or "")
         if req["studio_owned"]:
             if not reason:
@@ -86,6 +90,16 @@ def test_native_excel_studio_target_contention(tmp_path: Path) -> None:
             "panel": str(panel_copy),
             "target": str(target),
             "studio_owned": studio_owned,
+            "owner_probe": [sys.executable, "-B", "-c", """
+import sys
+from pathlib import Path
+from reconcilia_studio.tx.locking import check_target
+try:
+    check_target(Path(sys.argv[1]))
+except OSError:
+    sys.exit(0)
+sys.exit(1)
+""", str(target)],
             "studio_probe": [sys.executable, "-B", "-c", _STUDIO_SIDE_CAR_PROBE, str(sidecar)],
         }
         process = subprocess.run(

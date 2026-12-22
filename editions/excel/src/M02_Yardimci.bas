@@ -627,6 +627,18 @@ Public Function DosyaBul(ByVal ad As Variant, Optional ByVal saltOkunur As Boole
         End If
     Next wb
 
+    mevcut = DosyaKimlikYolu(YoluTemizle(ad))
+    If mevcut <> "" Then
+        For Each wb In Workbooks
+            If wb.Name <> ThisWorkbook.Name Then
+                If StrComp(DosyaKimlikYolu(wb.FullName), mevcut, vbTextCompare) = 0 Then
+                    Set DosyaBul = wb
+                    Exit Function
+                End If
+            End If
+        Next wb
+    End If
+
     ' Pass 2: exact Name match (including extension, preventing .xlsx/.xlsb stem collisions)
     For Each wb In Workbooks
         If wb.Name <> ThisWorkbook.Name Then

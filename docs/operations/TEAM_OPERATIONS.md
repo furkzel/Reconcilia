@@ -1,12 +1,12 @@
-# Team operations — Reconcilia v3.0.0
+# Team operations — Reconcilia v3.0.1
 
 ## Install and maintain the local evaluation copies
 
-Use synthetic or non-production data until managed-workstation acceptance testing has been completed (see below). Open the Excel workbook delivered through the approved native build or supply channel. Excel runs independently of Python. Apply the organization's Office signing and macro policies. Keep evaluation workbooks and synthetic targets on a confirmed local disk. Shared deployment still requires a canonical Excel installation binding, one writable application session and testing in the intended SMB environment.
+Use synthetic or non-production data until managed-workstation acceptance testing has been completed (see below). Open the Excel workbook delivered through the approved native build or supply channel. Excel runs independently of Python. Apply the organization's Office signing and macro policies. Keep the control workbook local. Evaluate network files only on an authorized disposable SMB share with one writer per target.
 
 For Studio, use the approved interpreter and wheelhouse described in the [quick start](TEAM_QUICK_START.md). Keep the installation and workspace on the local disk. The workspace contains the SQLite WAL, preferences, sets, recovery journals and backups. Use the bootstrap's `--check` for diagnostics. Before a repair or upgrade, stop operations and close Studio, make a consistent workspace backup, verify the new artifact checksums, and use the authorized package instructions. Preserve workspace and log evidence before retrying a failed upgrade.
 
-The target lock is held by a Windows handle during a local write. It coordinates the two editions. A leftover sidecar can remain after normal completion. Allow the program to determine whether the handle is available. For a busy or read-only target, verify who has it open, close your own unrelated copy and retry preflight when the file is available. For a sharing violation, missing installation identity, unverified location, interrupted operation or contradictory metadata, stop and route the issue to the authorized maintainer. Preserve the sidecar and avoid forcing a session closed.
+The target lock is held by a Windows handle during a local or eligible SMB write. It coordinates the two editions. A leftover sidecar can remain after normal completion. Allow the program to determine whether the handle is available. For a busy or read-only target, verify who has it open, close your own unrelated copy and retry preflight when the file is available. For a sharing violation, missing installation identity, unverified location, interrupted operation or contradictory metadata, stop and route the issue to the authorized maintainer. Preserve the sidecar and avoid forcing a session closed.
 
 ## Respond to a failed or interrupted transfer
 
@@ -33,9 +33,9 @@ Use the prebuilt synthetic exercise supplied in the review handoff, or have an e
 
 ## Managed-workstation user acceptance test (pending)
 
-Reconcilia v3.0.0 has not yet been accepted on a managed workstation. This test must be run by an authorized user (or administrator) under the organization's change process; it is not part of the engineering evidence. Use synthetic data or a non-production copy of a master workbook, never the live master.
+Reconcilia v3.0.1 has not yet been accepted on a managed workstation. This test must be run by an authorized user (or administrator) under the organization's change process; it is not part of the engineering evidence. Use synthetic data or a non-production copy of a master workbook, never the live master.
 
-1. Install or upgrade Studio from the verified 3.0.0 archives as described in [INSTALLATION_USER.md](INSTALLATION_USER.md) and confirm the launcher starts without administrator rights.
+1. Install or upgrade Studio from the verified 3.0.1 archives as described in [INSTALLATION_USER.md](INSTALLATION_USER.md) and confirm the launcher starts without administrator rights.
 2. Select a synthetic source and a non-production copy of the target workbook. Note the file hashes of both before starting (`Get-FileHash`).
 3. In Studio, work through *Files & sheets* and *Mapping*, then run preflight. Resolve every issue in the Resolution Center (interpret a column, correct a cell, choose a new output file) and run preflight once more.
 4. Approve and transfer. Open the receipt and the exported report (TXT, CSV or XLSX); confirm rows, totals, verified cells and that corrections list original and new values.

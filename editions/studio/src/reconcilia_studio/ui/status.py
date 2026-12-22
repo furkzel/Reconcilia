@@ -72,6 +72,7 @@ def is_failed_transfer(tx: dict[str, Any] | None) -> bool:
 # --------------------------------------------------------------------------- error classification
 
 _ERROR_KEYS = {
+    "network_unavailable": "err_network_unavailable",
     "target_locked": "err_target_locked",
     "permission_denied": "err_permission_denied",
     "approval_stale": "err_approval_stale",

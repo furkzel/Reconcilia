@@ -1,4 +1,4 @@
-# Install Reconcilia 3.0.0
+# Install Reconcilia 3.0.1
 
 For internal evaluation on Windows x64. Follow local policy for every source, wheel and macro. Never disable security controls. The TXT kits contain readable source. Only wheels.zip contains binary dependencies.
 
@@ -8,13 +8,13 @@ Use a dedicated environment with approved 64-bit CPython 3.12, 3.13 or 3.15. Ski
 
 ```powershell
 python -B -m venv .venv
-.\.venv\Scripts\python.exe -B -m pip install reconcilia-studio==3.0.0
+.\.venv\Scripts\python.exe -B -m pip install --upgrade reconcilia-studio==3.0.1
 .\.venv\Scripts\reconcilia-studio-gui.exe
 ```
 
 ## Studio offline
 
-Compare SHA-256 for Reconcilia-Studio-3.0.0-TXT.zip and wheels.zip with SHA256SUMS.txt from the same official release. Use Get-FileHash or your approved verification tool. Extract the Studio kit to a fresh local folder. Extract the approved wheel archive into a folder named wheels beside the extracted Studio folder (kit/Reconcilia.txt and wheels/*.whl). Keep all license files. From the kit directory run the following commands with the approved interpreter including venv and pip.
+Compare SHA-256 for Reconcilia-Studio-3.0.1-TXT.zip and wheels.zip with SHA256SUMS.txt from the same official release. Use Get-FileHash or your approved verification tool. Extract the Studio kit to a fresh local folder. Extract the approved wheel archive into a folder named wheels beside the extracted Studio folder (kit/Reconcilia.txt and wheels/*.whl). Keep all license files. From the kit directory run the following commands with the approved interpreter including venv and pip.
 
 ```text
 python -B Reconcilia.txt --check
@@ -31,10 +31,16 @@ Close both applications before backing up the entire workspace, including SQLite
 
 ## Excel source edition
 
-Verify Reconcilia-Excel-3.0.0-TXT.zip. Only an authorized preparer should work on a fresh local evaluation workbook. Restore the original filenames inside vba by removing the final .txt suffix. In desktop Excel for Windows create an XLSM with a Panel sheet. In the VBA editor import Sozluk.cls and every standard .bas module. Put only the code bodies of Panel.cls and ThisWorkbook.cls in the corresponding sheet and workbook code panes, excluding export headers and Attribute lines. Compile VBAProject, run SifirdanKur and save. Reopen and test with synthetic files. Preserve source copies. Managed use requires RT-25 signing and organizational approval. There is no signed workbook in this release.
+Verify Reconcilia-Excel-3.0.1-TXT.zip. Only an authorized preparer should work on a fresh local evaluation workbook. Restore the original filenames inside vba by removing the final .txt suffix. In desktop Excel for Windows create an XLSM with a Panel sheet. In the VBA editor import Sozluk.cls and every standard .bas module. Put only the code bodies of Panel.cls and ThisWorkbook.cls in the corresponding sheet and workbook code panes, excluding export headers and Attribute lines. Compile VBAProject, run SifirdanKur and save. Reopen and test with synthetic files. Preserve source copies. Managed use requires RT-25 signing and organizational approval. There is no signed workbook in this release.
 
 ## First transfer
 
 Select source and target sheets, map identifiers as text and choose the amount and currency roles. Review filters, period, checks and corrections. Confirm only the intended write. Compare read, excluded, eligible, written and verified rows and the per-measure reconciliation. Export the receipt before sharing any review evidence.
 
 Studio A7 shows a verified receipt. A8 uses audit events. Other templates read the selected source, including rows outside a transfer. For a current target snapshot open the closed target separately as a source for analysis only. Rerun after changes. Historical row profiles are unavailable. For A3 use key and pivot column. For A4 use incremental data and enter the observation cutoff explicitly. Estimates are model outputs. For A9 select a claim identifier only for claims. Leave it blank for row counts. The GUI has no exposure denominator. Use CLI --exposure-col only with validated exposure at the supported grain, counted once per key per month. Keep currencies and measures separate. CSV has no cell types. Import codes as text or use the XLSX receipt for exact values.
+
+## Network Drive Compatibility
+
+Keep Studio, its workspace and the Excel control workbook on a fixed local disk. Use only authorized, tested Windows SMB shares through a mapped drive or UNC path with one writer per target. Both editions use the current Windows session and the same exclusive sidecar. The share must expose Win32 file identity and SMB protocol information, enforce sharing modes and allow same-directory staging and replacement for Studio. Avoid cloud sync, WebDAV, redirected links and coauthoring. A sidecar cannot exclude unrelated writers or guarantee server atomicity. After a disconnect preserve journals and backups, check the persisted workbook and resolve any uncertain transaction before retrying. Never delete a lock to force access.
+
+After publication in the existing PyPI project, run `python -B -m pip install --upgrade reconcilia-studio==3.0.1` in the dedicated environment. Close Studio and back up the full v3 workspace before updating. For rollback use a separate environment pinned to `reconcilia-studio==3.0.0` with an isolated copy of the corresponding backup. Offline installations use only the verified kit and wheelhouse. Keep v2.0.1 separate.

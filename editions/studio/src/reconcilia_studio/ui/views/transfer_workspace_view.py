@@ -393,14 +393,16 @@ class TransferWorkspaceView(QWidget):
             dest = chosen
         out = Path(dest)
         try:
-            if fmt == "txt":
-                out.write_text(format_report_text(report, self.lang), encoding="utf-8")
-            elif fmt == "csv":
-                out.write_text(format_report_csv(report, self.lang), encoding="utf-8-sig")
-            elif fmt == "xlsx":
-                write_report_xlsx(report, out, self.lang)
-            else:
-                out.write_text(self.txt_raw_manifest.toPlainText(), encoding="utf-8")
+            from ...tx.locking import report_output
+            with report_output(out) as staged:
+                if fmt == "txt":
+                    staged.write_text(format_report_text(report, self.lang), encoding="utf-8")
+                elif fmt == "csv":
+                    staged.write_text(format_report_csv(report, self.lang), encoding="utf-8-sig")
+                elif fmt == "xlsx":
+                    write_report_xlsx(report, staged, self.lang)
+                else:
+                    staged.write_text(self.txt_raw_manifest.toPlainText(), encoding="utf-8")
         except OSError as exc:
             QMessageBox.warning(self, t("receipt_title", self.lang), t("operation_failed", self.lang) + chr(10) + str(exc))
             return None

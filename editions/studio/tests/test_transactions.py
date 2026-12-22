@@ -100,6 +100,8 @@ def test_preserve_update_and_k29_rollback_block(tmp_path: Path) -> None:
 
     wb = openpyxl.load_workbook(tgt)
     assert wb["Ana"].max_row == 4
+    assert [wb["Ana"].cell(i, 1).value for i in (3, 4)] == ["000201", "000202"]
+    assert sum(Decimal(str(wb["Ana"].cell(i, 2).value)) for i in (3, 4)) == Decimal("3500.50")
     # Simulate external tampering after commit -> K29 must block rollback
     wb["Ana"].cell(row=4, column=2).value = 999999
     wb.save(tgt)
@@ -321,3 +323,62 @@ def test_rollback_failure_never_marks_rolled_back_verified(tmp_path: Path, monke
     assert tx_after["state"] == "UNCERTAIN_REQUIRES_RECOVERY"
     assert tx_after["error_code"] == "ROLLBACK_FAILED"
     assert backup_path.is_file()
+
+
+def test_interrupted_replace_never_restores_over_unrelated_bytes(tmp_path, monkeypatch):
+    import os
+    src, tgt = tmp_path / "source.xlsx", tmp_path / "target.xlsx"
+    _make_clean_source_xlsx(src)
+    headers = ["POLNO", "TUTAR", "BRANS", "CCY"]
+    generate_excel_workbook(tgt, "Ana", headers, [["000100", 500, "OTO", "TRY"]], preserve_text_cols={1})
+    plan = build_mapping_plan(
+        "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222",
+        "append_sheet_bottom", suggest_column_mappings(headers, headers),
+        control_roles={"key_cols": [1], "amount_cols": [2], "breakdown_cols": [3], "currency_col": 4},
+        period_semantics={"accounting_period": "2026-09", "valuation_date": "2026-09-30", "observation_horizon_end": "2026-09-30"},
+    )
+    engine = ReconciliaTxEngine(tmp_path / "local")
+    def prepare():
+        return engine.run_preflight(src, tgt, plan, studio_mode="preserve_update", target_sheet="Ana")["transaction"]["transaction_id"]
+
+    stale = prepare()
+    original = tgt.read_bytes()
+    tgt.write_bytes(b"changed after approval")
+    with pytest.raises(TransactionError, match="K14"):
+        engine.execute_transfer(stale)
+    assert tgt.read_bytes() == b"changed after approval"
+    tgt.write_bytes(original)
+    tx = prepare()
+    replace = os.replace
+
+    def interrupted(stage, destination):
+        if destination == tgt:
+            tgt.write_bytes(b"independent change")
+            raise ConnectionError("lost response")
+        replace(stage, destination)
+
+    monkeypatch.setattr(os, "replace", interrupted)
+    with pytest.raises(TransactionError):
+        engine.execute_transfer(tx)
+    assert engine.get_transaction(tx)["state"] == "UNCERTAIN_REQUIRES_RECOVERY"
+    assert engine.recover_unresolved_transactions(tgt)[0]["state"] == "UNCERTAIN_REQUIRES_RECOVERY"
+    assert tgt.read_bytes() == b"independent change"
+
+
+def test_network_policy_and_exports(tmp_path):
+    from reconcilia_studio.tx.locking import local_write_path, report_output, workbook_path
+    for path in (Path(r"\\server\share\workspace"), tmp_path / "OneDrive"):
+        with pytest.raises(OSError):
+            local_write_path(path)
+    with pytest.raises(OSError):
+        workbook_path(tmp_path / "Dropbox" / "report.csv")
+    target = tmp_path / "report.csv"
+    target.write_bytes(b"old")
+    with pytest.raises(ConnectionError):
+        with report_output(target) as staged:
+            staged.write_bytes(b"partial")
+            raise ConnectionError()
+    assert target.read_bytes() == b"old"
+    with report_output(target) as staged:
+        staged.write_bytes(b"complete")
+    assert target.read_bytes() == b"complete"

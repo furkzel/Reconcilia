@@ -124,6 +124,7 @@ Private Type AktarimPlani
     grupAdet As Long
     grupN() As Long                 ' grup basina satir
     grupT() As Variant              ' grup x mutabakat sutunu Decimal toplami
+    kaynakDisk As String
     kaynakIzi As String             ' K14: kaynak icerik izi
     planIzi As String               ' K14: izin karsilastirilabilir oldugu plan
     hedefOnIzi As String            ' K14/K24: onay anindaki hedef durumu
@@ -844,7 +845,8 @@ Private Function AktarIc(ByVal k As Long, ByVal sadeceIsaretli As Boolean, _
         KilitBirak p.hedefWb
         Exit Function
     End If
-    If HedefOnIziHesapla(p) <> p.hedefOnIzi Or PolitikaOzetiIzi() <> p.politikaIzi Then
+    If HedefOnIziHesapla(p) <> p.hedefOnIzi Or PolitikaOzetiIzi() <> p.politikaIzi Or _
+       KaynakIziHesapla(p) <> p.kaynakIzi Or DiskKimligi(p.kaynakWb) <> p.kaynakDisk Then
         KEkle p, 14, True, "Hedef veya politika onaydan sonra degisti. On Kontrol'u yeniden calistirin."
         K30Kaydet p, 14, "COMMIT", "BLOCK", 1, "Kilit altinda onaylanan hedef veya politika izi degisti"
         K30Kaydet p, 16, "COMMIT", "BLOCK", 1, "Onay yenilenmeli"
@@ -931,7 +933,7 @@ Private Function PlanHazirla(ByRef p As AktarimPlani) As Boolean
         KEkle p, 1, (Not p.kuru Or InStr(p.hedefWb.FullName, "://") > 0 Or p.hedefWb.Path = ""), polSebep
         K30Kaydet p, 26, p.aktifFaz, "BLOCK", 1, polSebep
     Else
-        K30Kaydet p, 26, p.aktifFaz, "PASS", 0, "Hedef depolama uygun (" & p.hedefWb.Name & ")"
+        K30Kaydet p, 26, p.aktifFaz, "PASS", 0, "Hedef depolama uygun (" & polSebep & " / " & p.hedefWb.Name & ")"
     End If
     If Not K28PolitikaSinirKontrol(polSebep) Then
         KEkle p, 1, True, polSebep
@@ -2700,6 +2702,7 @@ Private Function Yaz(ByRef p As AktarimPlani) As AktarimSonucu
 
     ' Persist backup cells and the journal's in-flight state before target Save.
     KitabiKaliciKaydet ThisWorkbook
+    If DiskKimligi(p.kaynakWb) <> p.kaynakDisk Then Err.Raise vbObjectError + 1134, , "K14: Kaynak degisti."
     diskeYazmaBasladi = True
     KitabiKaliciKaydet p.hedefWb
     Set diskWb = DiskKopyasiniAc(p.hedefWb, p.txId, diskYol)
@@ -2992,8 +2995,7 @@ Private Sub PlanEki(ByRef p As AktarimPlani)
 
     If KilitBaskasinda(p.hedefWb, sahip, zaman) Then
         KEkle p, 1, Not p.kuru, "ANA DOSYA KILITLI: " & sahip & " (" & zaman & ") bu ana dosyaya yaziyor olabilir. " & _
-                  "Ayni anda iki aktarim satirlari karistirir. Bitmesini bekle; kilit " & CLng(Esik(ekKilitDakika)) & _
-                  " dakikadan eskiyse bayat sayilir."
+                  "Ayni anda iki aktarim satirlari karistirir. Oturumun bitmesini bekle. Kilidi silme."
     End If
 
 End Sub
@@ -3809,7 +3811,7 @@ End Function
 '  K14  KAYNAK BUTUNLUGU VE SOY  (M11 TOCTOU, M15)
 ' ------------------------------------------------------------
 Private Sub SoyBilgisi(ByRef p As AktarimPlani)
-    p.soyYol = p.kaynakWb.FullName
+    p.soyYol = DosyaKimlikYolu(p.kaynakWb.FullName)
     p.soyBoyut = 0
     p.soyZaman = ""
     If p.kaynakWb.Path = "" Or InStr(p.soyYol, "://") > 0 Then Exit Sub
@@ -3933,6 +3935,8 @@ Private Sub K14Kontrol(ByRef p As AktarimPlani)
         KEkle p, 14, False, "KAYNAK DOSYADA KAYDEDILMEMIS DEGISIKLIK (" & p.kaynakWb.Name & "): aktarilan veri diskteki " & _
                   "dosyadan farkli olabilir; denetim izi icin once kaynagi kaydet."
     End If
+    p.kaynakDisk = DiskKimligi(p.kaynakWb)
+    If p.kaynakWb.Path <> "" And p.kaynakDisk = "" Then KEkle p, 14, True, "Kaynak depolama dogrulanamadi."
     p.planIzi = PlanIziHesapla(p)
     p.kaynakIzi = KaynakIziHesapla(p)
     p.hedefOnIzi = HedefOnIziHesapla(p)
@@ -3962,7 +3966,7 @@ Private Function HedefOnIziHesapla(ByRef p As AktarimPlani) As String
     Dim hIzi As String
     hIzi = HedefKayitIzi(p.hedefWs, p.hedefNo, p.gercekAdet, p.enKucukBas, p.enBuyukBas + p.n - 1, p.formul)
     HedefOnIziHesapla = Sha256Utf8(SonDoluSatir(p.hedefWs) & "|" & p.enKucukBas & "|" & p.enBuyukBas & "|" & _
-                                  p.eklenecekSatir & "|" & hIzi)
+                                  p.eklenecekSatir & "|" & hIzi & "|" & DiskKimligi(p.hedefWb) & "|" & p.kaynakDisk)
 End Function
 
 

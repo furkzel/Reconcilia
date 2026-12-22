@@ -1,7 +1,7 @@
 const copy = {
 en: [
 "Install","Guide","License","Know what reached the ledger.",
-"Map actuarial spreadsheets, review exceptions and reconcile what was written. Work locally in Studio or in desktop Excel.",
+"Map actuarial spreadsheets, review exceptions and reconcile what was written. Use local files or approved SMB drives (mapped or UNC), with one writer per target.",
 "Get Reconcilia 3.0 →","Studio / Synthetic transfer · 100 rows verified · select to enlarge",
 "Use an isolated Windows x64 CPython environment (3.12, 3.13 or 3.15, excluding 3.14). If PyPI is not listed yet, use the offline files below.",
 "Offline, extract the Studio TXT kit. Extract the approved binary wheels.zip into a folder named wheels beside the extracted Studio directory. From the Studio directory run",
@@ -17,7 +17,7 @@ en: [
 ],
 tr: [
 "Kurulum","Kılavuz","Lisans","Hedefe ne yazıldığını görün.",
-"Aktüeryal tabloları eşleştirin, uyarıları inceleyin ve yazılan tutarları mutabakatla doğrulayın. Studio veya masaüstü Excel ile yerel çalışın.",
+"Aktüeryal tabloları eşleştirin, uyarıları inceleyin ve yazılan tutarları mutabakatla doğrulayın. Yerel dosyaları veya onaylı SMB paylaşımlarını (eşlenmiş sürücü ya da UNC) kullanın. Her hedefe tek oturum yazsın.",
 "Reconcilia 3.0’ı edinin →","Studio / Sentetik aktarım · 100 satır doğrulandı · büyütmek için seçin",
 "Yalıtılmış Windows x64 CPython 3.12, 3.13 veya 3.15 kullanın. 3.14 desteklenmez. PyPI kaydı henüz yoksa çevrimdışı dosyaları kullanın.",
 "Studio TXT paketini açın. Onaylı ikili wheels.zip paketini Studio klasörünün yanındaki wheels klasörüne çıkarın. Studio dizininde çalıştırın",
@@ -33,7 +33,7 @@ tr: [
 ],
 fr: [
 "Installation","Guide","Licence","Vérifiez chaque transfert.",
-"Associez les colonnes, examinez les alertes et rapprochez les montants inscrits. Travaillez localement dans Studio ou Excel.",
+"Associez les colonnes, examinez les alertes et rapprochez les montants inscrits. Utilisez des fichiers locaux ou un partage SMB autorisé (lecteur réseau ou UNC), avec un seul rédacteur par cible.",
 "Obtenir Reconcilia 3.0 →","Studio / Transfert fictif · 100 lignes vérifiées · agrandir",
 "Utilisez un environnement isolé Windows x64 CPython 3.12, 3.13 ou 3.15. La version 3.14 est exclue. Si le projet est absent de PyPI, utilisez les fichiers hors ligne.",
 "Extrayez le kit TXT Studio puis les binaires approuvés de wheels.zip dans un dossier wheels à côté du dossier Studio. Depuis le dossier Studio, lancez",
@@ -70,14 +70,14 @@ for(let i=12;i<20;i+=2){
 function repository(url){
   byId("git").href=url;
   byId("legacy").href=url+"/releases/tag/v2.0.1";
-  byId("terms").href=url+"/blob/v3.0.0/LICENSE_NOTICE.md";
+  byId("terms").href=url+"/blob/v3.0.1/LICENSE_NOTICE.md";
 }
 if(location.hostname.endsWith(".github.io")) repository("https://github.com/"+location.hostname.split(".")[0]+"/Reconcilia");
 fetch("manifest.json").then(r=>r.json()).then(m=>{
-  if(!m.publication_authorized || !m.downloads_enabled || m.version!=="3.0.0") return;
+  if(!m.publication_authorized || !m.downloads_enabled || m.version!=="3.0.1") return;
   for(const pkg of m.packages){
     const url=new URL(pkg.approved_url);
-    if(url.origin!=="https://github.com" || !url.pathname.endsWith("/Reconcilia/releases/download/v3.0.0/"+pkg.name)) continue;
+    if(url.origin!=="https://github.com" || !url.pathname.endsWith("/Reconcilia/releases/download/v3.0.1/"+pkg.name)) continue;
     repository(url.href.split("/releases/")[0]);
     const a=document.createElement("a");
     a.href=url.href;

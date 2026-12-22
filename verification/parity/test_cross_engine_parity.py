@@ -118,6 +118,10 @@ def test_oracle_vs_studio_filters_controls_analytics_and_transfer(tmp_path: Path
         "mapping_plan": plan,
         "mandatory_target_cols": {1, 4},
     }
+    for storage, expected in (("smb_unc", "PASS"), ("cloud_synced_local", "BLOCK"), ("unknown", "BLOCK")):
+        for engine in (or_ctl, st_ctl):
+            results = engine.evaluate_controls({**ctx, "storage_class": storage})["results"]
+            assert next(r["status"] for r in results if r["control_id"] == "K26") == expected
     or_bundle = or_ctl.evaluate_controls(ctx)
     st_bundle = st_ctl.evaluate_controls(ctx)
     assert [r["status"] for r in or_bundle["results"]] == [r["status"] for r in st_bundle["results"]]

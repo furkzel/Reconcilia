@@ -620,7 +620,7 @@ def evaluate_controls(ctx: dict[str, Any]) -> dict[str, Any]:
     # --- K26: Concurrency & Exclusive Lock Integrity ---
     storage = ctx.get("storage_class", "local_ntfs")
     k26_f = []
-    if storage in ("cloud_url", "unsaved") or ctx.get("target_read_only"):
+    if storage not in ("local_ntfs", "smb_unc") or ctx.get("target_read_only"):
         k26_f.append(_finding("K26_UNSUPPORTED_STORAGE", f"Write lock impossible on storage_class={storage!r} / read_only={ctx.get('target_read_only')}."))
     if phase in ("pre_commit", "rollback") and not ctx.get("lock_acquired"):
         k26_f.append(_finding("K26_LOCK_NOT_ACQUIRED", "Exclusive transaction lock not held."))

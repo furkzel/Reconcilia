@@ -1,4 +1,4 @@
-# Third-Party Licenses & Notices — Reconcilia v3.0.0
+# Third-Party Licenses & Notices — Reconcilia v3.0.1
 
 ## Reconcilia Excel
 - Zero external runtime dependencies. Runs strictly on native Microsoft Excel VBA + Windows desktop host.

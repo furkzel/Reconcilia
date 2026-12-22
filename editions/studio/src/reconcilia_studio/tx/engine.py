@@ -34,7 +34,7 @@ from .output_model import (
     verify_written_output,
 )
 from .working_data import apply_cell_corrections
-from .locking import local_write_path, open_exclusive, validate_installation
+from .locking import workbook_path, check_target, present, local_write_path, open_exclusive, validate_installation
 from .. import CONTRACT_VERSION, __version__
 from ..core.canonical import (
     cjson_r2,
@@ -201,6 +201,8 @@ def error_kind(exc: BaseException) -> str:
         return kind
     if isinstance(exc, OSError) and getattr(exc, "winerror", None) in (32, 33):
         return "target_locked"  # ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION (often a PermissionError)
+    if isinstance(exc, ConnectionError) or getattr(exc, "winerror", None) in (53, 54, 59, 64, 67, 121, 1201, 1231, 2250):
+        return "network_unavailable"
     if isinstance(exc, PermissionError):
         return "permission_denied"
     return "technical"
@@ -230,7 +232,7 @@ def split_overrides(overrides: dict[str, str] | None) -> tuple[dict[str, str], d
 
 
 def _target_fingerprint(path: Path) -> str:
-    return sha256_file(path) if path.is_file() else sha256_utf8("NEW_TARGET")
+    return sha256_file(path) if present(path) else sha256_utf8("NEW_TARGET")
 
 
 def _restore_target(path: Path, backup: Path | None, previous: str, written: str) -> None:
@@ -238,6 +240,7 @@ def _restore_target(path: Path, backup: Path | None, previous: str, written: str
         raise TargetChangedError("K29: Target changed. Preserve the workbook and contact recovery support.")
     if previous == written:
         return
+    check_target(path)
     if previous == sha256_utf8("NEW_TARGET"):
         path.unlink()
     else:
@@ -257,6 +260,7 @@ def _restore_target(path: Path, backup: Path | None, previous: str, written: str
         try:
             if sha256_file(staged) != previous or _target_fingerprint(path) != written:
                 raise RecoveryEvidenceError("K29: Backup or target changed during restoration.")
+            check_target(path)
             os.replace(staged, path)
         finally:
             staged.unlink(missing_ok=True)
@@ -274,11 +278,11 @@ class ReconciliaTxEngine:
         self._target_handles: dict[str, tuple[Path, BinaryIO]] = {}
         self._snapshot: dict[str, Any] | None = None
         self.workspace_dir.mkdir(parents=True, exist_ok=True)
-        self.backups_dir = self.workspace_dir / "backups"
-        self.staging_dir = self.workspace_dir / "staging"
+        self.backups_dir = local_write_path(self.workspace_dir / "backups")
+        self.staging_dir = local_write_path(self.workspace_dir / "staging")
         self.backups_dir.mkdir(parents=True, exist_ok=True)
         self.staging_dir.mkdir(parents=True, exist_ok=True)
-        self.db_path = self.workspace_dir / "ledger.sqlite3"
+        self.db_path = local_write_path(self.workspace_dir / "ledger.sqlite3")
         self._init_db()
 
     @contextmanager
@@ -484,17 +488,14 @@ class ReconciliaTxEngine:
         _ = ttl_minutes
         try:
             validate_installation(self.workspace_dir)
-            target = local_write_path(target_path)
-            for legacy in (target.with_suffix(target.suffix + ".aplock"),
-                           target.with_name(f".{target.name}.reconcilia.lock")):
-                if os.path.lexists(legacy):
-                    raise OSError("A legacy lock requires operator review.")
-            if os.path.lexists(target.with_name(f"~${target.name}")):
-                raise OSError("Excel reports an active workbook owner. Close the target and retry.")
-            lock_path = local_write_path(_compute_lock_path(target))
+            target = workbook_path(target_path)
+            check_target(target)
+            lock_path = workbook_path(_compute_lock_path(target))
             handle = open_exclusive(lock_path)
         except OSError as exc:
-            raise TargetLockError(f"K26: Target unavailable for an exclusive local write. {exc}") from exc
+            if error_kind(exc) in ("permission_denied", "network_unavailable"):
+                raise
+            raise TargetLockError(f"K26: Target unavailable for an exclusive write. {exc}") from exc
         token = str(uuid.uuid4())
         self._target_handles[token] = (lock_path, handle)
         return lock_path, token
@@ -512,10 +513,13 @@ class ReconciliaTxEngine:
         *,
         column_overrides: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        p = Path(source_path).resolve()
+        p = workbook_path(Path(source_path))
         try:
+            before = sha256_file(p) if present(p) else None
             bundle = read_dataset_bundle(p, sheet_name, role="source", column_overrides=split_overrides(column_overrides)[0])
             ws_disc = discover_worksheets(p, role="source")
+            if before and sha256_file(p) != before:
+                raise ApprovalStaleError("K16: Source changed during inspection.")
             df = bundle.df
             chosen_sheet = bundle.sheet_name
             schema = build_dataset_schema(p, df, chosen_sheet, rows_override=bundle.rows)
@@ -762,8 +766,10 @@ class ReconciliaTxEngine:
         column_overrides: dict[str, str] | None = None,
         set_ref: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        src_p = Path(source_path).resolve()
-        tgt_p = Path(target_path).resolve()
+        src_p = workbook_path(Path(source_path))
+        tgt_p = workbook_path(Path(target_path))
+        if src_p == tgt_p or (present(tgt_p) and present(src_p) and src_p.samefile(tgt_p)):
+            raise PreCommitBlockedError("K01: Choose different source and target files.", ["K01"])
         tx_id = str(uuid.uuid4())
         now_s = _utc_now()
         stage_t0 = time.perf_counter()
@@ -789,6 +795,8 @@ class ReconciliaTxEngine:
                 worksheet_name=source_sheet,
             )
             raise
+        if src_file_sha and sha256_file(src_p) != src_file_sha:
+            raise ApprovalStaleError("K16: Source changed during read. Repeat preflight.")
         src_df, chosen_src_sheet = src_bundle.df, src_bundle.sheet_name
         src_headers, raw_src_rows = src_bundle.headers, src_bundle.rows
         diag_findings.extend(src_bundle.findings)
@@ -805,9 +813,10 @@ class ReconciliaTxEngine:
         target_existing_rows = 0
         existing_keys: list[tuple[str, ...]] = []
         target_pre_sums: dict[int, Decimal] = {}
+        storage_error = ""
         target_read_only = False
         unsupported_ooxml: list[str] = []
-        target_pre_hash = sha256_utf8("NEW_TARGET")
+        target_pre_hash = _target_fingerprint(tgt_p)
         tgt_schema_cols: list[dict[str, Any]] = []
 
         key_cols = plan.get("control_roles", {}).get("key_cols", [])
@@ -826,7 +835,6 @@ class ReconciliaTxEngine:
                 if studio_mode == "preserve_update" and out_plan is not None:
                     capability = assess_update_capability(tgt_p, target_sheet, out_plan.target_cols)
             target_read_only = not os.access(tgt_p, os.W_OK)
-            target_pre_hash = sha256_file(tgt_p)
             try:
                 tgt_bundle = read_dataset_bundle(
                     tgt_p,
@@ -847,6 +855,8 @@ class ReconciliaTxEngine:
                     worksheet_name=target_sheet,
                 )
                 raise
+            if sha256_file(tgt_p) != target_pre_hash:
+                raise TargetChangedError("K14: Target changed during read.")
             tgt_df, chosen_tgt_sheet = tgt_bundle.df, tgt_bundle.sheet_name
             target_headers, tgt_rows = tgt_bundle.headers, tgt_bundle.rows
             diag_findings.extend(tgt_bundle.findings)
@@ -919,8 +929,9 @@ class ReconciliaTxEngine:
         eff_policy = {**DEFAULT_POLICY, **(policy or {})}
 
         try:
-            local_write_path(tgt_p)
-        except OSError:
+            check_target(tgt_p)
+        except OSError as exc:
+            storage_error = str(exc)
             target_read_only = True
 
         ctx = {
@@ -938,6 +949,7 @@ class ReconciliaTxEngine:
             "existing_target_keys": existing_keys,
             "target_existing_rows": target_existing_rows,
             "target_read_only": target_read_only,
+            "storage_error": storage_error,
             "storage_class": classify_storage_path(tgt_p),
             "unsupported_ooxml_features": unsupported_ooxml,
             "unresolved_uncertain_tx_ids": uncertain,
@@ -1176,8 +1188,8 @@ class ReconciliaTxEngine:
         stage_t0 = time.perf_counter()
         stage_times: dict[str, float] = {}
 
-        tgt_p = Path(tx["target_path"]).resolve()
-        src_p = Path(tx["source_path"]).resolve()
+        tgt_p = workbook_path(Path(tx["target_path"]))
+        src_p = workbook_path(Path(tx["source_path"]))
         plan = tx["plan"]
         studio_mode = tx.get("studio_mode", "generate")
         target_sheet = tx.get("target_sheet", "Ana")
@@ -1198,12 +1210,13 @@ class ReconciliaTxEngine:
         written_file_hash: str | None = None
         rec_meta: dict[str, Any] | None = None
         journal_id: str | None = None
-        target_existed_before = tgt_p.exists()
-        target_pre_hash = _target_fingerprint(tgt_p)
         verification: VerificationResult | None = None
+        target_existed_before = False
         staged_path: Path | None = None
 
         try:
+            target_pre_hash = _target_fingerprint(tgt_p)
+            target_existed_before = target_pre_hash != sha256_utf8("NEW_TARGET")
             current = self.get_transaction(transaction_id)
             if not current or current["state"] != tx["state"]:
                 raise ApprovalStaleError("K16: Approval was consumed. Run a fresh preflight.")
@@ -1259,6 +1272,8 @@ class ReconciliaTxEngine:
             # preflight snapshot; any difference forces a full re-read and content re-verification.
             src_now_sha = sha256_file(src_p) if src_p.is_file() else None
             snap = self._snapshot if (self._snapshot or {}).get("transaction_id") == transaction_id else None
+            if src_now_sha != tx.get("source_file_sha256"):
+                raise ApprovalStaleError("K16: Source changed since approval. Repeat preflight.")
             s_key = (str(src_p), tx.get("source_sheet"), cjson_r2(src_ov), src_now_sha)
             source_snapshot_reused = bool(
                 snap is not None and src_now_sha is not None and src_now_sha == tx.get("source_file_sha256")
@@ -1422,15 +1437,40 @@ class ReconciliaTxEngine:
             if _target_fingerprint(tgt_p) != target_pre_hash:
                 raise TargetChangedError("K14 TOCTOU blocked: target workbook changed before write.")
 
+            def publish(staged: Path, destination: Path) -> None:
+                nonlocal written_file_hash
+                import zipfile
+                with zipfile.ZipFile(staged) as package:
+                    if package.testzip() is not None:
+                        raise OSError("Invalid staged workbook.")
+                intended = sha256_file(staged)
+                rec_meta["written_content_hash"] = intended
+                with self._connect() as conn:
+                    conn.execute("UPDATE recovery_journals SET payload_json = ? WHERE journal_id = ?",
+                                 (json.dumps(rec_meta), journal_id))
+                if sha256_file(src_p) != src_now_sha:
+                    raise ApprovalStaleError("K16: Source changed while staging.")
+                if _target_fingerprint(destination) != target_pre_hash:
+                    raise TargetChangedError("K14: Target changed while staging.")
+                check_target(destination)
+                os.fstat(self._target_handles[lock_token][1].fileno())
+                written_file_hash = intended
+                if not target_existed_before and os.name == "nt":
+                    os.rename(staged, destination)
+                else:
+                    os.replace(staged, destination)
+                if sha256_file(destination) != intended:
+                    raise TargetChangedError("K29: Persisted workbook differs from staged output.")
+
             if studio_mode == "generate":
                 export_res = write_generated_workbook(
-                    tgt_p, target_sheet, [c.header for c in out_plan.columns], expected, amount_target_cols=amount_tgt,
+                    tgt_p, target_sheet, [c.header for c in out_plan.columns], expected, publish=publish, amount_target_cols=amount_tgt,
                 )
                 write_sheet = export_res.sheet_name
             elif studio_mode == "preserve_update":
                 assert capability is not None
                 export_res = append_expected_output(
-                    tgt_p, target_sheet, expected, amount_target_cols=amount_tgt,
+                    tgt_p, target_sheet, expected, publish=publish, amount_target_cols=amount_tgt,
                     table_patches={**capability.patches_for(len(expected.rows), tgt_p),
                                    **capability.workbook_patch(len(expected.rows), tgt_p)},
                     sheet_replacements=capability.sheet_replacements(len(expected.rows)),
@@ -1439,7 +1479,8 @@ class ReconciliaTxEngine:
             else:
                 raise PreCommitBlockedError(f"Unsupported studio_mode: {studio_mode!r}", ["K01"])
 
-            written_file_hash = sha256_file(tgt_p)
+            if written_file_hash is None:
+                raise OSError("No verified staging identity.")
             stage_times["write_s"] = round(time.perf_counter() - stage_t0 - sum(stage_times.values()), 3)
             rec_meta["written_content_hash"] = written_file_hash
             rec_meta["written_range"] = f"rows {export_res.start_row}..{export_res.start_row + export_res.written_rows - 1}"
@@ -1520,6 +1561,7 @@ class ReconciliaTxEngine:
             if fault_injector:
                 fault_injector("before_final_commit_record")
 
+            os.fstat(self._target_handles[lock_token][1].fileno())
             post_file_hash = sha256_file(tgt_p)
             if post_file_hash != written_file_hash:
                 raise TargetChangedError("K30: Target changed during post-write verification.")
@@ -1628,7 +1670,11 @@ class ReconciliaTxEngine:
             )
             stage = "rollback"
             try:
-                _restore_target(tgt_p, backup_path, target_pre_hash, written_file_hash or _target_fingerprint(tgt_p))
+                os.fstat(self._target_handles[lock_token][1].fileno())
+                if _target_fingerprint(tgt_p) != target_pre_hash:
+                    if written_file_hash is None:
+                        raise RecoveryEvidenceError("Unknown target change. Manual review required.")
+                    _restore_target(tgt_p, backup_path, target_pre_hash, written_file_hash)
                 failure.update(outcome="ROLLED_BACK_VERIFIED", target_restored=target_existed_before,
                                new_output_removed=not target_existed_before)
                 tx["failure"] = failure
@@ -1728,7 +1774,7 @@ class ReconciliaTxEngine:
         if tx["state"] != "COMMITTED_VERIFIED":
             raise TransactionError(f"Transaction state {tx['state']} cannot be rolled back via normal undo.")
 
-        tgt_p = Path(tx["target_path"]).resolve()
+        tgt_p = workbook_path(Path(tx["target_path"]))
         lock_path, lock_token = self.acquire_lock(tgt_p)
         try:
             tx = self.get_transaction(transaction_id)
@@ -1814,7 +1860,7 @@ class ReconciliaTxEngine:
 
     def recover_unresolved_transactions(self, target_path: str | Path) -> list[dict[str, Any]]:
         """Recover or quarantine crashed/in-flight transactions on a target workbook using durable journals."""
-        tgt_p = Path(target_path).resolve()
+        tgt_p = workbook_path(Path(target_path))
         with self._connect() as conn:
             tx_rows = conn.execute(
                 """

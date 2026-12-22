@@ -19,6 +19,7 @@ _DASH = "—"
 
 # Root-cause kind -> existing operator error message key (same taxonomy as the transfer receipt).
 _KIND_KEYS = {
+    "network_unavailable": "err_network_unavailable",
     "target_locked": "err_target_locked", "permission_denied": "err_permission_denied",
     "approval_stale": "err_approval_stale", "source_changed": "err_source_changed",
     "target_changed": "err_target_changed", "precommit_blocked": "err_precommit_blocked",
