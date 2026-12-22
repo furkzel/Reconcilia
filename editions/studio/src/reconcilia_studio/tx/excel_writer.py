@@ -149,7 +149,7 @@ def _sums(expected: ExpectedOutput, amount_target_cols: list[int]) -> dict[int, 
 
 def write_generated_workbook(
     output_path: str | Path, sheet_name: str, headers: list[str], expected: ExpectedOutput, *,
-    publish: Callable[[Path, Path], None] = os.replace,
+    publish: Callable[[Path, Path], None] | None = None,
     amount_target_cols: list[int] | None = None,
 ) -> ExportResult:
     """Mode 1 (Generate): a fresh workbook, written to a temporary name and atomically moved into place."""
@@ -199,7 +199,7 @@ def write_generated_workbook(
             wb.close()
         with open(tmp, "r+b") as fh:
             os.fsync(fh.fileno())
-        publish(tmp, out)
+        (os.replace if publish is None else publish)(tmp, out)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
@@ -397,7 +397,7 @@ def _scan_last_row(zf: zipfile.ZipFile, sheet_xml_path: str) -> tuple[int, str |
 
 def append_expected_output(
     target_path: str | Path, sheet_name: str, expected: ExpectedOutput, *,
-    publish: Callable[[Path, Path], None] = os.replace,
+    publish: Callable[[Path, Path], None] | None = None,
     amount_target_cols: list[int] | None = None, table_patches: dict[str, bytes] | None = None,
     sheet_replacements: list[tuple[bytes, bytes]] | None = None,
 ) -> ExportResult:
@@ -473,7 +473,7 @@ def append_expected_output(
     try:
         with open(tmp, "r+b") as fh:
             os.fsync(fh.fileno())
-        publish(tmp, target)
+        (os.replace if publish is None else publish)(tmp, target)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise

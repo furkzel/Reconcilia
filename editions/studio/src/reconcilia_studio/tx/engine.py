@@ -519,7 +519,7 @@ class ReconciliaTxEngine:
             bundle = read_dataset_bundle(p, sheet_name, role="source", column_overrides=split_overrides(column_overrides)[0])
             ws_disc = discover_worksheets(p, role="source")
             if before and sha256_file(p) != before:
-                raise ApprovalStaleError("K16: Source changed during inspection.")
+                raise SourceChangedError("K14: Source changed during inspection.")
             df = bundle.df
             chosen_sheet = bundle.sheet_name
             schema = build_dataset_schema(p, df, chosen_sheet, rows_override=bundle.rows)
@@ -796,7 +796,7 @@ class ReconciliaTxEngine:
             )
             raise
         if src_file_sha and sha256_file(src_p) != src_file_sha:
-            raise ApprovalStaleError("K16: Source changed during read. Repeat preflight.")
+            raise SourceChangedError("K14: Source changed during read. Repeat preflight.")
         src_df, chosen_src_sheet = src_bundle.df, src_bundle.sheet_name
         src_headers, raw_src_rows = src_bundle.headers, src_bundle.rows
         diag_findings.extend(src_bundle.findings)
@@ -1273,7 +1273,7 @@ class ReconciliaTxEngine:
             src_now_sha = sha256_file(src_p) if src_p.is_file() else None
             snap = self._snapshot if (self._snapshot or {}).get("transaction_id") == transaction_id else None
             if src_now_sha != tx.get("source_file_sha256"):
-                raise ApprovalStaleError("K16: Source changed since approval. Repeat preflight.")
+                raise SourceChangedError("K14: Source changed since approval. Repeat preflight.")
             s_key = (str(src_p), tx.get("source_sheet"), cjson_r2(src_ov), src_now_sha)
             source_snapshot_reused = bool(
                 snap is not None and src_now_sha is not None and src_now_sha == tx.get("source_file_sha256")
@@ -1449,7 +1449,7 @@ class ReconciliaTxEngine:
                     conn.execute("UPDATE recovery_journals SET payload_json = ? WHERE journal_id = ?",
                                  (json.dumps(rec_meta), journal_id))
                 if sha256_file(src_p) != src_now_sha:
-                    raise ApprovalStaleError("K16: Source changed while staging.")
+                    raise SourceChangedError("K14: Source changed while staging.")
                 if _target_fingerprint(destination) != target_pre_hash:
                     raise TargetChangedError("K14: Target changed while staging.")
                 check_target(destination)

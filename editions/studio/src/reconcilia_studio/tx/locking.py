@@ -35,9 +35,16 @@ def validate_installation(workspace: Path) -> str | None:
         raise OSError("Studio installation identity is missing or invalid. Contact your installer.") from exc
 
 
+def _absolute_path(path: Path) -> Path:
+    # POSIX absolute() would hide a Windows UNC prefix under the working directory.
+    if os.name != "nt" and str(path).startswith(("\\\\", "//")):
+        raise OSError("A Windows session is required to verify UNC storage.")
+    return path.absolute()
+
+
 def local_write_path(path: Path) -> Path:
     """Reject remote, reparse, multi-link and known synchronized locations."""
-    path = path.absolute()
+    path = _absolute_path(path)
     if classify_storage_path(path) != "local_ntfs":
         raise OSError("Shared or synchronized writes are not supported; use a local folder.")
     if os.name == "nt" and ctypes.windll.kernel32.GetDriveTypeW(str(path.anchor)) != 3:
@@ -132,7 +139,7 @@ def present(path: Path) -> bool:
 
 
 def workbook_path(path: Path) -> Path:
-    path = path.absolute()
+    path = _absolute_path(path)
     storage = classify_storage_path(path)
     if storage == "local_ntfs":
         return local_write_path(path)
