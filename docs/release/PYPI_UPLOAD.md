@@ -1,11 +1,15 @@
 # Reconcilia Studio 3.0.1 · DO NOT UPLOAD
 
-The candidate at source commit 3df5684dbe1e1077c73b18dd924d0a75db2d940d is on hold for real mapped and UNC acceptance. Use this procedure only after the release gates in [the handover](../handover/MP_NETWORK_3.0.1_HANDOVER.md) pass and the accepted GitHub release and Pages deployment are verified. The public project JSON showed 3.0.0 only at preparation time.
+[GitHub CI 50993219500](../../../../actions/runs/50993219500) failed four Studio checks at source commit 3df5684dbe1e1077c73b18dd924d0a75db2d940d. Real SMB/UNC acceptance is **NOT_RUN — OWNER DEFERRED** and does not block publication. The CI failure remains unresolved. The existing project listed only 3.0.0 at review time.
+
+The following commands and verified SHA-256 values apply only to the existing artifacts. Do not run the upload until CI succeeds, the GitHub release and Pages deployment are verified and these exact files are approved. If the source changes, revalidate the distribution and update the hashes first. See the [handover](../handover/MP_NETWORK_3.0.1_HANDOVER.md).
 
 Only the owner may upload. From the repository root in PowerShell 7, use a project-scoped token for the existing [reconcilia-studio](https://pypi.org/project/reconcilia-studio/) project. Paste the entire value including the pypi- prefix only at the hidden Twine prompt. Keep credentials out of commands, files, chat and logs. Revoke a one-time token after verification.
 
 ```powershell
 $ErrorActionPreference = 'Stop'
+$published = gh release view v3.0.1 --json isDraft,isPrerelease,tagName | ConvertFrom-Json
+if ($published.isDraft -or $published.isPrerelease -or $published.tagName -ne 'v3.0.1') { throw 'Release unavailable' }
 $dist = '.\.local\v3.0.1\pypi\dist'
 $py = '.\.local\v3-final\publish\Scripts\python.exe'
 $expected = @{
