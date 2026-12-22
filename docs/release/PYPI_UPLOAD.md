@@ -1,25 +1,36 @@
-# Studio 3.0.0 · owner publication
+# Reconcilia Studio 3.0.1 · DO NOT UPLOAD
 
-Project [reconcilia-studio](https://pypi.org/project/reconcilia-studio/) · [expected version](https://pypi.org/project/reconcilia-studio/3.0.0/). PyPI JSON returned 404. Ownership and registrability remain unconfirmed. Stop if another party owns the name.
+The candidate at source commit 3df5684dbe1e1077c73b18dd924d0a75db2d940d is on hold for real mapped and UNC acceptance. Use this procedure only after the release gates in [the handover](../handover/MP_NETWORK_3.0.1_HANDOVER.md) pass and the accepted GitHub release and Pages deployment are verified. The public project JSON showed 3.0.0 only at preparation time.
 
-Studio source dd655f740950c67c695a32517f1eb0418d9b83be · Windows x64 CPython 3.13.17. Use the prepared tools from the repository root.
-
-On the verified-email, 2FA-enabled owner account use [API token settings](https://pypi.org/manage/account/token/). Choose account scope for first upload, which creates the listing. Use project scope for an existing owned project. Enter the secret only in Twine’s hidden prompt. Never save it to a file, command, environment log, chat or Git. Revoke the account token after success and use project scope or Trusted Publishing in future.
+Only the owner may upload. From the repository root in PowerShell 7, use a project-scoped token for the existing [reconcilia-studio](https://pypi.org/project/reconcilia-studio/) project. Paste the entire value including the pypi- prefix only at the hidden Twine prompt. Keep credentials out of commands, files, chat and logs. Revoke a one-time token after verification.
 
 ```powershell
-$wheel = '.\.local\v3-final\pypi\dist\reconcilia_studio-3.0.0-py3-none-any.whl'
-$source = '.\.local\v3-final\pypi\dist\reconcilia_studio-3.0.0.tar.gz'
-if ((Get-FileHash -LiteralPath $wheel -ErrorAction Stop).Hash -ne 'fa3675d04fc2914b1069ad7952b8ce8a65fb05b4139695eba0868b7031a6b26f') { throw 'Wheel mismatch' }
-if ((Get-FileHash -LiteralPath $source -ErrorAction Stop).Hash -ne '2e3c96d880352e583835ca8300b65161e72c226f9dbcefd132075d00cec1d111') { throw 'Source mismatch' }
-& .\.local\v3-final\publish\Scripts\python.exe -B -m twine upload --repository-url https://upload.pypi.org/legacy/ --username __token__ $wheel $source
-if ($LASTEXITCODE) { throw 'Stop and inspect the PyPI error.' }
+$ErrorActionPreference = 'Stop'
+$dist = '.\.local\v3.0.1\pypi\dist'
+$py = '.\.local\v3-final\publish\Scripts\python.exe'
+$expected = @{
+    'reconcilia_studio-3.0.1-py3-none-any.whl' = '0d39761c15e72b8db88e777ae0bdefc309e11879511830224b8e62fe63080fb7'
+    'reconcilia_studio-3.0.1.tar.gz' = '7355725e7066e31293aebe3735496d456d24c77ecda81bac97e8b05dde9ee9ca'
+}
+$paths = foreach ($name in $expected.Keys) {
+    $path = Join-Path $dist $name
+    if ((Get-FileHash -LiteralPath $path).Hash -ne $expected[$name]) { throw 'SHA-256 mismatch' }
+    $path
+}
+if (@(Get-ChildItem -LiteralPath $dist -Force).Count -ne 2) { throw 'Unexpected files' }
+& $py -B -m twine check --strict @paths
+if ($LASTEXITCODE) { throw 'Twine check failed' }
+$project = Invoke-RestMethod https://pypi.org/pypi/reconcilia-studio/json
+if ($project.releases.PSObject.Properties.Name -contains '3.0.1') { throw 'Inspect existing 3.0.1 files' }
+& $py -B -m twine upload --repository-url https://upload.pypi.org/legacy/ --username __token__ @paths
+if ($LASTEXITCODE) { throw 'Stop and inspect the public listing before any further action' }
+$release = Invoke-RestMethod https://pypi.org/pypi/reconcilia-studio/3.0.1/json
+if ($release.info.version -ne '3.0.1' -or $release.urls.Count -ne 2) { throw 'Unexpected listing' }
+foreach ($name in $expected.Keys) {
+    $file = @($release.urls | Where-Object filename -CEQ $name)
+    if ($file.Count -ne 1 -or $file[0].digests.sha256 -ne $expected[$name]) { throw "Mismatch $name" }
+    Write-Output "Verified $name"
+}
 ```
 
-On refusal or partial upload, record the error without secrets. Files are immutable. Never retry blindly. After success check the public version above and install the pinned wheel in the verification environment.
-
-```powershell
-$release = Invoke-RestMethod https://pypi.org/pypi/reconcilia-studio/3.0.0/json
-if ($release.info.version -ne '3.0.0' -or $release.urls.Count -ne 2) { throw 'Unexpected listing' }
-& .\.local\v3-final\verify\Scripts\python.exe -B -m pip install --index-url https://pypi.org/simple --no-cache-dir --force-reinstall --no-deps reconcilia-studio==3.0.0
-if ($LASTEXITCODE) { throw 'Installation failed' }
-```
+On rejection or partial upload stop. Check the [public JSON](https://pypi.org/pypi/reconcilia-studio/3.0.1/json) for filenames and SHA-256. If exactly one matches, resolve the failure and use the same verified Twine command with only the original missing path, then run the listing checks. Never replace a filename or remove 3.0.0. If a digest differs, stop.
